@@ -8,15 +8,15 @@ main { display: grid; gap: 14px; padding: 2px; }
 .section-head, .pager { justify-content: space-between; }
 h1 { font-size: 17px; margin: 0; }
 p { margin: 5px 0 0; color: #bcd0e3; }
-.help { margin-top: 10px; font-size: 13px; }
-.actions { position: relative; }
-#roster-file { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
-.actions:focus-within .primary { outline: 2px solid #91f0d2; outline-offset: 2px; }
+.access-form { display: grid; gap: 6px; margin-top: 14px; max-width: 460px; }
+.access-input { display: flex; gap: 8px; }
+.access-input input { flex: 1; min-width: 0; }
+.remember { display: flex; gap: 6px; align-items: center; font-size: 13px; color: #bcd0e3; }
 button, .button, input, select {
   color: inherit; font: inherit; border: 1px solid #577391; border-radius: 7px;
   padding: 8px 11px; background: #102537;
 }
-button, .button { cursor: pointer; white-space: nowrap; }
+button, .button { cursor: pointer; white-space: nowrap; text-decoration: none; }
 .primary { background: #194943; border-color: #5fb9a6; }
 button:disabled, select:disabled, input:disabled { opacity: 0.6; cursor: default; }
 :focus-visible { outline: 2px solid #91f0d2; outline-offset: 2px; }

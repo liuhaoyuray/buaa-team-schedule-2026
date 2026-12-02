@@ -3,7 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
   <title>学生信息查询</title>
   <link rel="stylesheet" href="styles.css">
 </head>
@@ -11,23 +12,29 @@
   <main>
     <section class="panel" aria-labelledby="source-title">
       <div class="section-head">
-        <div><h1 id="source-title">本地学生名录</h1><p id="source-status">正在读取本机名录…</p></div>
+        <div><h1 id="source-title">云端学生名录</h1><p id="source-status" role="status">请输入访问口令。</p></div>
         <div class="actions">
-          <label class="button primary" for="roster-file">导入名录</label>
-          <input id="roster-file" type="file" accept=".json,application/json" disabled>
-          <button id="forget" type="button" disabled>清除本机名录</button>
+          <button id="lock" type="button" hidden>退出查询</button>
+          <a id="back" class="button" href="../#students" hidden>返回办公平台</a>
         </div>
       </div>
-      <p class="help">选择「北航学生信息查询名录.json」。导入和查询在当前浏览器内完成。</p>
+      <form id="access-form" class="access-form">
+        <label for="access-key">访问口令</label>
+        <div class="access-input">
+          <input id="access-key" type="password" maxlength="43" autocomplete="off" required>
+          <button id="unlock" class="primary" type="submit">解锁并查询</button>
+        </div>
+        <label class="remember"><input id="remember" type="checkbox"> 在此浏览器记住授权</label>
+      </form>
     </section>
-    <section class="panel" aria-label="查询学生">
+    <section id="query-panel" class="panel" aria-label="查询学生" hidden>
       <div class="filters">
         <label>姓名或学号<input id="query" type="search" placeholder="输入姓名或学号" autocomplete="off" maxlength="80" disabled></label>
         <label>入学年份<select id="year" disabled><option value="">全部年份</option></select></label>
         <label>学段<select id="stage" disabled><option value="">全部学段</option><option>本科生</option><option>硕士生</option><option>博士生</option></select></label>
         <label>来源<select id="source" disabled><option value="">全部来源</option><option value="current">在校名录</option><option value="historical">历史名录</option></select></label>
       </div>
-      <p id="notice" role="status" aria-live="polite">导入名录后即可查询。</p>
+      <p id="notice" role="status" aria-live="polite">输入姓名或学号查询。</p>
       <div id="results" class="table-wrap" hidden>
         <table><thead><tr><th scope="col">姓名</th><th scope="col">学号</th><th scope="col">学院／书院</th><th scope="col">入学年份</th><th scope="col">学段</th><th scope="col">来源</th></tr></thead><tbody id="rows"></tbody></table>
       </div>

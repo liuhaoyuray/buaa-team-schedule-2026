@@ -36,7 +36,10 @@ export async function applyWorkspaceUpgrade(root,template,app){
  template=template.replace('<script>/*__DATA__*/</script>',block('DIALOGS',dialogs)+'<script>/*__DATA__*/</script>');
  template=template.replace('</head>','<style id="buaa-workspace-style">\n'+css+'\n</style>\n</head>');
  app=app.replace(/\n\/\* WORKSPACE_UPGRADE_START \*\/[\s\S]*?\/\* WORKSPACE_UPGRADE_END \*\//g,'');
- if(!app.includes('"students":['))app=app.replace('const titles={','const titles={"students":["学生信息查询","按姓名或学号查询本机名录。"],');
+ const studentsTitle='"students":["学生信息查询","按姓名或学号查询云端名录。"],';
+ app=app.includes('"students":[')
+  ? app.replace(/"students":\["学生信息查询","[^"]*"\],/,studentsTitle)
+  : app.replace('const titles={','const titles={'+studentsTitle);
  if(!app.includes('"teaching-roster":['))app=app.replace('const titles={','const titles={"teaching-roster":["历届研支团","查询各届成员与服务单位。"],');
  if(!app.includes('"league":['))app=app.replace('const titles={','const titles={"league":["团统数据","查询团组织和团员统计。"],');
  if(!app.includes('"gallery":['))app=app.replace('const titles={','const titles={"gallery":["活动记录与照片","浏览北航志愿服务活动照片。"],');
@@ -52,7 +55,7 @@ export async function applyWorkspaceUpgrade(root,template,app){
  for(const name of ['index.html','league.css','league.js','model.mjs','data.json'])await fs.copyFile(path.join(root,'features/league',name),path.join(root,'public/league',name));
  const studentTarget=path.join(root,'public/students');
  await fs.mkdir(studentTarget,{recursive:true});
- for(const name of ['index.html','styles.css','app.mjs','model.mjs']){
+ for(const name of ['index.html','styles.css','app.mjs','model.mjs','access.mjs','roster.enc']){
   await fs.copyFile(path.join(root,'features/students',name),path.join(studentTarget,name));
  }
  const rosterTarget=path.join(root,'public/teaching-roster');
