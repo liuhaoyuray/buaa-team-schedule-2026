@@ -1,4 +1,3 @@
-import {readCloudRoster} from './access.mjs';
 import {findStudents, validateRoster} from './model.mjs';
 
 const $ = id => document.getElementById(id);
@@ -9,21 +8,7 @@ const sourceLabel = {current:'在校名录', historical:'历史名录'};
 let roster = null;
 let matches = [];
 let page = 1;
-const keyName = 'buaa-office-student-directory-access';
 const ownPage = window.self === window.top;
-
-function retrieve(storageName) {
-  try { return window[storageName].getItem(keyName) ?? ''; }
-  catch { return ''; }
-}
-
-function remember(storageName, key) {
-  try {
-    if (key) window[storageName].setItem(keyName, key);
-    else window[storageName].removeItem(keyName);
-    return true;
-  } catch { return false; }
-}
 
 function renderPage() {
   const count = matches.length;
@@ -58,8 +43,6 @@ function setRoster(value, message) {
   }
   const years = [...new Set(value?.records.map(row => row[3]) ?? [])].sort((a, b) => b - a);
   $('year').replaceChildren(new Option('全部年份', ''), ...years.map(year => new Option(year, year)));
-  $('lock').hidden = !value;
-  $('access-form').hidden = Boolean(value);
   $('query-panel').hidden = !value;
   $('source-status').textContent = message;
   refreshQuery();
@@ -74,48 +57,32 @@ function loadedLabel(value) {
 for (const id of filters) $(id).addEventListener(id === 'query' ? 'input' : 'change', refreshQuery);
 $('prev').onclick = () => { page--; renderPage(); };
 $('next').onclick = () => { page++; renderPage(); };
-async function unlock(key, persist) {
-  $('unlock').disabled = true;
-  $('access-key').disabled = true;
-  $('source-status').textContent = '正在加载云端名录…';
+async function loadDirectory() {
+  $('reload').hidden = true;
+  $('source-status').textContent = '正在加载名录…';
   try {
-    const value = validateRoster(await readCloudRoster(key));
-    remember('sessionStorage', key);
-    const saved = persist && remember('localStorage', key);
-    setRoster(value, loadedLabel(value) + (persist && !saved ? ' · 当前浏览器无法记住授权' : ''));
-    $('query').focus();
-  } catch (error) {
-    $('source-status').textContent = error.name === 'TypeError'
-      ? '暂时无法连接云端名录，请稍后重试。' : error.message;
-  } finally {
-    $('access-key').disabled = false;
-    $('unlock').disabled = false;
+    const response = await fetch(new URL('roster.json', import.meta.url), {cache: 'no-cache'});
+    if (!response.ok) throw new Error('读取名录失败。');
+    const value = validateRoster(await response.json());
+    setRoster(value, loadedLabel(value));
+  } catch {
+    $('source-status').textContent = '暂时无法加载名录，请重试。';
+    $('reload').hidden = false;
   }
 }
 
-$('access-form').onsubmit = event => {
-  event.preventDefault();
-  if ($('unlock').disabled) return;
-  const value = $('access-key').value.trim();
-  $('access-key').value = '';
-  unlock(value, $('remember').checked);
-};
-
-$('lock').onclick = () => {
-  remember('sessionStorage', '');
-  remember('localStorage', '');
-  $('remember').checked = false;
-  setRoster(null, '请输入访问口令。');
-  $('access-key').focus();
-};
+$('reload').onclick = loadDirectory;
 
 if (!ownPage) new ResizeObserver(() => {
   parent.postMessage({type:'student-directory-height',height:Math.ceil(document.querySelector('main').getBoundingClientRect().height)+8},location.origin);
 }).observe(document.querySelector('main'));
 $('back').hidden = !ownPage;
 
-const params = new URLSearchParams(location.hash.slice(1));
-const shortcut = params.get('access');
-if (shortcut) history.replaceState(null, '', location.pathname + location.search);
-const key = shortcut || retrieve('sessionStorage') || retrieve('localStorage');
-if (key) unlock(key, Boolean(shortcut) && params.get('remember') === '1');
+// Remove fragments left by links generated for the previous access flow.
+if (new URLSearchParams(location.hash.slice(1)).has('access')) {
+  history.replaceState(null, '', location.pathname + location.search);
+}
+for (const storage of ['sessionStorage', 'localStorage']) {
+  try { window[storage].removeItem('buaa-office-student-directory-access'); } catch {}
+}
+loadDirectory();

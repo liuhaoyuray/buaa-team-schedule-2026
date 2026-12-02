@@ -55,7 +55,7 @@ export async function applyWorkspaceUpgrade(root,template,app){
  for(const name of ['index.html','league.css','league.js','model.mjs','data.json'])await fs.copyFile(path.join(root,'features/league',name),path.join(root,'public/league',name));
  const studentTarget=path.join(root,'public/students');
  await fs.mkdir(studentTarget,{recursive:true});
- for(const name of ['index.html','styles.css','app.mjs','model.mjs','access.mjs','roster.enc']){
+ for(const name of ['index.html','styles.css','app.mjs','model.mjs','roster.json']){
   await fs.copyFile(path.join(root,'features/students',name),path.join(studentTarget,name));
  }
  const rosterTarget=path.join(root,'public/teaching-roster');
