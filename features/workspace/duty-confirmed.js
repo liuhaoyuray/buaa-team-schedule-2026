@@ -26,12 +26,43 @@
     const parts = Object.fromEntries(shanghaiClock.formatToParts(instant).map(({type, value}) => [type, value]));
     const date = `${parts.year}-${parts.month}-${parts.day}`;
     const time = `${parts.hour}:${parts.minute}`;
-    const info = E.dayInfo(date, DATA, storeState.rules);
+    const day = scheduledDay(date);
     const slot = slots.findIndex(({start, end}) => time >= start && time < end);
+    return {time, date, slot, day, active: day !== null && slot >= 0 && hasDuty(slot, day)};
+  }
+
+  function scheduledDay(date) {
+    const info = E.dayInfo(date, DATA, storeState.rules);
+    const firstDay = DATA.meta.dutyModule?.start ?? DATA.meta.week1;
     const endWeek = DATA.meta.dutyModule?.endWeek ?? DATA.meta.teachingWeeks;
-    const withinTerm = info.valid && info.week <= endWeek;
-    const day = info.day - 1;
-    return {time, date, slot, day, active: withinTerm && day < weekdays.length && !info.stop && slot >= 0};
+    return date >= firstDay && info.valid && info.week <= endWeek && info.day <= weekdays.length && !info.stop ? info.day - 1 : null;
+  }
+
+  function hasDuty(slot, day) {
+    return departments.some(department => Boolean(cells[department][slot]?.[day]));
+  }
+
+  function nextDuty({date, time}) {
+    const start = Date.parse(DATA.meta.week1 + 'T00:00:00Z');
+    const endWeek = Math.min(DATA.meta.maxWeek, DATA.meta.dutyModule?.endWeek ?? DATA.meta.teachingWeeks);
+    const dayMs = 86400000;
+    const last = start + (endWeek * 7 - 1) * dayMs;
+    const scanFrom = Date.parse((DATA.meta.dutyModule?.start ?? DATA.meta.week1) + 'T00:00:00Z');
+    for (let ms = Math.max(Date.parse(date + 'T00:00:00Z'), scanFrom); ms <= last; ms += dayMs) {
+      const candidate = new Date(ms).toISOString().slice(0, 10);
+      const day = scheduledDay(candidate);
+      if (day === null) continue;
+      const slot = slots.findIndex((shift, index) => (candidate !== date || shift.start > time) && hasDuty(index, day));
+      if (slot >= 0) return {date: candidate, day, slot};
+    }
+    return null;
+  }
+
+  function shiftLabel(shift, today) {
+    const [, month, day] = shift.date.split('-').map(Number);
+    const relative = shift.date === today ? '今天' : month + '月' + day + '日';
+    const {start, end} = slots[shift.slot];
+    return relative + '（' + weekdays[shift.day] + '）' + start + '–' + end;
   }
 
   function renderTable(status) {
@@ -56,14 +87,16 @@
 
   function refresh() {
     const status = statusAt(new Date());
-    const {active, date, time, slot, day} = status;
+    const {active, date, time, slot} = status;
+    const shift = active ? status : nextDuty(status);
     const clock = '北京时间 ' + time;
-    $('wsDutyTime').textContent = active
-      ? clock + ' · ' + slots[slot].start + '–' + slots[slot].end
-      : clock + ' · 当前无值班安排';
+    $('wsDutyTitle').textContent = active ? '当前值班' : shift ? '下一班值班' : '值班安排';
+    $('wsDutyTime').textContent = clock + ' · ' +
+      (shift ? shiftLabel(shift, date) : '本学期暂无后续值班');
     for (const department of departments) {
       const target = document.querySelector('[data-current-duty="' + department + '"]');
-      target.textContent = active ? cells[department][slot][day].split('\n').join('、') || '—' : '—';
+      const people = shift && cells[department][shift.slot]?.[shift.day];
+      target.textContent = people ? people.split('\n').join('、') : shift ? '该时段暂无安排' : '—';
     }
     const key = active ? date + ':' + slot : '';
     if (key !== visibleSlot) {

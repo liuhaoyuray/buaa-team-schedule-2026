@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>学生信息查询</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main>
+    <section class="panel" aria-labelledby="source-title">
+      <div class="section-head">
+        <div><h1 id="source-title">本地学生名录</h1><p id="source-status">正在读取本机名录…</p></div>
+        <div class="actions">
+          <label class="button primary" for="roster-file">导入名录</label>
+          <input id="roster-file" type="file" accept=".json,application/json" disabled>
+          <button id="forget" type="button" disabled>清除本机名录</button>
+        </div>
+      </div>
+      <p class="help">选择「北航学生信息查询名录.json」。导入和查询在当前浏览器内完成。</p>
+    </section>
+    <section class="panel" aria-label="查询学生">
+      <div class="filters">
+        <label>姓名或学号<input id="query" type="search" placeholder="输入姓名或学号" autocomplete="off" maxlength="80" disabled></label>
+        <label>入学年份<select id="year" disabled><option value="">全部年份</option></select></label>
+        <label>学段<select id="stage" disabled><option value="">全部学段</option><option>本科生</option><option>硕士生</option><option>博士生</option></select></label>
+        <label>来源<select id="source" disabled><option value="">全部来源</option><option value="current">在校名录</option><option value="historical">历史名录</option></select></label>
+      </div>
+      <p id="notice" role="status" aria-live="polite">导入名录后即可查询。</p>
+      <div id="results" class="table-wrap" hidden>
+        <table><thead><tr><th scope="col">姓名</th><th scope="col">学号</th><th scope="col">学院／书院</th><th scope="col">入学年份</th><th scope="col">学段</th><th scope="col">来源</th></tr></thead><tbody id="rows"></tbody></table>
+      </div>
+      <div class="pager" id="pager" hidden><span id="page-info"></span><div><button id="prev" type="button">上一页</button><button id="next" type="button">下一页</button></div></div>
+    </section>
+  </main>
+  <script src="app.mjs" type="module"></script>
+</body>
+</html>

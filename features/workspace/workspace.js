@@ -119,6 +119,12 @@ function runQuery(){runQueryOriginal();if(window.WorkspaceApp)window.WorkspaceAp
 })();
 
 window.addEventListener('message', event => {
+  const studentFrame = document.querySelector('.student-directory-frame');
+  if (event.origin === location.origin && event.source === studentFrame?.contentWindow &&
+      event.data?.type === 'student-directory-height' && Number.isFinite(event.data.height)) {
+    studentFrame.style.height = Math.max(260, Math.min(2400, event.data.height)) + 'px';
+    return;
+  }
   const frame = document.querySelector('.teaching-roster-frame');
   if (event.origin !== location.origin || event.source !== frame?.contentWindow) return;
   if (event.data?.type === 'teaching-roster-height' && Number.isFinite(event.data.height)) {
