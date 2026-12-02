@@ -54,7 +54,7 @@ test('student IDs retain evidence while private registration and contact fields 
   assert(enriched.length>0);
   for(const row of enriched){
     assert.equal(row.kind,'个人');
-    assert.match(row.studentId,/^[A-Z]{0,3}\d{7,11}$/);
+    assert.match(row.studentId,/^(?:[A-Z]{0,3}\d{7,11}|[A-Z]{2}\d{4}[A-Z]\d{2}|[A-Z]{2}\d{5}[A-Z]\d)$/);
     assert(d.sources.some(source=>source.id===row.studentIdSource));
     assert(row.studentIdLocator&&row.studentIdMatch);
   }
@@ -64,7 +64,9 @@ test('student IDs retain evidence while private registration and contact fields 
   for(const row of schoolRoster.filter(row=>row.kind==='个人')){
     assert(row.studentId&&row.unit);
     assert.equal(row.studentIdEvidenceYear,2026);
-    assert.equal(d.sources.find(source=>source.id===row.studentIdSource)?.file,'2026志愿服务评奖表彰审核.xlsx');
+    const source=d.sources.find(source=>source.id===row.studentIdSource);
+    assert(source?.file==='2026志愿服务评奖表彰审核.xlsx' ||
+      (/^buaa-roster-20261201-(undergraduate|masters|doctorate)$/.test(source?.id) && !source.url));
   }
   assert(schoolRoster.filter(row=>row.kind==='项目').every(row=>row.leader&&row.leaderSource));
   for(const row of d.records)for(const key of ['idCard','phone','birth','volunteerId'])assert(!Object.hasOwn(row,key));

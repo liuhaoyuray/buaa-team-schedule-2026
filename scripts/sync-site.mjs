@@ -46,6 +46,14 @@ for(let attempt=0;attempt<5;attempt++){
   console.log('源平台正在更新，稍后重试。');await new Promise(r=>setTimeout(r,10000));
  }
 }
+const studentIdCorrections=JSON.parse(await fs.readFile(path.join(root,'features/student-id-corrections.json'),'utf8'));
+for(const correction of studentIdCorrections){
+  const matches=data.people.filter(person=>person.name===correction.name&&person.studentId===correction.previousStudentId);
+  if(matches.length===1&&!data.people.some(person=>person.studentId===correction.studentId)){
+    matches[0].studentId=correction.studentId;
+  }
+}
+assets['data.json']=JSON.stringify(data);
 const sourceHash=crypto.createHash('sha256').update(JSON.stringify(assets)).digest('hex');
 const statePath=path.join(root,'.sync/source.json');
 let previous;try{previous=JSON.parse(await fs.readFile(statePath,'utf8'));}catch{}
