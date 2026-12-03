@@ -53,7 +53,7 @@ export function sharedRecord(row) {
 }
 
 export function recordRange(row, range) {
-  const date = dayKey(row.date);
+  const date = row.normalizedDate ?? dayKey(row.date);
   return Boolean(date && date >= range.start && date <= range.end);
 }
 
@@ -61,7 +61,7 @@ export function sharedFindings(records, range, kind) {
   const findings = new Map();
   for (const row of records) {
     if (!recordRange(row, range) || !Number.isFinite(row.hours)) continue;
-    const label = kind === 'activity' ? row.name : dayKey(row.date);
+    const label = kind === 'activity' ? row.name : (row.normalizedDate ?? dayKey(row.date));
     const key = kind === 'activity'
       ? row.activityId ? 'id/' + row.activityId : 'title/' + normalTitle(row.name)
       : label;

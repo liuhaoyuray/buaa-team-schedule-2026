@@ -1,5 +1,4 @@
-import {validateRoster} from '../students/model.mjs';
-import {chinaDate, dayKey, sharedMatches, sharedFindings, sharedRecord, recordRange} from './shared-model.mjs';
+import {chinaDate, dayKey, sharedRecord, recordRange} from './shared-model.mjs';
 
 const root = document.getElementById('volunteer-monitorView');
 if (root) init(root);
@@ -15,9 +14,10 @@ function init(root) {
     day:'按参与日期累计，单日超过 10 小时。',
     changes:'时间为同步发现时间。',
   };
-  let view = 'students', page = 0, loadTask, snapshot;
-  let matches = [], index = new Map(), cachedRange = '', cache;
-  let student, studentPage = 0;
+  let view = 'students', page = 0, loadTask, directoryData;
+  let matches = [], index = new Map(), cachedRange = '', cache, worker, requestId = 0, findingError = '';
+  let student, studentPage = 0, studentRequest = 0;
+  const detailFiles = new Map();
   const pageSize = 20, detailPageSize = 25;
   const sum = records => records.reduce((hours,row)=>hours+row.hours,0);
   const time = value => Number.isFinite(Date.parse(value)) ? stamp.format(new Date(value)) : '—';
@@ -63,17 +63,45 @@ function init(root) {
     get('student-prev').disabled = studentPage === 0;
     get('student-next').disabled = (studentPage+1)*detailPageSize >= records.length;
   }
-  function openStudent(member) {
-    const records = [...member.records].sort((a,b)=>dayKey(b.date).localeCompare(dayKey(a.date)));
-    student = {...member,records};
+  async function readStudentRecords(member) {
+    const file = directoryData.chunks[member.uid[0]];
+    let pending = detailFiles.get(file);
+    if (!pending) {
+      pending = fetch(new URL('records/'+file,import.meta.url)).then(response=>{
+        if (!response.ok) throw Error('个人明细暂不可用，请重新打开。');
+        return response.json();
+      }).then(rows=>new Map(rows)).catch(error=>{detailFiles.delete(file);throw error;});
+      detailFiles.set(file,pending);
+    }
+    const records = (await pending).get(member.uid);
+    if (!records) throw Error('个人明细暂不可用，请重新打开。');
+    return records.map(sharedRecord);
+  }
+  async function openStudent(member) {
+    const request = ++studentRequest;
+    student = null;
     studentPage = 0;
     get('student-name').textContent = member.name;
     get('student-meta').textContent = [member.student.id,member.student.college].join(' · ');
-    const years = [...new Set(records.map(row=>dayKey(row.date).slice(0,4)).filter(Boolean))].sort((a,b)=>b.localeCompare(a));
-    get('student-year').replaceChildren(new Option('全部年份',''),...years.map(year=>new Option(year+' 年',year)));
-    renderStudent();
+    get('student-year').replaceChildren(new Option('全部年份',''));
+    get('student-rows').replaceChildren();
+    get('student-empty').hidden = true;
+    get('student-count').textContent = '';
+    get('student-total').textContent = '正在加载个人明细…';
+    get('student-prev').disabled = get('student-next').disabled = true;
     const dialog = get('student');
     if (!dialog.open) dialog.showModal();
+    try {
+      const records = await readStudentRecords(member);
+      if (request !== studentRequest) return;
+      records.sort((a,b)=>dayKey(b.date).localeCompare(dayKey(a.date)));
+      student = {...member,records};
+      const years = [...new Set(records.map(row=>dayKey(row.date).slice(0,4)).filter(Boolean))].sort((a,b)=>b.localeCompare(a));
+      get('student-year').replaceChildren(new Option('全部年份',''),...years.map(year=>new Option(year+' 年',year)));
+      renderStudent();
+    } catch (error) {
+      if (request === studentRequest) get('student-total').textContent = error.message;
+    }
   }
   function studentCells(row, member) {
     const button = node('button',member.name,'vm-name');
@@ -85,17 +113,24 @@ function init(root) {
   function compile(range) {
     const key = range.start+'/'+range.end;
     if (key === cachedRange) return cache;
-    const result = {activity:[],day:[],observed:0};
-    for (const member of matches) {
-      const records = member.records.filter(row=>recordRange(row,range));
-      if (!records.length) continue;
-      result.observed++;
-      for (const kind of ['activity','day']) result[kind].push(...sharedFindings(records,range,kind).map(hit=>({...hit,member})));
-    }
-    for (const kind of ['activity','day']) result[kind].sort((a,b)=>b.hours-a.hours || a.label.localeCompare(b.label,'zh-CN'));
-    cache = result;
     cachedRange = key;
-    return result;
+    cache = null;
+    findingError = '';
+    if (!worker) {
+      worker = new Worker(new URL('findings-worker.mjs',import.meta.url),{type:'module'});
+      worker.addEventListener('message',({data})=>{
+        if (data.id !== requestId) return;
+        cache = data.result;
+        findingError = data.error || '';
+        render();
+      });
+      worker.addEventListener('error',()=>{
+        findingError = '统计暂不可用，请刷新页面。';
+        render();
+      });
+    }
+    worker.postMessage({id:++requestId,range,files:Object.values(directoryData.chunks)});
+    return null;
   }
   function filters(member, label) {
     const q = get('search').value.trim().toLowerCase();
@@ -113,7 +148,7 @@ function init(root) {
     get('rule').hidden = !limits[view];
     const range = {start:get('start').value,end:get('end').value};
     const valid = Boolean(dayKey(range.start) && dayKey(range.end) && range.start <= range.end);
-    const period = !directory && snapshot && valid ? compile(range) : null;
+    const period = !directory && directoryData && valid ? compile(range) : null;
     for (const kind of ['observed','activity','day']) {
       get(kind).textContent = period ? format.format(kind === 'observed' ? period.observed : period[kind].length) : '—';
     }
@@ -121,12 +156,15 @@ function init(root) {
     if (directory) {
       items = matches.filter(member=>filters(member)).map(member=>({member}));
     } else if (valid && view === 'changes') {
-      items = (snapshot?.changes || []).flatMap(([uid,name,date,hours,seenAt,type,count])=>{
+      items = (directoryData?.changes || []).flatMap(([uid,name,date,hours,seenAt,type,count])=>{
         const member = index.get(uid);
         return member && recordRange({date},range) && filters(member,name)
           ? [{member,name,date,hours,seenAt,type,count}] : [];
       });
-    } else if (period) items = period[view].filter(hit=>filters(hit.member,hit.label));
+    } else if (period) {
+      items = period[view].map(hit=>({...hit,member:index.get(hit.uid)}))
+        .filter(hit=>hit.member && filters(hit.member,hit.label));
+    }
     const columns = directory ? ['姓名','学号','学院','明细条数','累计时长（小时）'] :
       view === 'changes' ? ['姓名','学号','学院','活动','参与日期','变化','发现时间'] :
       ['姓名','学号','学院',view==='activity'?'活动':'参与日期','累计时长','明细'];
@@ -140,7 +178,7 @@ function init(root) {
       const row = node('tr');
       studentCells(row,item.member);
       if (directory) {
-        td(row,format.format(item.member.records.length));td(row,format.format(item.member.hours));
+        td(row,format.format(item.member.count));td(row,format.format(item.member.hours));
       } else if (view==='changes') {
         td(row,item.name);td(row,item.date);td(row,item.type+' '+format.format(item.hours)+' 小时'+(item.count>1?' × '+item.count:''));td(row,time(item.seenAt));
       } else {
@@ -149,8 +187,9 @@ function init(root) {
       return row;
     }));
     get('empty').hidden = Boolean(items.length);
-    get('empty').textContent = !snapshot ? '正在加载数据。' : !directory && !valid ? '请选择有效的日期区间。' :
-      directory ? '没有符合条件的学生。' : '没有符合条件的记录。';
+    get('empty').textContent = !directoryData ? '正在加载数据。' : !directory && !valid ? '请选择有效的日期区间。' :
+      directory ? '没有符合条件的学生。' : view !== 'changes' && !period ?
+        findingError || '正在计算异常…' : '没有符合条件的记录。';
     get('count').textContent = '共 ' + format.format(items.length) + (directory?' 人':' 条') +
       (items.length?' · 第 '+(page+1)+' 页':'');
     get('prev').disabled = page===0;
@@ -159,28 +198,16 @@ function init(root) {
 
   async function load() {
     try {
-      const [published, school] = await Promise.all([
-        fetch(new URL('snapshot.json',import.meta.url),{cache:'no-cache'}),
-        fetch(new URL('../students/roster.json',import.meta.url),{cache:'no-cache'}),
-      ]);
-      if (!published.ok || !school.ok) throw Error('数据暂不可用。');
-      const [source, dir] = await Promise.all([published.json(),school.json()]);
-      if (source.schema!==1 || !Array.isArray(source.members) || !Array.isArray(source.changes)) throw Error('发布格式异常。');
-      validateRoster(dir);
-      const members = source.members.map(([uid,name,age,checkedAt,records])=>
-        ({uid,name,age,checkedAt,records:records.map(sharedRecord)}));
-      matches = sharedMatches(dir.records,members,source.capturedAt,source.links || [])
-        .filter(member=>member.match==='confirmed' && member.student)
-        .map(member=>({...member,hours:sum(member.records)}))
-        .sort((a,b)=>a.name.localeCompare(b.name,'zh-CN') || a.student.id.localeCompare(b.student.id));
+      const response = await fetch(new URL('directory.json',import.meta.url),{cache:'no-cache'});
+      if (!response.ok) throw Error('数据暂不可用。');
+      const source = await response.json();
+      if (source.version!==1 || !Array.isArray(source.students) || !Array.isArray(source.changes) ||
+          !Array.isArray(source.years) || !source.chunks) throw Error('发布格式异常。');
+      matches = source.students.map(([uid,name,id,college,count,hours])=>({uid,name,count,hours,student:{id,college}}));
       index = new Map(matches.map(member=>[member.uid,member]));
-      snapshot = source;
-      const years = new Set([yearNow]);
+      directoryData = source;
+      const years = new Set([yearNow,...source.years]);
       const colleges = new Set(matches.map(member=>member.student.college));
-      for (const member of matches) for (const row of member.records) {
-        const day = dayKey(row.date);
-        if (day) years.add(Number(day.slice(0,4)));
-      }
       get('year').replaceChildren(...[...years].sort((a,b)=>b-a).map(year=>new Option(year+' 年',String(year))),
         new Option('自定义区间','custom'));
       get('year').value = String(yearNow);

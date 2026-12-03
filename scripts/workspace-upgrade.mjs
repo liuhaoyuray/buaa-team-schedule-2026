@@ -67,7 +67,7 @@ export async function applyWorkspaceUpgrade(root,template,app){
  }
  const monitorTarget=path.join(root,'public/volunteer-monitor');
  await fs.mkdir(monitorTarget,{recursive:true});
- for(const name of ['index.html','monitor.css','app.mjs','model.mjs','shared-model.mjs'])await fs.copyFile(path.join(root,'features/volunteer-monitor',name),path.join(monitorTarget,name));
+ for(const name of ['index.html','monitor.css','app.mjs','model.mjs','shared-model.mjs','findings-worker.mjs'])await fs.copyFile(path.join(root,'features/volunteer-monitor',name),path.join(monitorTarget,name));
  await writeVolunteerCampusScope(root,monitorTarget);
  const rosterTarget=path.join(root,'public/teaching-roster');
  await fs.mkdir(rosterTarget,{recursive:true});
