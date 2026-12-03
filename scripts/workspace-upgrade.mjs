@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { writeVolunteerCampusScope } from './volunteer-campus-scope.mjs';
 import {common, groups, icon, routeLink, routes} from '../features/workspace/navigation.mjs';
 
 function sections(entries) {
@@ -42,7 +43,10 @@ export async function applyWorkspaceUpgrade(root,template,app){
  app=app.includes('"students":[')
   ? app.replace(/"students":\["学生信息查询","[^"]*"\],/,studentsTitle)
   : app.replace('const titles={','const titles={'+studentsTitle);
- if(!app.includes('"volunteer-monitor":['))app=app.replace('const titles={','const titles={"volunteer-monitor":["学生志愿时长监控","核对在校生、查看时长异常和最近变化。"],');
+ const monitorTitle='"volunteer-monitor":["学生志愿时长监控","查询学生时长明细与异常。"],';
+ app=app.includes('"volunteer-monitor":[')
+  ? app.replace(/"volunteer-monitor":\["学生志愿时长监控","[^"]*"\],/,monitorTitle)
+  : app.replace('const titles={','const titles={'+monitorTitle);
  if(!app.includes('"teaching-roster":['))app=app.replace('const titles={','const titles={"teaching-roster":["历届研支团","查询各届成员与服务单位。"],');
  if(!app.includes('"league":['))app=app.replace('const titles={','const titles={"league":["团统数据","查询团组织和团员统计。"],');
  if(!app.includes('"gallery":['))app=app.replace('const titles={','const titles={"gallery":["活动记录与照片","浏览北航志愿服务活动照片。"],');
@@ -64,6 +68,7 @@ export async function applyWorkspaceUpgrade(root,template,app){
  const monitorTarget=path.join(root,'public/volunteer-monitor');
  await fs.mkdir(monitorTarget,{recursive:true});
  for(const name of ['index.html','monitor.css','app.mjs','model.mjs','shared-model.mjs'])await fs.copyFile(path.join(root,'features/volunteer-monitor',name),path.join(monitorTarget,name));
+ await writeVolunteerCampusScope(root,monitorTarget);
  const rosterTarget=path.join(root,'public/teaching-roster');
  await fs.mkdir(rosterTarget,{recursive:true});
  for(const name of ['index.html','roster.css','roster.js','data.json']){

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { sharedFindings, sharedMatches, sharedRecord, sharedChanges } from '../features/volunteer-monitor/shared-model.mjs';
+import { buildVolunteerCampusScope } from '../scripts/volunteer-campus-scope.mjs';
 
 const current = ['20240001','张翔','示例学院',2024,'本科生','current'];
 test('an age-24 current-roster candidate from class of 2024 stays unlinked for review', () => {
@@ -50,4 +51,21 @@ test('published cup and automatic links display the school ID with their source'
   ]);
   assert.equal(conflict[0].match,'age-conflict');
   assert.equal(conflict[0].student,undefined);
+});
+
+test('the campus export scope contains only confirmed current students', () => {
+  const roster = {date:'2026-12-02',records:[
+    ['20240001','志愿者甲','示例甲学院',2024,'本科生','current'],
+    ['20240002','志愿者乙','示例乙学院',2024,'本科生','current'],
+    ['20240003','志愿者丙','示例丙学院',2024,'本科生','historical'],
+  ]};
+  const [a,b,c,d] = ['a','b','c','d'].map(value=>value.repeat(24));
+  const capturedAt = '2026-12-03T09:00:00Z';
+  const scope = buildVolunteerCampusScope({schema:1,capturedAt,members:[
+    [a,'志愿者甲',20],[b,'志愿者乙',24],[c,'志愿者丙',20],[d,'志愿者甲',20],
+  ],links:[
+    [a,'20240001','cup-number'],[b,'20240002','cup-number'],[c,'20240003','cup-number'],
+  ]},roster);
+  assert.deepEqual(scope,{version:1,schoolDate:roster.date,snapshotAt:capturedAt,
+    students:[[a,'20240001','示例甲学院']]});
 });

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         志愿北京 · 批量录入助手
 // @namespace    buaa-volunteer-tools
-// @version      0.9.4
+// @version      0.9.5
 // @description  按 Excel 名单添加团体和活动志愿者，录入或批量报批时长、生成汇总证明，支持个人时长明细导出和工作台自动监控。
 // @match        https://www.bv2008.cn/*
 // @match        https://bv2008.cn/*
@@ -4037,7 +4037,7 @@ function createVolunteerDetailSync(shadow, JSZip) {
 
   const dialog = document.createElement('dialog');
   dialog.style.cssText = 'width:min(535px,calc(100vw - 36px));border:1px solid #718baa;border-radius:10px;padding:20px;color:#172b41;background:#f6f9fc';
-  dialog.innerHTML = '<h2>志愿服务时长同步</h2><p>按正式成员采集个人服务时长。采集时保持「我的成员」标签页打开，切换其他标签页可继续后台读取。</p><p role="status" aria-live="polite"></p><div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" data-action="probe">试读</button><button type="button" class="primary" data-action="start">开始或继续同步</button><button type="button" data-action="pause">暂停</button><button type="button" data-action="export">导出复核包</button><button type="button" data-action="review">后台补采资料</button><button type="button" data-action="new">新一轮同步</button><button type="button" data-action="close">关闭</button></div>';
+  dialog.innerHTML = '<h2>志愿服务时长同步</h2><p>按正式成员采集个人服务时长。采集时保持「我的成员」标签页打开，切换其他标签页可继续后台读取。</p><p role="status" aria-live="polite"></p><div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" data-action="probe">试读</button><button type="button" class="primary" data-action="start">开始或继续同步</button><button type="button" data-action="pause">暂停</button><button type="button" data-action="export">导出复核包</button><button type="button" data-action="exportCampus">仅导出在校生</button><button type="button" data-action="review">后台补采资料</button><button type="button" data-action="new">新一轮同步</button><button type="button" data-action="close">关闭</button></div>';
   shadow.append(dialog);
   const message = dialog.querySelector('[role=status]');
   const buttons = Object.fromEntries([...dialog.querySelectorAll('[data-action]')].map(button => [button.dataset.action, button]));
@@ -4047,6 +4047,7 @@ function createVolunteerDetailSync(shadow, JSZip) {
     buttons.start.disabled = active || (run != null && done === run.members.length);
     buttons.probe.disabled = active;
     buttons.export.disabled = active || !run;
+    buttons.exportCampus.disabled = active || !run;
     buttons.review.disabled = active || !run;
     buttons.new.disabled = active || !run || done !== run.members.length;
   }
@@ -4237,12 +4238,43 @@ function createVolunteerDetailSync(shadow, JSZip) {
   }
 
 
-  async function exportZip() {
+  async function campusMembers(run) {
+    const response = await fetch('https://liuhaoyuray.github.io/buaa-team-schedule-2026/volunteer-monitor/campus-scope.json',
+      {cache:'no-cache',credentials:'omit'});
+    if (!response.ok) throw Error('暂时无法读取已发布的在校生名单。');
+    const scope = await response.json();
+    if (scope?.version !== 1 || !Array.isArray(scope.students) || !scope.students.length ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(scope.schoolDate)) throw Error('在校生名单格式异常。');
+    const entries = new Map();
+    for (const row of scope.students) {
+      if (!Array.isArray(row) || row.length !== 3 || !/^[a-f0-9]{24}$/.test(row[0]) ||
+          typeof row[1] !== 'string' || typeof row[2] !== 'string' || entries.has(row[0])) {
+        throw Error('在校生名单含无效或重复的记录。');
+      }
+      entries.set(row[0],{number:row[1],college:row[2]});
+    }
+    const matched = new Map();
+    const encoder = new TextEncoder();
+    for (let start=0; start<run.members.length; start+=250) {
+      const batch = run.members.slice(start,start+250);
+      await Promise.all(batch.map(async member=>{
+        const buffer = await crypto.subtle.digest('SHA-256',encoder.encode('buaa-published-hours\u0000'+member.uid));
+        const key = Array.from(new Uint8Array(buffer).slice(0,12),value=>value.toString(16).padStart(2,'0')).join('');
+        if (entries.has(key)) matched.set(member.uid,entries.get(key));
+      }));
+    }
+    if (!matched.size) throw Error('当前名单里没有可导出的已关联在校生。');
+    return {matched,schoolDate:scope.schoolDate};
+  }
+
+  async function exportZip(campusOnly = false) {
     const run = await loadRun();
     if (!run) throw Error('还没有已读取的名单。');
     const site = await siteApi();
     if (run.groupId !== site.groupId) throw Error('本地名单与当前团体不同。');
-    status('正在准备官方正式成员表和本地时长明细。');
+    status(campusOnly ? '正在按已关联的在校生名单筛选。' : '正在准备官方正式成员表和本地时长明细。');
+    const campus = campusOnly ? await campusMembers(run) : null;
+    const selected = campus ? run.members.filter(member=>campus.matched.has(member.uid)) : run.members;
     const [{data:workbook,entries},snapshots,review] = await Promise.all([
       officialWorkbook(site), dbRequest('details', store => store.index('runId').getAll(sameRun(run.id))),
       reviewEntries(run.groupId),
@@ -4251,14 +4283,18 @@ function createVolunteerDetailSync(shadow, JSZip) {
     const profiles = new Map(review.map(result => [result.uid,result]));
     const members = [['志愿者编号','姓名','姓名来源','平台用户名','性别','年龄','角色代码','区域代码','申请时间','电话','手机','邮件','本团体总时长','本团体今年时长','平台用户总时长','个人明细核验状态','个人明细条数','个人明细时长','来源成员ID']];
     const details = [['志愿者编号','姓名','活动名称','参与日期','活动时长（小时）','备注','明细序号','采集时间','来源成员ID']];
+    if (campus) for (const table of [members,details]) table[0].push('学号','学院');
     const extras = Object.entries(reviewColumns);
     const supplement = [['志愿者编号','姓名','来源成员ID',...extras.flatMap(([slot,columns])=>
       [slot+'采集时间',...Object.values(columns)])]];
     let named = 0;
+    let completedCount = 0;
     const coverage = {profile:0,annual:0,service:0};
     const clean = value => value && typeof value === 'object' ? JSON.stringify(value) : value;
-    for (const member of run.members) {
+    for (const member of selected) {
+      const academicColumns = campus ? [campus.matched.get(member.uid).number,campus.matched.get(member.uid).college] : [];
       const snapshot = byId.get(member.uid);
+      if (snapshot) completedCount++;
       const rows = snapshot?.records ?? [];
       const official = entries.get(member.number);
       const name = official?.name || member.name;
@@ -4268,23 +4304,24 @@ function createVolunteerDetailSync(shadow, JSZip) {
         official?.login,official?.sex || member.gender,official?.age || member.age,member.role,
         member.region,member.joinedAt,official?.phone,official?.mobile,official?.email,
         official?.inGroup || member.groupHours,member.groupYearHours,official?.hours,snapshot ? '已核验' : '待同步',
-        snapshot ? rows.length : '',snapshot ? rows.reduce((total,row)=>total+row.hours,0) : '',member.uid,
+        snapshot ? rows.length : '',snapshot ? rows.reduce((total,row)=>total+row.hours,0) : '',member.uid,...academicColumns,
       ]);
-      rows.forEach((row,index)=>details.push([member.number,name,row.name,row.date,row.hours,row.notes,index+1,snapshot.checkedAt,member.uid]));
+      rows.forEach((row,index)=>details.push([member.number,name,row.name,row.date,row.hours,row.notes,index+1,snapshot.checkedAt,member.uid,...academicColumns]));
       const result = profiles.get(member.uid);
       for (const [slot] of extras) if (result?.[slot]) coverage[slot] += 1;
       if (result) supplement.push([member.number,name,member.uid,...extras.flatMap(([slot,columns])=>
         [result[slot+'At'],...Object.keys(columns).map(key=>clean(result[slot]?.[key]))])]);
     }
     const file = new JSZip();
-    file.file('官方正式成员表.xlsx',workbook);
+    if (!campus) file.file('官方正式成员表.xlsx',workbook);
     for (const [name,rows] of [['正式成员.csv',members],['个人时长明细.csv',details],['补采个人资料与汇总.csv',supplement]]) {
       file.file(name,'\uFEFF' + rows.map(row=>row.map(csvValue).join(',')).join('\r\n'));
     }
-    const complete = snapshots.length === run.members.length;
+    const complete = completedCount === selected.length;
     file.file('采集状态.json',JSON.stringify({
       group:groupName,startedAt:run.startedAt,exportedAt:new Date().toISOString(),
-      complete,memberCount:run.members.length,completedCount:snapshots.length,recordCount:details.length-1,
+      scope:campus ? '已关联在校生' : '团体正式成员', schoolRosterDate:campus?.schoolDate,
+      complete,memberCount:selected.length,completedCount,recordCount:details.length-1,
       fullNameCount:named,officialRosterCount:entries.size,supplementCoverage:coverage,
       note:'参与日期不是实际录入日期。发放或录入团体及稳定活动编号未出现在现有个人明细接口。',
     },null,2));
@@ -4292,13 +4329,13 @@ function createVolunteerDetailSync(shadow, JSZip) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = '志愿北京复核包-' + (complete?'全量':'部分') + '-' +
+    link.download = '志愿北京复核包-' + (campus ? '在校生-' : '') + (complete?'全量':'部分') + '-' +
       new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai'}).format(new Date(run.startedAt)) + '.zip';
     shadow.append(link);
     link.click();
     link.remove();
     setTimeout(()=>URL.revokeObjectURL(url),30000);
-    status('已生成复核包，包括官方名单和 ' + snapshots.length + ' 人的时长明细。');
+    status('已生成' + (campus ? '在校生' : '团体') + '复核包，包含 ' + completedCount + ' 人的时长明细。');
   }
 
 
@@ -4341,6 +4378,7 @@ function createVolunteerDetailSync(shadow, JSZip) {
     status('试读成功：名单 ' + roster.total + ' 人，成员明细首批 ' + detail.items.length + ' / ' + detail.total + ' 条。');
   }));
   buttons.export.addEventListener('click', () => locked(exportZip));
+  buttons.exportCampus.addEventListener('click', () => locked(() => exportZip(true)));
   buttons.review.addEventListener('click', () => locked(async () => captureReview(await siteApi()), true));
   buttons.close.addEventListener('click', () => dialog.close());
 

@@ -25,3 +25,15 @@
 @media(max-width:740px){#volunteer-monitorView .vm-filters,#volunteer-monitorView .vm-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
 body[data-platform-theme="night"] #volunteer-monitorView{color-scheme:dark}
 #volunteer-monitorView .vm-table tbody tr:hover, #volunteer-monitorView .vm-table tbody tr:hover>td{background:transparent;color:inherit}
+#volunteer-monitorView [hidden]{display:none!important}
+#volunteer-monitorView .vm-summary{grid-template-columns:repeat(3,minmax(0,1fr))}
+#volunteer-monitorView .vm-name{padding:0;border:0;background:none;color:var(--ws-accent,#214e86);font:inherit;font-weight:650;text-align:left;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+#volunteer-monitorView .vm-name:hover{background:none;color:var(--ws-accent,#214e86)}
+#volunteer-monitorView .vm-student{width:min(760px,calc(100vw - 24px));max-height:calc(100dvh - 32px);margin:auto;padding:18px;border:1px solid var(--ws-line,#c4d6e5);border-radius:10px;background:var(--ws-surface,#f8fbff);color:var(--ws-text,#17263a)}
+#volunteer-monitorView .vm-student::backdrop{background:rgba(4,12,24,.56)}
+#volunteer-monitorView .vm-student h2{margin:0 0 6px}
+#volunteer-monitorView .vm-student-head,#volunteer-monitorView .vm-student-tools{display:flex;align-items:start;justify-content:space-between;gap:12px;flex-wrap:wrap}
+#volunteer-monitorView .vm-student-tools{align-items:end;margin:12px 0 7px}
+#volunteer-monitorView .vm-student-tools label{display:grid;gap:4px}
+#volunteer-monitorView .vm-student .vm-table table{min-width:0}
+#volunteer-monitorView .vm-student td:first-child,#volunteer-monitorView .vm-student td:last-child{white-space:nowrap}

@@ -1,30 +1,45 @@
 <section id="volunteer-monitorView" class="view" aria-label="学生志愿时长监控">
   <section class="card vm-controls" aria-label="统计条件">
-    <div class="vm-source"><div><h2>监控概况</h2><p id="vm-status" class="muted" role="status">正在读取已发布数据…</p></div></div>
-    <div class="vm-summary" aria-label="本期核查概况">
+    <div class="vm-source"><div><h2>学生志愿时长</h2><p id="vm-status" class="muted" role="status">正在读取已发布数据…</p></div></div>
+    <div class="vm-summary" id="vm-stats" aria-label="本期核查概况">
       <div><span>本期有记录</span><strong id="vm-observed">—</strong></div>
       <div><span>单活动超时</span><strong id="vm-activity">—</strong></div>
       <div><span>单参与日超时</span><strong id="vm-day">—</strong></div>
-      <div><span>身份冲突</span><strong id="vm-age">—</strong></div>
     </div>
     <div class="vm-filters">
-      <label>统计年份<select id="vm-year"></select></label>
-      <label>开始日期<input id="vm-start" type="date"></label>
-      <label>结束日期<input id="vm-end" type="date"></label>
+      <label data-vm-period>统计年份<select id="vm-year"></select></label>
+      <label data-vm-period>开始日期<input id="vm-start" type="date"></label>
+      <label data-vm-period>结束日期<input id="vm-end" type="date"></label>
       <label>学院<select id="vm-college"><option value="">全部学院</option></select></label>
       <label>搜索<input id="vm-search" type="search" placeholder="姓名、学号或活动"></label>
     </div>
   </section>
   <section class="card vm-results" aria-label="监控结果">
     <div class="quick vm-tabs" aria-label="结果类型">
-      <button type="button" data-vm-tab="activity" aria-pressed="true">单活动超过 50 小时</button>
+      <button type="button" data-vm-tab="students" aria-pressed="true">学生时长</button>
+      <button type="button" data-vm-tab="activity" aria-pressed="false">单活动超过 50 小时</button>
       <button type="button" data-vm-tab="day" aria-pressed="false">同一参与日超过 10 小时</button>
       <button type="button" data-vm-tab="changes" aria-pressed="false">最近变化</button>
-      <button type="button" data-vm-tab="identity" aria-pressed="false">身份复核</button>
     </div>
     <p class="muted vm-rule" id="vm-rule"></p>
     <div class="vm-table"><table><thead id="vm-head"></thead><tbody id="vm-rows"></tbody></table></div>
     <p class="muted vm-empty" id="vm-empty" hidden></p>
     <div class="vm-pager"><span class="muted" id="vm-count"></span><button id="vm-prev" type="button">上一页</button><button id="vm-next" type="button">下一页</button></div>
   </section>
+  <dialog id="vm-student" class="vm-student" aria-labelledby="vm-student-name">
+    <div class="vm-student-head">
+      <div><h2 id="vm-student-name"></h2><p class="muted" id="vm-student-meta"></p></div>
+      <form method="dialog"><button type="submit">关闭</button></form>
+    </div>
+    <div class="vm-student-tools">
+      <label>明细年份<select id="vm-student-year"><option value="">全部年份</option></select></label>
+      <p id="vm-student-total" role="status"></p>
+    </div>
+    <div class="vm-table"><table><thead><tr><th scope="col">参与日期</th><th scope="col">活动名称</th><th scope="col">时长</th></tr></thead>
+      <tbody id="vm-student-rows"></tbody></table></div>
+    <p class="muted vm-empty" id="vm-student-empty" hidden>该范围暂无时长明细。</p>
+    <div class="vm-pager"><span class="muted" id="vm-student-count"></span>
+      <button id="vm-student-prev" type="button">上一页</button><button id="vm-student-next" type="button">下一页</button>
+    </div>
+  </dialog>
 </section>
