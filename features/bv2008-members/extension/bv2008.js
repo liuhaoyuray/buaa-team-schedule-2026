@@ -177,6 +177,10 @@
   function watchRegistration(form) {
     const previous = new Map();
     let seen = null;
+    const popupFor = element => {
+      const candidate = element.closest('.ant-modal-confirm, [role="alertdialog"], [role="dialog"], .ant-modal');
+      return candidate && !form.contains(candidate) && !candidate.contains(form) ? candidate : null;
+    };
     function scan(node, visit) {
       const inspect = textNode => {
         if (!textNode.data.includes('注册')) return;
@@ -202,11 +206,13 @@
     scan(document.body, (element, text) => previous.set(element, text));
     const accept = (element, text, reissued = false) => {
       if (!reissued && previous.get(element) === text) return;
-      const candidate = element.closest('.ant-modal-confirm, [role="alertdialog"], [role="dialog"], .ant-modal');
-      const popup = candidate && !form.contains(candidate) && !candidate.contains(form) ? candidate : null;
-      if (!seen || popup) seen = {result: classify(text), popup};
+      const popup = popupFor(element);
+      if (!seen || popup) {
+        const notice = element.closest('.ant-message-notice, .ant-notification-notice, [role="alert"]') || element;
+        seen = {result: classify(text), popup, notice};
+      }
     };
-    const observer = new MutationObserver(records => {
+    const onChanges = records => {
       for (const record of records) {
         if (record.type === 'childList') {
           for (const node of record.addedNodes) scan(node, (element, text) => accept(element, text, true));
@@ -219,10 +225,18 @@
           scan(record.target, accept);
         }
       }
-    });
+    };
+    const observer = new MutationObserver(onChanges);
     observer.observe(document.body, {subtree: true, childList: true, characterData: true,
       attributes: true, attributeFilter: ['class', 'style', 'hidden', 'aria-hidden']});
-    return {read: () => seen, stop: () => observer.disconnect()};
+    return {
+      read() {
+        onChanges(observer.takeRecords());
+        return seen;
+      },
+      capture: accept,
+      stop: () => observer.disconnect(),
+    };
   }
 
   async function dismissMemberDialog(element, labels) {
@@ -251,6 +265,13 @@
   }
 
   let busy = false;
+  let previousRegistrationNotice = null;
+
+  async function settleMemberRejection(form, result, registration) {
+    if (result.code === 'not-registered') previousRegistrationNotice = registration?.notice || null;
+    return closeRejectedForm(form, result, result.code === 'not-registered' ? registration?.popup : null);
+  }
+
   async function submit({orgId, name, cert}) {
     const blocked = reason => ({status: 'blocked', reason});
     const unknown = reason => ({status: 'unknown', reason});
@@ -266,6 +287,14 @@
     let clicked = false;
     let registration;
     try {
+      if (previousRegistrationNotice) {
+        // The same error can be suppressed while its previous toast is still visible.
+        const toast = previousRegistrationNotice;
+        const cleared = await wait(() => !toast.isConnected || !displayed(toast) ||
+          classify(clean(toast.textContent))?.code !== 'not-registered', 15000);
+        if (!cleared) return blocked('上一人的未注册提示仍在显示。关闭或等提示消失后再继续。');
+        previousRegistrationNotice = null;
+      }
       const page = addButton()?.closest('.page-container') || document;
       const ready = await waitStable(() => {
         if (location.hash.split('?')[0] !== memberRoute) return {changed: true};
@@ -304,24 +333,20 @@
         return valid ? {ready: true} : null;
       }, timing.page, result => result.result ? 0 : timing.stable);
       if (!filled) return blocked('官网表单尚未准备好，已暂停并保留进度。');
-      if (filled.result) return await closeRejectedForm(form, filled.result, filled.popup);
+      if (filled.result) return await settleMemberRejection(form, filled.result, filled);
 
-      let popup = null;
       clicked = true;
       const result = await submitAndWait(form, confirm, () => {
         const current = readTarget(false);
         return location.hash.split('?')[0] !== memberRoute || (current.id && current.id !== orgId);
       }, (element, text) => {
         const recognized = classify(text);
-        if (recognized?.code === 'not-registered') {
-          const noticeDialog = element.closest('.ant-modal-confirm, [role="alertdialog"], [role="dialog"], .ant-modal');
-          if (noticeDialog && !form.contains(noticeDialog) && !noticeDialog.contains(form)) popup = noticeDialog;
-        }
+        if (recognized?.code === 'not-registered') registration.capture(element, text, true);
         return recognized;
       }, registration.read);
 
       if (!result) return unknown('官网未给出可识别的处理结果，请先到成员列表核对。');
-      if (['existing', 'rejected'].includes(result.status)) return await closeRejectedForm(form, result, registration.read()?.popup || popup);
+      if (['existing', 'rejected'].includes(result.status)) return await settleMemberRejection(form, result, registration.read());
       return result;
     } catch {
       return clicked
