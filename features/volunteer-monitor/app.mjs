@@ -15,13 +15,13 @@ function init(root) {
   };
   const monitored = new Set(['confirmed','candidate']);
   const methodLabels = {
-    'cup-number':'理纯杯志愿者编号匹配', 'cup-college':'理纯杯编号与学院匹配',
+    'cup-number':'已匹配学号', 'cup-college':'已匹配学号',
     'campus-account':'学校账户匹配', 'auto-age-sex':'姓名、性别与年级自动匹配',
     'auto-age':'唯一姓名与年级自动匹配',
   };
   const identityLabel = member => methodLabels[member.identityMethod] || statuses[member.match];
   const limits = {
-    activity:'按所选日期范围累计。同名项目缺少活动编号时列为待核查，录入团体按明细来源展示。',
+    activity:'统计所选日期范围内，同一活动累计超过 50 小时的记录。',
     day:'按参与日期累计。平台个人明细未提供实际录入日期。',
     changes:'显示两份已发布快照之间发现的变化，时间为同步发现时间。',
     identity:'优先按理纯杯材料中的志愿者编号关联学号，剩余一对一记录按姓名、性别和入学年龄批量匹配。仅保留证据不足或冲突的记录待复核。',
@@ -56,14 +56,12 @@ function init(root) {
   function time(value) {
     return Number.isFinite(Date.parse(value)) ? stamp.format(new Date(value)) : '—';
   }
-  function textGroup(values) { return values.length ? values.join('、') : '未提供'; }
   function details(records) {
     const item = node('details');
     item.append(node('summary', '查看 ' + records.length + ' 条'));
     const list = node('ul',null,'vm-detail');
     for (const row of records) {
       const line = node('li', [row.date,row.name,format.format(row.hours) + ' 小时'].join(' · '));
-      line.append(node('small','录入团体 ' + (row.recordingGroup || '未提供') + ' ｜ 项目发布团体 ' + (row.publisher || '未核实'),'muted vm-small'));
       list.append(line);
     }
     item.append(list);
@@ -88,13 +86,11 @@ function init(root) {
     return result;
   }
 
-  function filters(member, hit, group) {
+  function filters(member, hit) {
     const q = get('search').value.trim().toLowerCase();
     const college = get('college').value;
     if (college && member.student?.college !== college && !member.candidates.some(candidate=>candidate.college === college)) return false;
-    if (group && (group === 'unknown' ? !hit?.unknownRecording : !hit?.recordingGroups?.includes(group))) return false;
-    return [member.name, member.student?.id, member.student?.college, hit?.label, ...(hit?.recordingGroups || []),
-      ...(hit?.publishers || []), ...member.candidates.map(candidate=>candidate.id)].some(value=>String(value ?? '').toLowerCase().includes(q));
+    return [member.name, member.student?.id, member.student?.college, hit?.label, ...member.candidates.map(candidate=>candidate.id)].some(value=>String(value ?? '').toLowerCase().includes(q));
   }
 
   function showIdentity(row, member) {
@@ -131,7 +127,6 @@ function init(root) {
     get('day').textContent = snapshot ? format.format(period.day.length) : '—';
     get('age').textContent = snapshot ? format.format(matches.filter(item=>item.match==='age-conflict').length) : '—';
     let items = [];
-    const group = get('group').value;
     if (view === 'identity') {
       items = matches.filter(member=>filters(member)).sort((a,b)=>
         Number(b.match === 'age-conflict') - Number(a.match === 'age-conflict') || a.name.localeCompare(b.name,'zh-CN')).map(member=>({member}));
@@ -141,11 +136,11 @@ function init(root) {
         return member && monitored.has(member.match) && recordRange({date},range) &&
           filters(member,{label:name}) ? [{member,name,date,hours,seenAt,type,count}] : [];
       });
-    } else if (valid) items = period[view].filter(hit=>filters(hit.member,hit,group));
+    } else if (valid) items = period[view].filter(hit=>filters(hit.member,hit));
 
     const columns = view === 'identity' ? ['志愿北京姓名','平台年龄','身份状态','校内名册核对','采集时间'] :
       view === 'changes' ? ['姓名','学号','学院','活动','参与日期','变化','发现时间'] :
-      ['姓名','学号','学院',view==='activity'?'活动':'参与日期','累计时长','时长录入团体','项目发布团体','明细'];
+      ['姓名','学号','学院',view==='activity'?'活动':'参与日期','累计时长','明细'];
     const header = node('tr');
     for (const label of columns) { const cell = node('th',label);cell.scope='col';header.append(cell); }
     get('head').replaceChildren(header);
@@ -158,12 +153,8 @@ function init(root) {
         if (view==='changes') {
           td(row,item.name);td(row,item.date);td(row,item.type + ' ' + format.format(item.hours) + ' 小时' + (item.count>1?' × '+item.count:''));td(row,time(item.seenAt));
         } else {
-          const cell = td(row,item.label);
-          if (view==='activity' && !item.idsKnown) cell.append(node('small','按活动名称归并','vm-small muted'));
+          td(row,item.label);
           td(row,format.format(item.hours) + ' 小时');
-          const org = td(row,textGroup(item.recordingGroups));
-          if (item.recordingGroups.length && item.unknownRecording) org.append(node('small',item.unknownRecording+' 条未提供','vm-small muted'));
-          td(row,item.publishers.length ? textGroup(item.publishers) : '未核实');
           td(row,details(item.records));
         }
       }
@@ -176,7 +167,6 @@ function init(root) {
     get('count').textContent = '共 ' + format.format(items.length) + ' 条' + (items.length ? ' · 第 ' + (page+1) + ' 页' : '');
     get('prev').disabled = page===0;
     get('next').disabled = (page+1)*size >= items.length;
-    get('group').disabled = view==='identity' || view==='changes';
   }
 
   async function load() {
@@ -196,20 +186,17 @@ function init(root) {
       snapshot = source;
       const years = new Set([yearNow]);
       const colleges = new Set();
-      const groups = new Set();
       for (const member of matches) {
         for (const candidate of member.candidates) colleges.add(candidate.college);
         for (const row of member.records) {
           const day = dayKey(row.date);
           if (day) years.add(Number(day.slice(0,4)));
-          if (row.recordingGroup) groups.add(row.recordingGroup);
         }
       }
       get('year').replaceChildren(...[...years].sort((a,b)=>b-a).map(year=>new Option(year+' 年',String(year))),
         new Option('自定义区间','custom'));
       get('year').value = String(yearNow);
       for (const college of [...colleges].sort((a,b)=>a.localeCompare(b,'zh-CN'))) get('college').add(new Option(college,college));
-      for (const group of [...groups].sort((a,b)=>a.localeCompare(b,'zh-CN'))) get('group').add(new Option(group,group));
       get('status').textContent = '共享快照 · ' + time(source.capturedAt) + ' 发布 · 团体已采 ' +
         format.format(source.completedGroup) + ' / ' + format.format(source.groupSize) + ' 人 · 学号已关联 ' +
         format.format(matches.filter(member=>member.match==='confirmed').length) + ' / ' + format.format(matches.length) + ' 人 · 在校名册 ' + dir.date;
@@ -226,7 +213,7 @@ function init(root) {
     page=0;
     render();
   });
-  for (const name of ['start','end','college','group','search']) get(name).addEventListener('input',()=>{
+  for (const name of ['start','end','college','search']) get(name).addEventListener('input',()=>{
     if (name==='start' || name==='end') get('year').value='custom';
     page=0;
     render();

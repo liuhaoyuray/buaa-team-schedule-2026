@@ -24,3 +24,4 @@
 #volunteer-monitorView .vm-conflict{color:#e38e59}
 @media(max-width:740px){#volunteer-monitorView .vm-filters,#volunteer-monitorView .vm-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
 body[data-platform-theme="night"] #volunteer-monitorView{color-scheme:dark}
+#volunteer-monitorView .vm-table tbody tr:hover, #volunteer-monitorView .vm-table tbody tr:hover>td{background:transparent;color:inherit}

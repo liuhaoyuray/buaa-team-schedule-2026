@@ -79,6 +79,8 @@ function createVolunteerDetailSync(shadow, JSZip) {
       rosterStatus: operation('getMemberExportTask'),
       rosterDownload: operation('downloadMemberExportTask'),
       rosterExport: operation('exportMemberOptimize'),
+      memberProfile: operation('getUserExtendInfoByUid'),
+      memberService: operation('userService'),
     };
   }
 
@@ -109,7 +111,7 @@ function createVolunteerDetailSync(shadow, JSZip) {
         error.code = String(response?.code ?? response?.data?.resultCode ?? response?.status ?? '');
         throw error;
       }
-      return response.data?.resultData;
+      return response.data?.resultData ?? (method === 'memberService' ? response.data : undefined);
     } catch (error) {
       const code = String(error.response?.status ?? error.code ?? '');
       if (code === '429') pause('官网限制了请求频率。已保存进度，请稍后继续。');
@@ -199,7 +201,7 @@ function createVolunteerDetailSync(shadow, JSZip) {
 
   const dialog = document.createElement('dialog');
   dialog.style.cssText = 'width:min(535px,calc(100vw - 36px));border:1px solid #718baa;border-radius:10px;padding:20px;color:#172b41;background:#f6f9fc';
-  dialog.innerHTML = '<h2>志愿服务时长同步</h2><p>按正式成员采集个人服务时长。采集时保持「我的成员」标签页打开，切换其他标签页可继续后台读取。</p><p role="status" aria-live="polite"></p><div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" data-action="probe">试读</button><button type="button" class="primary" data-action="start">开始或继续同步</button><button type="button" data-action="pause">暂停</button><button type="button" data-action="export">导出 ZIP</button><button type="button" data-action="new">新一轮同步</button><button type="button" data-action="close">关闭</button></div>';
+  dialog.innerHTML = '<h2>志愿服务时长同步</h2><p>按正式成员采集个人服务时长。采集时保持「我的成员」标签页打开，切换其他标签页可继续后台读取。</p><p role="status" aria-live="polite"></p><div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" data-action="probe">试读</button><button type="button" class="primary" data-action="start">开始或继续同步</button><button type="button" data-action="pause">暂停</button><button type="button" data-action="export">导出复核包</button><button type="button" data-action="review">后台补采资料</button><button type="button" data-action="new">新一轮同步</button><button type="button" data-action="close">关闭</button></div>';
   shadow.append(dialog);
   const message = dialog.querySelector('[role=status]');
   const buttons = Object.fromEntries([...dialog.querySelectorAll('[data-action]')].map(button => [button.dataset.action, button]));
@@ -209,6 +211,7 @@ function createVolunteerDetailSync(shadow, JSZip) {
     buttons.start.disabled = active || (run != null && done === run.members.length);
     buttons.probe.disabled = active;
     buttons.export.disabled = active || !run;
+    buttons.review.disabled = active || !run;
     buttons.new.disabled = active || !run || done !== run.members.length;
   }
   async function info() {
@@ -270,43 +273,198 @@ function createVolunteerDetailSync(shadow, JSZip) {
     return '"' + text.replaceAll('"', '""') + '"';
   }
 
+  const reviewColumns = {
+    profile: {
+      userNumber:'档案志愿者编号', registerTime:'注册日期', createTime:'档案创建时间', updateTime:'档案更新时间',
+      nationality:'民族代码', politics:'政治面貌代码', city:'城市代码', district:'区县代码', street:'街道代码',
+      community:'社区代码', student:'是否在校学生', education:'最高学历代码', school:'填报学校',
+      departments:'填报院系', stuNumber:'个人填报学号', graduateEdu:'毕业院校', graduateTime:'毕业时间',
+      pub:'公开展示志愿经历', serverTime:'服务时间代码', serverClassify:'服务类别代码',
+      serverSector:'服务区域代码', language:'母语代码', oneLang:'第一外语代码', oneLangLevel:'第一外语等级代码',
+      twoLang:'第二外语代码', twoLangLevel:'第二外语等级代码', talent:'个人特长', experience:'志愿服务经历',
+      jobCondition:'从业状况代码', positionLevel:'职称代码', position:'职务', workUnit:'工作单位',
+    },
+    annual: {
+      qnActivityTimes:'去年参加活动次数', jnActivityTimes:'今年参加活动次数',
+      qnServiceTime:'去年服务时长', jnServiceTime:'今年服务时长', qnTrainDuration:'去年培训时长',
+      jnTrainDuration:'今年培训时长', participationRate:'参与率', activityCount:'平台明细条数',
+    },
+    service: {
+      cyxm1:'履约次数', cyxm2:'爽约次数', addentActivity:'参加活动总次数', zytt:'参加团体总数',
+      fwsc:'总服务时长', cypx:'总培训时长', sxcd:'守时程度', fwtd:'服务态度', zysp:'专业水平',
+    },
+  };
+  let reviewDbPromise;
+  function reviewDatabase() {
+    reviewDbPromise ||= new Promise((resolve,reject) => {
+      const open = indexedDB.open('buaa-volunteer-review-v1',1);
+      open.onupgradeneeded = () => {
+        open.result.createObjectStore('profiles',{keyPath:['groupId','uid']}).createIndex('groupId','groupId');
+      };
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+      open.onblocked = () => reject(Error('补采进度暂被浏览器占用。'));
+    });
+    return reviewDbPromise;
+  }
+  async function withReviewStore(action, mode = 'readonly') {
+    const db = await reviewDatabase();
+    return new Promise((resolve,reject) => {
+      const tx = db.transaction('profiles',mode);
+      const result = action(tx.objectStore('profiles'));
+      tx.oncomplete = () => resolve(result.result);
+      tx.onabort = () => reject(tx.error || result.error);
+    });
+  }
+  const reviewEntries = groupId =>
+    withReviewStore(store => store.index('groupId').getAll(IDBKeyRange.only(groupId)));
+  const reviewSave = value => withReviewStore(store => store.put(value), 'readwrite');
+
+  async function captureReview(site) {
+    const run = await loadRun();
+    if (!run || run.groupId !== site.groupId) throw Error('请先读取本团体的正式成员名单。');
+    if (!site.memberProfile || !site.memberService) throw Error('官网个人资料入口有变化，请重新核对。');
+    const cache = new Map((await reviewEntries(run.groupId)).map(item => [item.uid,item]));
+    const variants = [
+      ['profile','memberProfile', {}], ['annual','details',{pageNo:1,pageSize:5}], ['service','memberService',{}],
+    ];
+    const filled = item => item && variants.every(([slot]) => item[slot]);
+    const jobs = run.members.filter(member => !filled(cache.get(member.uid)));
+    let done = run.members.length - jobs.length;
+    let next = 0;
+    let failed = 0;
+    status('正在后台补采：' + done + ' / ' + run.members.length + ' 人。');
+    async function worker() {
+      while (!stop && next < jobs.length) {
+        const uid = jobs[next++].uid;
+        const item = cache.get(uid) || {uid,groupId:run.groupId};
+        for (const [slot,method,params] of variants) {
+          if (stop) break;
+          if (item[slot]) continue;
+          try {
+            const raw = await retry(() => request(site,method,{uid,...params}));
+            if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw Error('平台未返回所请求的资料。');
+            const fields = Object.fromEntries(Object.keys(reviewColumns[slot])
+              .filter(key => Object.hasOwn(raw,key)).map(key => [key,raw[key]]));
+            if (!Object.keys(fields).length) throw Error('平台资料字段未返回。');
+            const updated = {...item,[slot]:fields,[slot+'At']:new Date().toISOString()};
+            await reviewSave(updated);
+            Object.assign(item,updated);
+          } catch {
+            if (!stop && ++failed >= 12) {
+              stop = true;
+              pauseReason = '多个补采请求失败，已保存已有资料。';
+            }
+          }
+        }
+        if (filled(item)) done += 1;
+        status('后台补采已完成 ' + done + ' / ' + run.members.length + ' 人，失败请求 ' + failed + ' 次。');
+      }
+    }
+    await Promise.all(Array.from({length:concurrency},() => worker()));
+    status((stop ? pauseReason + ' ' : '') + '补采已完成 ' + done + ' / ' + run.members.length +
+      ' 人。已保存的基础资料和汇总可随 ZIP 导出。');
+  }
+
+  async function officialWorkbook(site) {
+    if (!site.rosterStatus || !site.rosterDownload || !site.rosterExport) throw Error('官网的正式成员导出入口有变化。');
+    const task = await request(site,'rosterStatus',{});
+    if (!task?.taskId) {
+      await request(site,'rosterExport',{ids:[]});
+      throw Error('已申请生成官网正式成员表，文件就绪后再导出复核包。');
+    }
+    if (task.status !== '2') throw Error('官网正式成员表正在生成，请稍后导出复核包。');
+    site.check();
+    const blob = await site.rosterDownload({});
+    if (!blob?.arrayBuffer || blob.size > 20*1024*1024) throw Error('官网正式成员表格式异常。');
+    const data = await blob.arrayBuffer();
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(data);
+    const sheet = workbook.worksheets[0];
+    const header = new Map();
+    sheet.getRow(1).eachCell((cell,column)=>header.set(cell.text.trim(),column));
+    if (!header.has('姓名') || !header.has('志愿者编号')) throw Error('官网正式成员表缺少志愿者编号或姓名。');
+    const field = (row,name) => header.has(name) ? row.getCell(header.get(name)).text.trim() : '';
+    const entries = new Map();
+    sheet.eachRow((row,index)=>{
+      if (index === 1) return;
+      const number = field(row,'志愿者编号');
+      if (!number) return;
+      if (entries.has(number)) throw Error('官网成员表出现重复编号。');
+      entries.set(number,{
+        name:field(row,'姓名'),login:field(row,'用户名'),sex:field(row,'性别'),age:field(row,'年龄'),
+        phone:field(row,'电话'),mobile:field(row,'手机'),email:field(row,'邮件'),
+        hours:field(row,'用户总时长'),inGroup:field(row,'本团体时长'),
+      });
+    });
+    return {data,entries};
+  }
+
+
   async function exportZip() {
     const run = await loadRun();
     if (!run) throw Error('还没有已读取的名单。');
-    const snapshots = await dbRequest('details', store => store.index('runId').getAll(sameRun(run.id)));
-    const byId = new Map(snapshots.map(result => [result.uid, result]));
-    const members = [['志愿者编号', '姓名', '性别代码', '年龄', '角色代码', '区域代码', '申请时间', '本团体总时长', '本团体今年时长', '个人明细核验状态', '个人明细条数', '个人明细时长', '来源成员ID']];
-    const details = [['志愿者编号', '活动名称', '参与日期', '活动时长（小时）', '备注', '来源成员ID']];
+    const site = await siteApi();
+    if (run.groupId !== site.groupId) throw Error('本地名单与当前团体不同。');
+    status('正在准备官方正式成员表和本地时长明细。');
+    const [{data:workbook,entries},snapshots,review] = await Promise.all([
+      officialWorkbook(site), dbRequest('details', store => store.index('runId').getAll(sameRun(run.id))),
+      reviewEntries(run.groupId),
+    ]);
+    const byId = new Map(snapshots.map(result => [result.uid,result]));
+    const profiles = new Map(review.map(result => [result.uid,result]));
+    const members = [['志愿者编号','姓名','姓名来源','平台用户名','性别','年龄','角色代码','区域代码','申请时间','电话','手机','邮件','本团体总时长','本团体今年时长','平台用户总时长','个人明细核验状态','个人明细条数','个人明细时长','来源成员ID']];
+    const details = [['志愿者编号','姓名','活动名称','参与日期','活动时长（小时）','备注','明细序号','采集时间','来源成员ID']];
+    const extras = Object.entries(reviewColumns);
+    const supplement = [['志愿者编号','姓名','来源成员ID',...extras.flatMap(([slot,columns])=>
+      [slot+'采集时间',...Object.values(columns)])]];
+    let named = 0;
+    const coverage = {profile:0,annual:0,service:0};
+    const clean = value => value && typeof value === 'object' ? JSON.stringify(value) : value;
     for (const member of run.members) {
       const snapshot = byId.get(member.uid);
       const rows = snapshot?.records ?? [];
+      const official = entries.get(member.number);
+      const name = official?.name || member.name;
+      if (official?.name && !/[＊*×•]/.test(official.name)) named += 1;
       members.push([
-        member.number, member.name, member.gender, member.age, member.role, member.region,
-        member.joinedAt, member.groupHours, member.groupYearHours, snapshot ? '已核验' : '待同步',
-        snapshot ? rows.length : '', snapshot ? rows.reduce((total, row) => total + row.hours, 0) : '', member.uid,
+        member.number,name,official?.name ? '官方正式成员表' : '采集时页面显示值',
+        official?.login,official?.sex || member.gender,official?.age || member.age,member.role,
+        member.region,member.joinedAt,official?.phone,official?.mobile,official?.email,
+        official?.inGroup || member.groupHours,member.groupYearHours,official?.hours,snapshot ? '已核验' : '待同步',
+        snapshot ? rows.length : '',snapshot ? rows.reduce((total,row)=>total+row.hours,0) : '',member.uid,
       ]);
-      for (const row of rows) details.push([member.number, row.name, row.date, row.hours, row.notes, member.uid]);
+      rows.forEach((row,index)=>details.push([member.number,name,row.name,row.date,row.hours,row.notes,index+1,snapshot.checkedAt,member.uid]));
+      const result = profiles.get(member.uid);
+      for (const [slot] of extras) if (result?.[slot]) coverage[slot] += 1;
+      if (result) supplement.push([member.number,name,member.uid,...extras.flatMap(([slot,columns])=>
+        [result[slot+'At'],...Object.keys(columns).map(key=>clean(result[slot]?.[key]))])]);
     }
     const file = new JSZip();
-    for (const [name, rows] of [['正式成员.csv', members], ['个人时长明细.csv', details]]) {
-      file.file(name, '\uFEFF' + rows.map(row => row.map(csvValue).join(',')).join('\r\n'));
+    file.file('官方正式成员表.xlsx',workbook);
+    for (const [name,rows] of [['正式成员.csv',members],['个人时长明细.csv',details],['补采个人资料与汇总.csv',supplement]]) {
+      file.file(name,'\uFEFF' + rows.map(row=>row.map(csvValue).join(',')).join('\r\n'));
     }
     const complete = snapshots.length === run.members.length;
-    file.file('采集状态.json', JSON.stringify({
-      group: groupName, startedAt: run.startedAt, exportedAt: new Date().toISOString(),
-      complete, memberCount: run.members.length, completedCount: snapshots.length, recordCount: details.length - 1,
-    }, null, 2));
-    const blob = await file.generateAsync({type: 'blob', compression: 'STORE'});
+    file.file('采集状态.json',JSON.stringify({
+      group:groupName,startedAt:run.startedAt,exportedAt:new Date().toISOString(),
+      complete,memberCount:run.members.length,completedCount:snapshots.length,recordCount:details.length-1,
+      fullNameCount:named,officialRosterCount:entries.size,supplementCoverage:coverage,
+      note:'参与日期不是实际录入日期。发放或录入团体及稳定活动编号未出现在现有个人明细接口。',
+    },null,2));
+    const blob = await file.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:3}});
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = '志愿北京个人时长-' + (complete ? '全量' : '部分') + '-' + new Intl.DateTimeFormat('sv-SE', {timeZone: 'Asia/Shanghai'}).format(new Date(run.startedAt)) + '.zip';
+    link.download = '志愿北京复核包-' + (complete?'全量':'部分') + '-' +
+      new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai'}).format(new Date(run.startedAt)) + '.zip';
     shadow.append(link);
     link.click();
     link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 30000);
-    status('已生成 ' + snapshots.length + ' 人的明细导出。');
+    setTimeout(()=>URL.revokeObjectURL(url),30000);
+    status('已生成复核包，包括官方名单和 ' + snapshots.length + ' 人的时长明细。');
   }
+
 
   async function locked(task, collect = false) {
     if (active) return;
@@ -347,6 +505,7 @@ function createVolunteerDetailSync(shadow, JSZip) {
     status('试读成功：名单 ' + roster.total + ' 人，成员明细首批 ' + detail.items.length + ' / ' + detail.total + ' 条。');
   }));
   buttons.export.addEventListener('click', () => locked(exportZip));
+  buttons.review.addEventListener('click', () => locked(async () => captureReview(await siteApi()), true));
   buttons.close.addEventListener('click', () => dialog.close());
 
   const autoInterval = 3 * 60 * 1000;
