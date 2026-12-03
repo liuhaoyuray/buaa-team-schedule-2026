@@ -1,3 +1,5 @@
+/*__DETAIL_SYNC__*/
+
 (() => {
   if (document.getElementById('buaa-volunteer-batch-panel')) return;
   const host = document.createElement('div');
@@ -21,6 +23,12 @@
   close.type = 'button';
   close.className = 'buaa-close';
   close.textContent = '收起面板';
+  const detailSync = createVolunteerDetailSync(shadow, JSZip);
+  const syncButton = document.createElement('button');
+  syncButton.type = 'button';
+  syncButton.className = 'buaa-close';
+  syncButton.textContent = '同步时长明细';
+  syncButton.addEventListener('click', () => detailSync.open());
   let controller = null;
   let currentMode = null;
   document.body.append(host);
@@ -33,6 +41,7 @@
     currentMode = selectedMode;
     panel.innerHTML = selectedMode === 'hours' ? /*__HOURS_HTML__*/'' : /*__PANEL_HTML__*/'';
     panel.prepend(close);
+    if (detailSync.onRoster()) close.after(syncButton);
     panel.hidden = false;
     launcher.hidden = true;
     const environment = {
@@ -92,5 +101,8 @@
   });
   if (typeof GM_registerMenuCommand === 'function') {
     GM_registerMenuCommand('显示志愿北京批量录入', () => launcher.click());
+    if (location.hostname === 'www.bv2008.cn') {
+      GM_registerMenuCommand('同步志愿服务时长明细', () => detailSync.open());
+    }
   }
 })();

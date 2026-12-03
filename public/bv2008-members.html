@@ -2,9 +2,9 @@
 body{margin:0;background:#f1f5fa;color:#17253a;font:16px/1.7 "Segoe UI","Microsoft YaHei",sans-serif}main{max-width:850px;margin:auto;padding:30px 20px 60px}section{background:white;border:1px solid #d8e2ee;border-radius:12px;padding:22px;margin:16px 0}h1{line-height:1.3}h2{font-size:1.25rem;margin-top:0}a{color:#075f83}.button{display:inline-block;background:#075f83;color:white;padding:9px 16px;border-radius:7px;text-decoration:none;font-weight:650}li+li{margin-top:10px}img{max-width:100%;border:1px solid #d8e2ee;border-radius:7px}code{overflow-wrap:anywhere}p{margin:10px 0}.hint{color:#476077}nav{display:flex;gap:15px;flex-wrap:wrap}h3{font-size:1.06rem}table{width:100%;border-collapse:collapse;text-align:left}th,td{padding:10px 12px;border:1px solid #d8e2ee;vertical-align:top}th{background:#eaf1f8}.permission-on{color:#126549;font-weight:700;white-space:nowrap}.notice{background:#eaf6fc;border-left:4px solid #075f83;padding:12px 16px}.table-scroll{overflow-x:auto}.checklist{padding-left:24px}section{scroll-margin-top:16px}@media(max-width:600px){main{padding:20px 12px 40px}section{padding:16px}th,td{padding:8px}nav{gap:10px}}
 </style></head><body><main>
 <h1>志愿北京录入助手</h1>
-<p>支持添加团体成员、添加活动岗位志愿者、逐人录入时长和批量提交时长审批，可自动生成时长汇总图片与备注。</p>
+<p>支持添加团体成员、添加活动岗位志愿者、逐人录入时长和批量提交时长审批，可自动生成时长汇总图片与备注，也可同步并导出北航志联正式成员的个人服务时长明细。</p>
 <p><a class="button" href="https://liuhaoyuray.github.io/buaa-team-schedule-2026/bv2008-batch-helper.user.js">安装最新脚本</a></p>
-<nav><a href="#edge-install">Edge 教程</a><a href="#chrome-install">Chrome 教程</a><a href="#permissions">权限全部开启</a><a href="#script-install">安装助手</a><a href="#use">使用方法</a><a href="#update">自动更新</a><a href="#help">常见问题</a></nav>
+<nav><a href="#edge-install">Edge 教程</a><a href="#chrome-install">Chrome 教程</a><a href="#permissions">权限全部开启</a><a href="#script-install">安装助手</a><a href="#use">使用方法</a><a href="#detail-sync">同步时长</a><a href="#update">自动更新</a><a href="#help">常见问题</a></nav>
 <section id="install"><h2>首次安装：先选你的浏览器</h2><p>用你准备登录志愿北京的同一个电脑浏览器完成下面的步骤。</p><p><a class="button" href="#edge-install">我用 Microsoft Edge</a> <a href="#chrome-install">我用 Google Chrome</a></p><p class="notice">本教程采用完整授权配置：网站访问设为<strong>「在所有网站上」</strong>，开发人员模式、用户脚本、本地文件和隐私窗口等可用权限全部开启。接着安装录入助手，最后刷新官网。</p></section>
 <section id="edge-install"><h2>Edge：从零安装</h2><ol>
 <li>用 <strong>Microsoft Edge</strong> 打开<a href="https://microsoftedge.microsoft.com/addons/detail/tampermonkey/iikmkjmpaadaobahmlepeloendndfphd" target="_blank" rel="noopener">篡改猴的 Edge 扩展商店页面</a>，点「获取」，在提示框里点「添加扩展」。安装名称为 Tampermonkey／篡改猴，发布者为 Jan Biniok。</li>
@@ -56,6 +56,11 @@ body{margin:0;background:#f1f5fa;color:#17253a;font:16px/1.7 "Segoe UI","Microso
 <p>Excel 可以第一行是总标题、第二行才是列名，助手会自动定位表头。时长列支持「总时长」「拟录入时长」「待录入时长」「服务时长」等，优先采用拟录入列；不把「已录入时长」当成本次申请值。支持 2.5、2小时30分、150分钟、02:30 及 Excel 时间格式，原值与解析后小时数并排显示。不符合半小时规则的值会提示原因，不自动取整。</p>
 <p>文件下方显示采用的表头行、姓名列和时长列。识别不对时展开「识别列不对？在这里调整」，直接选择正确列，无需改原文件。缺列提示只针对当前选中的工作表，合计和重复表头会忽略；真正有问题的人员显示具体原因。已有处理进度时不允许悄悄更换识别列，防止错认人员或重复录入。</p>
 <p>日期下拉框会自动展开并等待选中值生效，运行时无需手动点击日期。自动读取项目信息不完整时，面板会说明原因，可点「重新检查」重试。</p></section>
+<section id="detail-sync"><h2>同步个人服务时长明细</h2><ol>
+<li>登录北航志联团体后台，打开「志愿者管理 → 我的成员 → 正式成员」。在篡改猴菜单选择「同步志愿服务时长明细」，也可在原来的「批量录入」面板中打开「同步时长明细」。</li>
+<li>选择「试读」查看名单和一位成员的明细，然后点击「开始或继续同步」。脚本在同一个网页标签页读取已登录后台可见的记录。同步时可使用其他标签页，保持这个页面打开。</li>
+<li>需要中断时点「暂停」。已核验的成员会保存在当前浏览器中，返回后可继续。完成后点「导出 ZIP」，取得正式成员表、个人时长明细表和采集状态。部分导出会标出待同步成员。</li>
+</ol><p>学生时长按明细的参与日期与记录时长计算。成员表里的本团体时长可单独用于团体内部统计。使用 Excel 打开 CSV 时，把志愿者编号和来源成员 ID 列按文本导入。</p></section>
 <section id="update"><h2>以后如何更新</h2>
 <p>这个版本已经配置在线更新地址。首次安装后，篡改猴会按它的检查周期从本项目获取更新。新版发布后，刷新志愿北京即可运行已更新的脚本。</p>
 <p>需要马上更新时，在篡改猴的「已安装脚本」中找到本助手，点「检查更新」；也可以再次点击本教程顶部的安装链接。篡改猴设置中，请保持「脚本更新」功能启用。</p>

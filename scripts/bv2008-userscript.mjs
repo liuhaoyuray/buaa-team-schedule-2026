@@ -27,18 +27,20 @@ load(connect);`);
     '\n#buaa-panel { width: min(820px, calc(100vw - 36px)); max-height: calc(100vh - 95px); overflow: auto; border: 1px solid #a6b8cc; border-radius: 10px; background: #f1f5fa; box-shadow: 0 5px 30px #14273a40; }' +
     '\nmain { padding: 12px 16px 22px; } h1 { font-size: 1.75rem; } .card { padding: 14px; } .buaa-close { position: sticky; top: 8px; display: block; margin: 8px 12px 0 auto; z-index: 2; }' +
     '\n#buaa-launcher { box-shadow: 0 3px 12px #14273a40; } .table-wrap { max-height: 260px; }';
+  const detailSync = await read(feature, 'detail-sync.js');
   const shell = (await read(feature, 'userscript-shell.js'))
     .replace("/*__PANEL_HTML__*/''", () => JSON.stringify(html))
     .replace("/*__PANEL_CSS__*/''", () => JSON.stringify(css))
     .replace('/*__PANEL_APP__*/', () => app)
     .replace("/*__HOURS_HTML__*/''", () => JSON.stringify(hoursHtml))
-    .replace('/*__HOURS_APP__*/', () => hoursApp);
+    .replace('/*__HOURS_APP__*/', () => hoursApp)
+    .replace('/*__DETAIL_SYNC__*/', () => detailSync);
   const license = (await Promise.all(['exceljs-LICENSE.txt','jszip-LICENSE.txt'].map(file=>read(path.join(hours,'vendor'),file)))).join('\n').split('\n').map(line => '// ' + line).join('\n');
   const header = `// ==UserScript==
 // @name         志愿北京 · 批量录入助手
 // @namespace    buaa-volunteer-tools
-// @version      0.7.3
-// @description  按 Excel 名单添加团体和活动志愿者，录入或批量报批时长、生成汇总证明并避开历史日期，支持进度恢复。
+// @version      0.8.0
+// @description  按 Excel 名单添加团体和活动志愿者，录入或批量报批时长、生成汇总证明，支持读取及导出个人服务时长明细。
 // @match        https://www.bv2008.cn/*
 // @match        https://bv2008.cn/*
 // @match        https://test1.bv2008.cn/*
