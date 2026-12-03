@@ -31,6 +31,7 @@ load(connect);`);
   const monitor = path.join(root, 'features/volunteer-monitor');
   const monitorModel = moduleBody(await read(monitor, 'model.mjs'));
   const monitorBridge = await read(monitor, 'bridge.js');
+  const schoolValidation = '\nconst validateMonitorSchool = (() => {\n' + moduleBody(await read(path.join(root, 'features/students'), 'model.mjs')) + '\nreturn validateRoster;\n})();\n';
   const shell = (await read(feature, 'userscript-shell.js'))
     .replace("/*__PANEL_HTML__*/''", () => JSON.stringify(html))
     .replace("/*__PANEL_CSS__*/''", () => JSON.stringify(css))
@@ -42,7 +43,7 @@ load(connect);`);
   const header = `// ==UserScript==
 // @name         志愿北京 · 批量录入助手
 // @namespace    buaa-volunteer-tools
-// @version      0.9.2
+// @version      0.9.3
 // @description  按 Excel 名单添加团体和活动志愿者，录入或批量报批时长、生成汇总证明，支持个人时长明细导出和工作台自动监控。
 // @match        https://www.bv2008.cn/*
 // @match        https://bv2008.cn/*
@@ -60,7 +61,7 @@ load(connect);`);
 ${license}
 `;
   const monitorGate = `\nif (location.hostname === 'liuhaoyuray.github.io') {\n  openVolunteerMonitorBridge();\n  return;\n}\nif (window.top !== window.self) return;\n`;
-  const code = header + '\n(async () => {\n"use strict";\n' + monitorModel + '\n' + monitorBridge + monitorGate + 'const ExcelJS = (() => { const module = {exports: {}}; const exports = module.exports;\n' +
+  const code = header + '\n(async () => {\n"use strict";\n' + monitorModel + schoolValidation + monitorBridge + monitorGate + 'const ExcelJS = (() => { const module = {exports: {}}; const exports = module.exports;\n' +
     library + '\nreturn module.exports; })();\nconst JSZip = (() => { const module={exports:{}}; const exports=module.exports; const setImmediate=(fn,...args)=>setTimeout(fn,0,...args); const clearImmediate=id=>clearTimeout(id); const global={setImmediate,clearImmediate};\n' + zipLibrary + '\nreturn module.exports; })();\n' + adapter + '\n' + logic + '\n' + shell + '\n})();\n';
   await fs.writeFile(path.join(output, 'bv2008-batch-helper.user.js'), code);
   await fs.writeFile(path.join(output, 'bv2008-batch-helper.meta.js'), header.split('// ==/UserScript==')[0] + '// ==/UserScript==\n');

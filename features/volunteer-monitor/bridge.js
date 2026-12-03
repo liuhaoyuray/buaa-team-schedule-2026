@@ -18,14 +18,16 @@ function openVolunteerMonitorBridge() {
           progress, enabled: scope?.enabled ?? true,
         });
       } else if (message.type === 'scope') {
-        const {revision, enabled, uids} = message;
+        const {revision, enabled, uids, confirmed = {}} = message;
         if (typeof revision !== 'string' || typeof enabled !== 'boolean' ||
           !Array.isArray(uids) || uids.length > 30000 ||
-          uids.some(uid => typeof uid !== 'string' || uid.length > 100)) return;
+          uids.some(uid => typeof uid !== 'string' || uid.length > 100) ||
+          typeof confirmed !== 'object' || !confirmed || Array.isArray(confirmed) ||
+          Object.entries(confirmed).some(([uid, id]) => uid.length > 100 || typeof id !== 'string' || id.length > 20)) return;
         const old = await GM.getValue(monitorKeys.scope);
         if (!old || old.revision !== revision || old.enabled !== enabled || old.uids.length !== uids.length ||
-            old.uids.some((uid, index) => uid !== uids[index])) {
-          await GM.setValue(monitorKeys.scope, {revision, enabled, uids});
+            old.uids.some((uid, index) => uid !== uids[index]) || JSON.stringify(old.confirmed || {}) !== JSON.stringify(confirmed)) {
+          await GM.setValue(monitorKeys.scope, {revision, enabled, uids, confirmed, schoolAt: Date.now()});
         }
         reply({enabled});
       }

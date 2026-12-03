@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         志愿北京 · 批量录入助手
 // @namespace    buaa-volunteer-tools
-// @version      0.9.2
+// @version      0.9.3
 // @description  按 Excel 名单添加团体和活动志愿者，录入或批量报批时长、生成汇总证明，支持个人时长明细导出和工作台自动监控。
 // @match        https://www.bv2008.cn/*
 // @match        https://bv2008.cn/*
@@ -818,6 +818,46 @@ function readMonitorCsv(csv) {
   return (rows.map(values => Object.fromEntries((columns || []).map((key, index) => [key, values[index] ?? '']))));
 }
 
+const validateMonitorSchool = (() => {
+const stages = new Set(['本科生', '硕士生', '博士生']);
+const sources = new Set(['current', 'historical']);
+const studentIdFormat = /^(?:[0-9]{7,11}|[A-Z]{2}[A-Z0-9]{6,7})$/;
+const normalize = value => value.normalize('NFKC').replace(/[\s\u200b\ufeff]+/g, '').toUpperCase();
+
+function validateRoster(data) {
+  if (data?.version !== 1 || !/^\d{4}-\d{2}-\d{2}$/.test(data.date) || !Array.isArray(data.records) ||
+      !data.records.length || data.records.length > 150000) throw new Error('请选择有效的北航学生查询名录。');
+  const seen = new Set();
+  for (const row of data.records) {
+    if (!Array.isArray(row) || row.length !== 6) throw new Error('名录列结构不正确。');
+    const [id, name, college, year, stage, source] = row;
+    if (typeof id !== 'string' || !studentIdFormat.test(id) || seen.has(id) ||
+        typeof name !== 'string' || !name.trim() || name.length > 100 ||
+        typeof college !== 'string' || !college.trim() || college.length > 100 ||
+        !Number.isInteger(year) || year < 1990 || year > Number(data.date.slice(0, 4)) ||
+        !stages.has(stage) || !sources.has(source)) throw new Error('名录含有无法识别或重复的学号记录。');
+    seen.add(id);
+  }
+  return data;
+}
+
+function findStudents(records, {query, year, stage, source}) {
+  const term = normalize(query);
+  if (term.length < 2) return [];
+  const exact = [];
+  const partial = [];
+  for (const row of records) {
+    const [id, name, , admission, degree, evidence] = row;
+    if ((year && admission !== Number(year)) || (stage && stage !== degree) || (source && source !== evidence)) continue;
+    const candidate = normalize(name);
+    if (id === term || candidate === term) exact.push(row);
+    else if (candidate.includes(term) || id.startsWith(term)) partial.push(row);
+  }
+  return exact.concat(partial);
+}
+
+return validateRoster;
+})();
 function openVolunteerMonitorBridge() {
   document.addEventListener('buaa-volunteer-monitor-request', async event => {
     let message;
@@ -838,14 +878,16 @@ function openVolunteerMonitorBridge() {
           progress, enabled: scope?.enabled ?? true,
         });
       } else if (message.type === 'scope') {
-        const {revision, enabled, uids} = message;
+        const {revision, enabled, uids, confirmed = {}} = message;
         if (typeof revision !== 'string' || typeof enabled !== 'boolean' ||
           !Array.isArray(uids) || uids.length > 30000 ||
-          uids.some(uid => typeof uid !== 'string' || uid.length > 100)) return;
+          uids.some(uid => typeof uid !== 'string' || uid.length > 100) ||
+          typeof confirmed !== 'object' || !confirmed || Array.isArray(confirmed) ||
+          Object.entries(confirmed).some(([uid, id]) => uid.length > 100 || typeof id !== 'string' || id.length > 20)) return;
         const old = await GM.getValue(monitorKeys.scope);
         if (!old || old.revision !== revision || old.enabled !== enabled || old.uids.length !== uids.length ||
-            old.uids.some((uid, index) => uid !== uids[index])) {
-          await GM.setValue(monitorKeys.scope, {revision, enabled, uids});
+            old.uids.some((uid, index) => uid !== uids[index]) || JSON.stringify(old.confirmed || {}) !== JSON.stringify(confirmed)) {
+          await GM.setValue(monitorKeys.scope, {revision, enabled, uids, confirmed, schoolAt: Date.now()});
         }
         reply({enabled});
       }
@@ -4224,6 +4266,36 @@ function createVolunteerDetailSync(shadow, JSZip) {
     return revision;
   }
 
+  async function monitorScope(run, revision, previous) {
+    if (previous?.enabled === false) return previous;
+    if (previous?.revision === revision && Date.now() - (previous.schoolAt || 0) < rosterInterval) return previous;
+    const available = await GM.getValue(monitorKeys.roster);
+    if (available?.revision !== revision || !available.members.some(member => named(member.name))) return null;
+    try {
+      let cached = await dbRequest('state', store => store.get('schoolRoster'));
+      if (!cached || Date.now() - cached.loadedAt >= rosterInterval) {
+        const response = await fetch('https://liuhaoyuray.github.io/buaa-team-schedule-2026/students/roster.json', {credentials: 'omit'});
+        if (!response.ok) throw Error('工作台在校名册暂未加载。');
+        const value = validateMonitorSchool(await response.json());
+        cached = {records: value.records, loadedAt: Date.now()};
+        await dbRequest('state', store => store.put(cached,'schoolRoster'), 'readwrite');
+      }
+      const latest = await GM.getValue(monitorKeys.scope);
+      if (latest?.enabled === false) return latest;
+      const confirmed = latest?.confirmed || previous?.confirmed || {};
+      const members = matchStudents(cached.records, available.members, confirmed);
+      const uids = members.filter(member => member.match === 'confirmed' || member.match === 'candidate').map(member => member.uid);
+      const scope = {revision, enabled: true, schoolAt: cached.loadedAt, confirmed, uids};
+      await GM.setValue(monitorKeys.scope, scope);
+      return scope;
+    } catch {
+      if (!previous) return null;
+      const current = new Set(run.members.map(member => member.uid));
+      return {...previous, revision, uids: previous.uids.filter(uid => current.has(uid))};
+    }
+  }
+
+
   async function autoReport(revision, scope, snapshots) {
     const wanted = new Set(scope.uids);
     const findings = [];
@@ -4265,7 +4337,7 @@ function createVolunteerDetailSync(shadow, JSZip) {
             const site = await siteApi();
             if (run.groupId !== site.groupId) throw Error('本机同步状态与当前团体不同。');
             const revision = await announceRoster(run, site);
-            const scope = await GM.getValue(monitorKeys.scope);
+            const scope = await monitorScope(run, revision, await GM.getValue(monitorKeys.scope));
             if (scope?.enabled && scope.revision === revision) {
               const currentMembers = new Set(run.members.map(member => member.uid));
               const snapshots = await dbRequest('details', store => store.index('runId').getAll(sameRun(run.id)));
@@ -4277,17 +4349,17 @@ function createVolunteerDetailSync(shadow, JSZip) {
           return;
         }
         let run = await loadRun();
-        const [scope, state] = await Promise.all([
+        const [previousScope, state] = await Promise.all([
           GM.getValue(monitorKeys.scope), dbRequest('state', store => store.get('auto')),
         ]);
-        if (!scope?.enabled && scope) {
+        if (previousScope?.enabled === false) {
           if (run) await announceRoster(run, await siteApi());
           await heartbeat('disabled');
           return;
         }
         const site = await siteApi();
         if (run && run.groupId !== site.groupId) throw Error('本机同步状态与当前团体不同。');
-        if (!run || (scope?.enabled && Date.now() - Date.parse(run.rosterAt || run.startedAt) > rosterInterval)) {
+        if (!run || Date.now() - Date.parse(run.rosterAt || run.startedAt) > rosterInterval) {
           await heartbeat('roster', '正在读取正式成员名单。');
           const members = await listMembers(site);
           const now = new Date().toISOString();
@@ -4295,8 +4367,9 @@ function createVolunteerDetailSync(shadow, JSZip) {
           await saveRun(run);
         }
         const revision = await announceRoster(run, site);
+        const scope = await monitorScope(run, revision, previousScope);
         if (!scope || scope.revision !== revision) {
-          await heartbeat('matching', '等待工作台按在校名册完成匹配。');
+          await heartbeat('matching', '正在准备正式成员姓名和在校名册。');
           return;
         }
         if (!scope.uids.length) {

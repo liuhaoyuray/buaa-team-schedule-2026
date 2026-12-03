@@ -66,9 +66,9 @@ async function setScope(force = false) {
   if (!connected || !school || !roster) return;
   const uids = (manual ? matchStudents(school.records, roster.members, confirmed) : matched)
     .filter(member => monitored.has(member.match)).map(member => member.uid);
-  const key = JSON.stringify([school.date, roster.revision, enabled, uids]);
+  const key = JSON.stringify([school.date, roster.revision, enabled, uids, confirmed]);
   if (!force && key === scopeKey) return;
-  const result = await bridge('scope', {revision: roster.revision, enabled, uids});
+  const result = await bridge('scope', {revision: roster.revision, enabled, uids, confirmed});
   if (result && !result.error) scopeKey = key;
 }
 
@@ -243,7 +243,7 @@ async function poll() {
 
 byId('auto-toggle').addEventListener('click', async () => {
   enabled = !enabled;
-  const result = await bridge('scope', {revision: roster?.revision || '', enabled,
+  const result = await bridge('scope', {revision: roster?.revision || '', enabled, confirmed,
     uids: (school && roster ? matchStudents(school.records, roster.members, confirmed) : []).filter(member => monitored.has(member.match)).map(member => member.uid)});
   if (result?.enabled === enabled) scopeKey = '';
   renderStatus();

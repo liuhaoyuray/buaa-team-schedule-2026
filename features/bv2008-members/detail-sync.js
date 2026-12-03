@@ -430,6 +430,36 @@ function createVolunteerDetailSync(shadow, JSZip) {
     return revision;
   }
 
+  async function monitorScope(run, revision, previous) {
+    if (previous?.enabled === false) return previous;
+    if (previous?.revision === revision && Date.now() - (previous.schoolAt || 0) < rosterInterval) return previous;
+    const available = await GM.getValue(monitorKeys.roster);
+    if (available?.revision !== revision || !available.members.some(member => named(member.name))) return null;
+    try {
+      let cached = await dbRequest('state', store => store.get('schoolRoster'));
+      if (!cached || Date.now() - cached.loadedAt >= rosterInterval) {
+        const response = await fetch('https://liuhaoyuray.github.io/buaa-team-schedule-2026/students/roster.json', {credentials: 'omit'});
+        if (!response.ok) throw Error('工作台在校名册暂未加载。');
+        const value = validateMonitorSchool(await response.json());
+        cached = {records: value.records, loadedAt: Date.now()};
+        await dbRequest('state', store => store.put(cached,'schoolRoster'), 'readwrite');
+      }
+      const latest = await GM.getValue(monitorKeys.scope);
+      if (latest?.enabled === false) return latest;
+      const confirmed = latest?.confirmed || previous?.confirmed || {};
+      const members = matchStudents(cached.records, available.members, confirmed);
+      const uids = members.filter(member => member.match === 'confirmed' || member.match === 'candidate').map(member => member.uid);
+      const scope = {revision, enabled: true, schoolAt: cached.loadedAt, confirmed, uids};
+      await GM.setValue(monitorKeys.scope, scope);
+      return scope;
+    } catch {
+      if (!previous) return null;
+      const current = new Set(run.members.map(member => member.uid));
+      return {...previous, revision, uids: previous.uids.filter(uid => current.has(uid))};
+    }
+  }
+
+
   async function autoReport(revision, scope, snapshots) {
     const wanted = new Set(scope.uids);
     const findings = [];
@@ -471,7 +501,7 @@ function createVolunteerDetailSync(shadow, JSZip) {
             const site = await siteApi();
             if (run.groupId !== site.groupId) throw Error('本机同步状态与当前团体不同。');
             const revision = await announceRoster(run, site);
-            const scope = await GM.getValue(monitorKeys.scope);
+            const scope = await monitorScope(run, revision, await GM.getValue(monitorKeys.scope));
             if (scope?.enabled && scope.revision === revision) {
               const currentMembers = new Set(run.members.map(member => member.uid));
               const snapshots = await dbRequest('details', store => store.index('runId').getAll(sameRun(run.id)));
@@ -483,17 +513,17 @@ function createVolunteerDetailSync(shadow, JSZip) {
           return;
         }
         let run = await loadRun();
-        const [scope, state] = await Promise.all([
+        const [previousScope, state] = await Promise.all([
           GM.getValue(monitorKeys.scope), dbRequest('state', store => store.get('auto')),
         ]);
-        if (!scope?.enabled && scope) {
+        if (previousScope?.enabled === false) {
           if (run) await announceRoster(run, await siteApi());
           await heartbeat('disabled');
           return;
         }
         const site = await siteApi();
         if (run && run.groupId !== site.groupId) throw Error('本机同步状态与当前团体不同。');
-        if (!run || (scope?.enabled && Date.now() - Date.parse(run.rosterAt || run.startedAt) > rosterInterval)) {
+        if (!run || Date.now() - Date.parse(run.rosterAt || run.startedAt) > rosterInterval) {
           await heartbeat('roster', '正在读取正式成员名单。');
           const members = await listMembers(site);
           const now = new Date().toISOString();
@@ -501,8 +531,9 @@ function createVolunteerDetailSync(shadow, JSZip) {
           await saveRun(run);
         }
         const revision = await announceRoster(run, site);
+        const scope = await monitorScope(run, revision, previousScope);
         if (!scope || scope.revision !== revision) {
-          await heartbeat('matching', '等待工作台按在校名册完成匹配。');
+          await heartbeat('matching', '正在准备正式成员姓名和在校名册。');
           return;
         }
         if (!scope.uids.length) {
