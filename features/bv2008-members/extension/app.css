@@ -19,6 +19,7 @@ p { margin: 8px 0; }
 .mode-nav a[aria-current="page"] { background: #e4f1f7; border-color: #075f83; font-weight: 650; }
 .card { margin: 12px 0; padding: 20px; background: white; border: 1px solid #d8e2ee; border-radius: 12px; }
 .hint { color: #465d74; font-size: .92rem; }
+.actions[hidden] { display: none; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0; }
 label, button, input, select, textarea, summary { font: inherit; }
 label:not(.check) { display: block; margin: 8px 0 4px; }

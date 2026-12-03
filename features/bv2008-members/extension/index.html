@@ -42,7 +42,7 @@
         <textarea id="paste" rows="3" autocomplete="off" spellcheck="false"></textarea>
         <button id="read-paste" type="button">读取粘贴内容</button>
       </details>
-      <p class="hint">每批最多 500 人。要恢复进度，请在同一浏览器重新选择原名单和工作表。</p>
+      <p id="sheet-hint" class="hint">要恢复进度，请在同一浏览器重新选择原名单和工作表。</p>
     </section>
     <section class="card" aria-labelledby="run-title">
       <h2 id="run-title">3. 开始处理</h2>
@@ -69,6 +69,11 @@
           <thead><tr><th>原表行号</th><th>姓名</th><th id="id-heading">证件号码</th><th>状态</th><th>原因或下一步</th></tr></thead>
           <tbody id="results"></tbody>
         </table>
+      </div>
+      <div class="actions" id="result-pages" hidden>
+        <button id="result-prev" type="button">上一页</button>
+        <span id="result-page" aria-live="polite"></span>
+        <button id="result-next" type="button">下一页</button>
       </div>
       <p class="hint">修正资料后，可把修正的行单独复制成一批。证件号只在当前会话使用。下载清单包含行号、状态和原因。</p>
     </section>

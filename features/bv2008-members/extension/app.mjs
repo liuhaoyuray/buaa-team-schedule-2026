@@ -1,5 +1,6 @@
 import {batchKey, readPaste, readSheets, recoverJob, resultCsv, rowState, runQueue, statusLabels} from './queue.mjs';
 
+import {createMemberProgress} from './member-progress.mjs';
 import {environment} from './environment.mjs';
 
 const get = id => environment.root.getElementById(id);
@@ -22,11 +23,13 @@ let loading = false;
 let pause = false;
 let activeRow = null;
 let reviewRow = null;
+let resultPage = 0;
+const resultPageSize = 50;
+const progress = createMemberProgress(environment.storage);
 
 const notice = text => { get('notice').textContent = text; };
 const mask = cert => cert.length > 7 ? cert.slice(0, 3) + '••••' + cert.slice(-4) : (cert ? '••••' : '—');
 const message = environment.message;
-const save = (key, job) => environment.storage.set({[key]: job});
 
 for (const option of ['member', 'activity']) {
   const url = new URL(location.href);
@@ -48,6 +51,7 @@ if (forActivity) {
   get('target-title').textContent = '1. 核对活动与岗位';
   get('target-hint').textContent = '在官网打开「活动管理 → 我的活动」，展开目标活动，在对应岗位点「招募」。进入「已录用」后点扩展图标。';
   get('roster-hint').textContent = '请选择含「姓名」与「志愿者编号」或「证件号码」表头的 Excel。两列都有时优先使用志愿者编号。';
+  get('sheet-hint').prepend('每批最多 500 人。');
   get('paste-label').textContent = '粘贴名单，保留表头';
   get('confirm-label').textContent = '我已在官网核对团体、活动和岗位，并确认将名单添加到这个岗位。';
   get('retry').textContent = '重跑未添加项';
@@ -59,9 +63,12 @@ if (forActivity) {
 async function withJob(key, action) {
   return navigator.locks.request(key, {ifAvailable: true}, async lock => {
     if (!lock) throw Error('这份名单正在另一个录入面板处理，请在那个面板继续。');
-    const saved = (await environment.storage.get(key))[key];
-    const job = recoverJob(saved);
-    if (saved) await save(key, job);
+    const saved = await progress.read(key);
+    const legacy = saved ? undefined : (await environment.storage.get(key))[key];
+    const interrupted = saved?.inFlight;
+    const job = recoverJob(saved || legacy);
+    if (legacy) await progress.write(key, job, Object.keys(job.results).map(Number));
+    else if (interrupted != null) await progress.write(key, job, [interrupted]);
     return action(job);
   });
 }
@@ -85,10 +92,20 @@ function render() {
       .filter(([key]) => counts[key]).map(([key, label]) => label + ' ' + counts[key])].join(' · ')
     : '';
   const filter = get('filter').value;
+  const visibleRows = filter === 'all' ? rows : rows.filter(row => {
+    const {status} = rowState(batch.job, row);
+    return filter === 'problem' ? problemStates.has(status) : filter === status;
+  });
+  const pageCount = Math.ceil(visibleRows.length / resultPageSize);
+  resultPage = Math.min(resultPage, Math.max(0, pageCount - 1));
+  get('result-pages').hidden = pageCount <= 1;
+  get('result-page').textContent = '第 ' + (resultPage + 1) + ' / ' + pageCount + ' 页';
+  get('result-prev').disabled = resultPage === 0;
+  get('result-next').disabled = resultPage + 1 >= pageCount;
   const rendered = [];
-  for (const row of rows) {
+  const start = resultPage * resultPageSize;
+  for (const row of visibleRows.slice(start, start + resultPageSize)) {
     const {status, reason} = rowState(batch.job, row);
-    if (filter === 'problem' ? !problemStates.has(status) : filter !== 'all' && filter !== status) continue;
     const tr = document.createElement('tr');
     tr.dataset.state = status;
     const idDisplay = forActivity && row.cert
@@ -135,6 +152,7 @@ async function connect() {
 
 async function loadBatch() {
   batch = null;
+  resultPage = 0;
   get('confirm').checked = false;
   if (!source) return;
   const rows = source.sheets ? source.sheets[Number(get('sheet').value)].read() : source.rows;
@@ -241,7 +259,7 @@ async function runBatch(retry) {
       job,
       rows: batch.rows,
       retry,
-      save: updated => save(batch.key, updated),
+      save: (updated, row) => progress.write(batch.key, updated, row == null ? [] : [row]),
       submit: row => message({type: mode + '-submit', orgId: target.id, target,
         name: row.name, cert: row.cert, identifier: row.identifier}),
       stopped: () => pause,
@@ -272,7 +290,7 @@ get('review').addEventListener('close', () => {
       if (job.results[row]?.status === 'unknown') {
         if (decision === 'pending') delete job.results[row];
         else job.results[row] = {status: 'added', reason: '管理员已在官网核对'};
-        await save(batch.key, job);
+        await progress.write(batch.key, job, [row]);
       }
       batch.job = job;
       notice('已记录核对结果。可继续添加未处理的记录。');
@@ -292,7 +310,9 @@ get('download').addEventListener('click', () => {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
 get('confirm').addEventListener('change', render);
-get('filter').addEventListener('change', render);
+get('filter').addEventListener('change', () => { resultPage = 0; render(); });
+get('result-prev').addEventListener('click', () => { resultPage--; render(); });
+get('result-next').addEventListener('click', () => { resultPage++; render(); });
 window.addEventListener('beforeunload', event => {
   if (!running) return;
   event.preventDefault();

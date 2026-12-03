@@ -5,7 +5,7 @@ export const statusLabels = {
   existing: '已是成员', rejected: '官网拒绝', unknown: '待核对',
 };
 
-const maxRows = 500;
+const maxActivityRows = 500;
 const weights = [7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2];
 const tidy = value => String(value ?? '').trim();
 
@@ -31,7 +31,7 @@ export function prepareRows(values, mode = 'member') {
   const rows = [];
   for (const [row, name, cert, number] of values) {
     if (!tidy(name) && !tidy(cert) && !tidy(number)) continue;
-    if (rows.length >= maxRows) throw Error('一批最多 500 条，请按名单拆分后处理。');
+    if (mode === 'activity' && rows.length >= maxActivityRows) throw Error('一批最多 500 条，请按名单拆分后处理。');
     const useNumber = mode === 'activity' && !!tidy(number);
     const identifier = useNumber ? 'number' : 'cert';
     const person = useNumber ? checkNumber(name, number) : checkPerson(name, cert);
@@ -60,7 +60,7 @@ function checkNumber(nameValue, numberValue) {
 }
 
 export function readPaste(value, mode = 'member') {
-  if (value.length > 200000) throw Error('粘贴内容过大，请拆成多批。');
+  if (mode === 'activity' && value.length > 200000) throw Error('粘贴内容过大，请拆成多批。');
   const rows = value.replace(/^\uFEFF/, '').split(/\r?\n/).map(line => line.split('\t'));
   const first = rows.findIndex(cells => cells.some(tidy));
   if (first < 0) throw Error('请从 Excel 复制姓名和证件号码两列。');
@@ -151,7 +151,7 @@ export async function runQueue({job, rows, retry, save, submit, stopped, update}
     }
     if (result.status !== 'blocked') job.results[row.row] = result;
     job.inFlight = null;
-    await save(job);
+    await save(job, row.row);
     update(null);
     if (result.pause) return result.pause;
     if (result.status === 'unknown' || result.status === 'blocked') return result.reason;

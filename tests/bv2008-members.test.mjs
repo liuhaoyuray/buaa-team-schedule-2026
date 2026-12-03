@@ -63,6 +63,18 @@ test('installable archive bundles its reader and preserves known and uncertain s
     assert.equal(readPaste('姓名\t志愿者编号\n模拟甲\t0012', 'activity')[0].cert, '0012');
     assert.throws(() => readPaste('模拟甲\t0012', 'activity'), /表头/);
 
+    const largeWorkbook = new ExcelJS.Workbook();
+    const largeSheet = largeWorkbook.addWorksheet('团体长名单');
+    const longList = Array.from({length:22999}, (_, index)=>['模拟人员','DEMO'+index]);
+    largeSheet.addRows([['姓名','证件号码'],...longList]);
+    const [large] = await readSheets(await largeWorkbook.xlsx.writeBuffer(), ExcelJS);
+    const imported = large.read();
+    assert.equal(imported.length, longList.length);
+    assert.equal(imported.at(-1).cert, longList.at(-1)[1]);
+    assert.equal(readPaste('姓名\t证件号码\n'+longList.map(row=>row.join('\t')).join('\n')).length, longList.length);
+    const [largeActivity] = await readSheets(await largeWorkbook.xlsx.writeBuffer(), ExcelJS, 'activity');
+    assert.throws(() => largeActivity.read(), /500/);
+
     await fs.writeFile(path.join(output, 'hours-core.mjs'), await zip.file('hours-core.mjs').async('nodebuffer'));
     const {allocateHourDays, hourDates, readHourSheets, fillHourBatchTemplate, defaultHourNotes, parseHourValue, projectHourCandidates, mergeLegacyHourProgress, defaultHourRange} = await import(pathToFileURL(path.join(output, 'hours-core.mjs')));
     const hoursBook = new ExcelJS.Workbook();
@@ -182,4 +194,44 @@ test('installable archive bundles its reader and preserves known and uncertain s
     await fs.rmdir(shared).catch(() => {});
     await fs.rmdir(output);
   }
+});
+
+
+test('member import stores progress in bounded pieces and keeps an interrupted submit identifiable', async () => {
+  const {createMemberProgress} = await import('../features/bv2008-members/extension/member-progress.mjs');
+  const local = new Map();
+  let interrupt;
+  const storage = {
+    async get(key) { return {[key]:structuredClone(local.get(key))}; },
+    async set(entries) {
+      for (const [key,value] of Object.entries(entries)) {
+        if (key === interrupt) throw Error('simulated storage interruption');
+        local.set(key,structuredClone(value));
+      }
+    },
+  };
+  const progress = createMemberProgress(storage);
+  assert.equal(await progress.read('batch'),undefined);
+  const result = {status:'added',reason:'已添加'};
+  const legacy = {inFlight:null,results:Object.fromEntries(
+    Array.from({length:501},(_,i)=>[i+2,result]),
+  )};
+  await progress.write('batch',legacy,Object.keys(legacy.results).map(Number));
+  assert.deepEqual(await progress.read('batch'),legacy);
+  assert.equal(local.size,5);
+  assert.ok([...local.values()].every(value=>Object.keys(value).length <= 128));
+
+  const writer = createMemberProgress(storage);
+  const job = await writer.read('batch');
+  job.inFlight = 513;
+  await writer.write('batch',job,[]);
+  job.results[513] = result;
+  job.inFlight = null;
+  interrupt = 'batch:checkpoint';
+  await assert.rejects(writer.write('batch',job,[513]),/interruption/);
+  interrupt = undefined;
+  const recovered = await createMemberProgress(storage).read('batch');
+  assert.equal(recovered.inFlight,513);
+  assert.equal(recovered.results[502].status,'added');
+  assert.equal(await progress.read('other batch'),undefined);
 });
