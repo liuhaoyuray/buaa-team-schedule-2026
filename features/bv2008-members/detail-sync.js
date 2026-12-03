@@ -341,6 +341,150 @@ function createVolunteerDetailSync(shadow, JSZip) {
   buttons.export.addEventListener('click', () => locked(exportZip));
   buttons.close.addEventListener('click', () => dialog.close());
 
+  const autoInterval = 3 * 60 * 1000;
+  const autoBatchSize = 240;
+  const rosterInterval = 24 * 60 * 60 * 1000;
+  const rosterVersion = run => run.id + ':' + (run.rosterAt || run.startedAt);
+  const sourceMembers = run => run.members.map(({uid, name, number}) => ({uid, name, number}));
+
+  async function announceRoster(run) {
+    const revision = rosterVersion(run);
+    const prior = await GM.getValue(monitorKeys.roster);
+    if (prior?.revision !== revision) {
+      await GM.setValue(monitorKeys.roster, {revision, members: sourceMembers(run)});
+    }
+    return revision;
+  }
+
+  async function autoReport(run, scope, snapshots) {
+    const wanted = new Set(scope.uids);
+    const findings = [];
+    const changes = [];
+    let checked = 0;
+    let latest = '';
+    const cutoff = new Date(Date.now() - 7 * 86400000).toISOString();
+    for (const snapshot of snapshots.values()) {
+      if (!wanted.has(snapshot.uid)) continue;
+      checked += 1;
+      latest = snapshot.checkedAt > latest ? snapshot.checkedAt : latest;
+      const result = volunteerFindings(snapshot);
+      if (result.activity.length || result.day.length) findings.push(result);
+      changes.push(...(snapshot.changes || []).filter(change => change.seenAt >= cutoff));
+    }
+    changes.sort((a, b) => b.seenAt.localeCompare(a.seenAt));
+    await GM.setValue(monitorKeys.report, {
+      revision: crypto.randomUUID(), rosterRevision: rosterVersion(run),
+      watched: scope.uids.length, checked, latest, findings, changes: changes.slice(0, 600),
+    });
+  }
+
+  async function automaticSync() {
+    if (!onRoster() || active) return;
+    const heartbeat = async (state, description = '') => GM.setValue(monitorKeys.progress, {
+      time: new Date().toISOString(), state, description,
+    });
+    active = true;
+    stop = false;
+    pauseReason = '';
+    nextStart = 0;
+    controls(null, 0);
+    buttons.pause.disabled = false;
+    try {
+      await navigator.locks.request('buaa-volunteer-detail-sync', {ifAvailable: true}, async lock => {
+        if (!lock) {
+          await heartbeat('syncing', '已有一个我的成员页面正在采集。');
+          return;
+        }
+        let run = await loadRun();
+        const [scope, state] = await Promise.all([
+          GM.getValue(monitorKeys.scope), dbRequest('state', store => store.get('auto')),
+        ]);
+        if (!scope?.enabled && scope) {
+          if (run) await announceRoster(run);
+          await heartbeat('disabled');
+          return;
+        }
+        const site = await siteApi();
+        if (run && run.groupId !== site.groupId) throw Error('本机同步状态与当前团体不同。');
+        if (!run || (scope?.enabled && Date.now() - Date.parse(run.rosterAt || run.startedAt) > rosterInterval)) {
+          await heartbeat('roster', '正在读取正式成员名单。');
+          const members = await listMembers(site);
+          const now = new Date().toISOString();
+          run = {...(run || {id: crypto.randomUUID(), groupId: site.groupId, startedAt: now}), rosterAt: now, members};
+          await saveRun(run);
+        }
+        const revision = await announceRoster(run);
+        if (!scope || scope.revision !== revision) {
+          await heartbeat('matching', '等待工作台按在校名册完成匹配。');
+          return;
+        }
+        if (!scope.uids.length) {
+          await heartbeat('matching', '当前范围还没有可监控的成员。');
+          return;
+        }
+        const scopeId = JSON.stringify(scope.uids);
+        if (state?.revision === revision && state.scopeId === scopeId && state.due > Date.now()) {
+          await heartbeat('scheduled');
+          return;
+        }
+        const groupMembers = new Set(run.members.map(member => member.uid));
+        const effectiveScope = {...scope, uids: scope.uids.filter(uid => groupMembers.has(uid))};
+        const snapshots = new Map((await dbRequest('details', store => store.index('runId').getAll(sameRun(run.id))))
+          .map(result => [result.uid, result]));
+        const failedUntil = {...(state?.revision === revision ? state.failedUntil : {})};
+        const pending = effectiveScope.uids.filter(uid => (failedUntil[uid] || 0) <= Date.now()).sort((a, b) =>
+          (snapshots.get(a)?.checkedAt || '').localeCompare(snapshots.get(b)?.checkedAt || ''));
+        const due = Date.now() + autoInterval;
+        await autoReport(run, effectiveScope, snapshots);
+        await heartbeat('syncing', '正在读取本批在校范围的个人明细。');
+        let next = 0;
+        let failures = 0;
+        let done = 0;
+        const total = Math.min(autoBatchSize, pending.length);
+        async function worker() {
+          while (!stop && next < total) {
+            const uid = pending[next++];
+            try {
+              const records = await readMember(site, uid);
+              if (stop) return;
+              const previous = snapshots.get(uid);
+              const checkedAt = new Date().toISOString();
+              const result = {uid, runId: run.id, records, checkedAt};
+              result.changes = [...(previous?.changes || []), ...volunteerChanges(previous, result, checkedAt)].slice(-100);
+              await saveDetail(result);
+              snapshots.set(uid, result);
+              delete failedUntil[uid];
+              done += 1;
+            } catch {
+              if (!stop) failedUntil[uid] = Date.now() + 20 * 60 * 1000;
+              if (!stop && ++failures >= 8) {
+                stop = true;
+                pauseReason = '官网多次读取失败，保留已同步内容，稍后重试。';
+              }
+            }
+            status('自动同步本批：' + done + ' / ' + total);
+          }
+        }
+        await Promise.all(Array.from({length: concurrency}, () => worker()));
+        await autoReport(run, effectiveScope, snapshots);
+        const nextDue = stop ? Date.now() + 10 * 60 * 1000 : Math.max(due, Date.now() + 20000);
+        await dbRequest('state', store => store.put({revision, scopeId, due: nextDue, failedUntil}, 'auto'), 'readwrite');
+        await heartbeat(stop ? 'paused' : 'scheduled', pauseReason || '本批已保存 ' + done + ' 人。');
+      });
+    } catch (error) {
+      await heartbeat('paused', error.message || '同步暂不可用。').catch(() => {});
+    } finally {
+      active = false;
+      await info().catch(error => status(error.message));
+    }
+  }
+
+  if (typeof GM !== 'undefined' && location.hostname === hostName) {
+    const tick = () => automaticSync().catch(() => {});
+    setInterval(tick, 30000);
+    setTimeout(tick, 3000);
+  }
+
   return {
     onRoster,
     open() {

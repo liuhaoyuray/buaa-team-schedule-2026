@@ -1,16 +1,16 @@
 // ==UserScript==
 // @name         志愿北京 · 批量录入助手
 // @namespace    buaa-volunteer-tools
-// @version      0.8.0
-// @description  按 Excel 名单添加团体和活动志愿者，录入或批量报批时长、生成汇总证明，支持读取及导出个人服务时长明细。
+// @version      0.9.0
+// @description  按 Excel 名单添加团体和活动志愿者，录入或批量报批时长、生成汇总证明，支持个人时长明细导出和工作台自动监控。
 // @match        https://www.bv2008.cn/*
 // @match        https://bv2008.cn/*
 // @match        https://test1.bv2008.cn/*
+// @match        https://liuhaoyuray.github.io/buaa-team-schedule-2026/volunteer-monitor/*
 // @homepageURL  https://liuhaoyuray.github.io/buaa-team-schedule-2026/bv2008-members.html
 // @updateURL    https://liuhaoyuray.github.io/buaa-team-schedule-2026/bv2008-batch-helper.meta.js
 // @downloadURL  https://liuhaoyuray.github.io/buaa-team-schedule-2026/bv2008-batch-helper.user.js
 // @run-at       document-idle
-// @noframes
 // @grant        unsafeWindow
 // @grant        GM.getValue
 // @grant        GM.setValue
@@ -693,6 +693,171 @@
 
 (async () => {
 "use strict";
+const monitorKeys = {
+  roster: 'buaa-monitor-roster-v1',
+  scope: 'buaa-monitor-scope-v1',
+  report: 'buaa-monitor-report-v1',
+  progress: 'buaa-monitor-progress-v1',
+};
+const monitorName = value => String(value ?? '').normalize('NFKC').replace(/[\s\u200b\u200c\ufeff]+/g, '');
+const sumHours = rows => Math.round(rows.reduce((total, row) => total + row.hours, 0) * 1000000) / 1000000;
+
+function matchStudents(school, members, confirmed = {}) {
+  const schoolById = new Map();
+  const currentByName = new Map();
+  const historical = new Set();
+  const memberNameCounts = new Map();
+  for (const row of school) {
+    const [id, name, college, year, stage, source] = row;
+    const item = {id, name, college, year, stage, source};
+    schoolById.set(id, item);
+    const key = monitorName(name);
+    if (source !== 'current') { historical.add(key); continue; }
+    if (!currentByName.has(key)) currentByName.set(key, []);
+    currentByName.get(key).push(item);
+  }
+  for (const member of members) {
+    const key = monitorName(member.name);
+    memberNameCounts.set(key, (memberNameCounts.get(key) || 0) + 1);
+  }
+  const linkedIds = new Map();
+  for (const member of members) {
+    const id = Object.hasOwn(confirmed, member.uid) ? confirmed[member.uid] : null;
+    if (id) linkedIds.set(id, (linkedIds.get(id) || 0) + 1);
+  }
+  return members.map(member => {
+    const key = monitorName(member.name);
+    const id = Object.hasOwn(confirmed, member.uid) ? confirmed[member.uid] : null;
+    const linked = schoolById.get(id);
+    const candidates = key ? (currentByName.get(key) || []) : [];
+    if (linked && linkedIds.get(id) === 1 && monitorName(linked.name) === key) {
+      return {...member, match: linked.source === 'current' ? 'confirmed' : 'historical', student: linked, candidates};
+    }
+    if (candidates.length === 1 && memberNameCounts.get(key) === 1 && !linkedIds.has(candidates[0].id)) {
+      return {...member, match: 'candidate', student: candidates[0], candidates};
+    }
+    return {...member, match: candidates.length ? 'ambiguous' : historical.has(key) ? 'historical' : 'unmatched', candidates};
+  });
+}
+
+function hoursGroups(rows, type) {
+  const groups = new Map();
+  for (const row of rows) {
+    const key = type === 'activity'
+      ? monitorName(row.name)
+      : String(row.date ?? '').match(/^(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})/)?.slice(1)
+        .map((part, index) => index ? part.padStart(2, '0') : part).join('-');
+    if (!key || !Number.isFinite(row.hours)) continue;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(row);
+  }
+  const limit = type === 'activity' ? 50 : 10;
+  return [...groups].flatMap(([key, records]) => {
+    const hours = sumHours(records);
+    return hours > limit
+      ? [{label: type === 'activity' ? records[0].name : key, hours, records}] : [];
+  });
+}
+
+function volunteerFindings(snapshot) {
+  return {
+    uid: snapshot.uid,
+    checkedAt: snapshot.checkedAt,
+    total: sumHours(snapshot.records),
+    activity: hoursGroups(snapshot.records, 'activity'),
+    day: hoursGroups(snapshot.records, 'day'),
+  };
+}
+
+function volunteerChanges(previous, current, seenAt) {
+  if (!previous || !current) return [];
+  const key = row => JSON.stringify([row.name, row.date, row.hours, row.notes ?? '']);
+  const left = new Map();
+  const right = new Map();
+  for (const [items, map] of [[previous.records, left], [current.records, right]]) {
+    for (const row of items) {
+      const id = key(row);
+      const entry = map.get(id) || {count: 0, row};
+      entry.count += 1;
+      map.set(id, entry);
+    }
+  }
+  const changes = [];
+  for (const [map, other, type] of [[right, left, '出现'], [left, right, '减少']]) {
+    for (const [id, entry] of map) {
+      const count = entry.count - (other.get(id)?.count || 0);
+      if (count > 0) changes.push({...entry.row, uid: current.uid, seenAt, type, count});
+    }
+  }
+  return changes;
+}
+
+function readMonitorCsv(csv) {
+  const rows = [];
+  let row = [], field = '', quoted = false;
+  const text = csv.replace(/^\uFEFF/, '');
+  for (let i = 0; i < text.length; i += 1) {
+    const char = text[i];
+    if (quoted) {
+      if (char === '"' && text[i + 1] === '"') { field += '"'; i += 1; }
+      else if (char === '"') quoted = false;
+      else field += char;
+    } else if (char === '"' && !field) quoted = true;
+    else if (char === ',' || char === '\r' || char === '\n') {
+      row.push(field); field = '';
+      if (char !== ',') {
+        if (char === '\r' && text[i + 1] === '\n') i += 1;
+        if (row.some(Boolean)) rows.push(row);
+        row = [];
+      }
+    } else field += char;
+  }
+  if (quoted) throw Error('CSV 引号未闭合。');
+  if (field || row.length) rows.push([...row, field]);
+  const columns = rows.shift();
+  return (rows.map(values => Object.fromEntries((columns || []).map((key, index) => [key, values[index] ?? '']))));
+}
+
+function openVolunteerMonitorBridge() {
+  document.addEventListener('buaa-volunteer-monitor-request', async event => {
+    let message;
+    try { message = JSON.parse(event.detail); } catch { return; }
+    if (!/^[a-zA-Z0-9-]{1,90}$/.test(message?.id || '')) return;
+    const reply = data => document.dispatchEvent(new CustomEvent('buaa-volunteer-monitor-result', {
+      detail: JSON.stringify({id: message.id, ...data}),
+    }));
+    try {
+      if (message.type === 'read') {
+        const [roster, report, progress, scope] = await Promise.all([
+          GM.getValue(monitorKeys.roster), GM.getValue(monitorKeys.report),
+          GM.getValue(monitorKeys.progress), GM.getValue(monitorKeys.scope),
+        ]);
+        reply({
+          roster: roster?.revision !== message.roster ? roster : undefined,
+          report: report?.revision !== message.report ? report : undefined,
+          progress, enabled: scope?.enabled ?? true,
+        });
+      } else if (message.type === 'scope') {
+        const {revision, enabled, uids} = message;
+        if (typeof revision !== 'string' || typeof enabled !== 'boolean' ||
+          !Array.isArray(uids) || uids.length > 30000 ||
+          uids.some(uid => typeof uid !== 'string' || uid.length > 100)) return;
+        const old = await GM.getValue(monitorKeys.scope);
+        if (!old || old.revision !== revision || old.enabled !== enabled || old.uids.length !== uids.length ||
+            old.uids.some((uid, index) => uid !== uids[index])) {
+          await GM.setValue(monitorKeys.scope, {revision, enabled, uids});
+        }
+        reply({enabled});
+      }
+    } catch (error) { reply({error: error.message || '本机同步存储暂不可用。'}); }
+  });
+}
+
+if (location.hostname === 'liuhaoyuray.github.io') {
+  openVolunteerMonitorBridge();
+  return;
+}
+if (window.top !== window.self) return;
 const ExcelJS = (() => { const module = {exports: {}}; const exports = module.exports;
 /*! ExcelJS 19-10-2023 */
 
@@ -3969,6 +4134,150 @@ function createVolunteerDetailSync(shadow, JSZip) {
   }));
   buttons.export.addEventListener('click', () => locked(exportZip));
   buttons.close.addEventListener('click', () => dialog.close());
+
+  const autoInterval = 3 * 60 * 1000;
+  const autoBatchSize = 240;
+  const rosterInterval = 24 * 60 * 60 * 1000;
+  const rosterVersion = run => run.id + ':' + (run.rosterAt || run.startedAt);
+  const sourceMembers = run => run.members.map(({uid, name, number}) => ({uid, name, number}));
+
+  async function announceRoster(run) {
+    const revision = rosterVersion(run);
+    const prior = await GM.getValue(monitorKeys.roster);
+    if (prior?.revision !== revision) {
+      await GM.setValue(monitorKeys.roster, {revision, members: sourceMembers(run)});
+    }
+    return revision;
+  }
+
+  async function autoReport(run, scope, snapshots) {
+    const wanted = new Set(scope.uids);
+    const findings = [];
+    const changes = [];
+    let checked = 0;
+    let latest = '';
+    const cutoff = new Date(Date.now() - 7 * 86400000).toISOString();
+    for (const snapshot of snapshots.values()) {
+      if (!wanted.has(snapshot.uid)) continue;
+      checked += 1;
+      latest = snapshot.checkedAt > latest ? snapshot.checkedAt : latest;
+      const result = volunteerFindings(snapshot);
+      if (result.activity.length || result.day.length) findings.push(result);
+      changes.push(...(snapshot.changes || []).filter(change => change.seenAt >= cutoff));
+    }
+    changes.sort((a, b) => b.seenAt.localeCompare(a.seenAt));
+    await GM.setValue(monitorKeys.report, {
+      revision: crypto.randomUUID(), rosterRevision: rosterVersion(run),
+      watched: scope.uids.length, checked, latest, findings, changes: changes.slice(0, 600),
+    });
+  }
+
+  async function automaticSync() {
+    if (!onRoster() || active) return;
+    const heartbeat = async (state, description = '') => GM.setValue(monitorKeys.progress, {
+      time: new Date().toISOString(), state, description,
+    });
+    active = true;
+    stop = false;
+    pauseReason = '';
+    nextStart = 0;
+    controls(null, 0);
+    buttons.pause.disabled = false;
+    try {
+      await navigator.locks.request('buaa-volunteer-detail-sync', {ifAvailable: true}, async lock => {
+        if (!lock) {
+          await heartbeat('syncing', '已有一个我的成员页面正在采集。');
+          return;
+        }
+        let run = await loadRun();
+        const [scope, state] = await Promise.all([
+          GM.getValue(monitorKeys.scope), dbRequest('state', store => store.get('auto')),
+        ]);
+        if (!scope?.enabled && scope) {
+          if (run) await announceRoster(run);
+          await heartbeat('disabled');
+          return;
+        }
+        const site = await siteApi();
+        if (run && run.groupId !== site.groupId) throw Error('本机同步状态与当前团体不同。');
+        if (!run || (scope?.enabled && Date.now() - Date.parse(run.rosterAt || run.startedAt) > rosterInterval)) {
+          await heartbeat('roster', '正在读取正式成员名单。');
+          const members = await listMembers(site);
+          const now = new Date().toISOString();
+          run = {...(run || {id: crypto.randomUUID(), groupId: site.groupId, startedAt: now}), rosterAt: now, members};
+          await saveRun(run);
+        }
+        const revision = await announceRoster(run);
+        if (!scope || scope.revision !== revision) {
+          await heartbeat('matching', '等待工作台按在校名册完成匹配。');
+          return;
+        }
+        if (!scope.uids.length) {
+          await heartbeat('matching', '当前范围还没有可监控的成员。');
+          return;
+        }
+        const scopeId = JSON.stringify(scope.uids);
+        if (state?.revision === revision && state.scopeId === scopeId && state.due > Date.now()) {
+          await heartbeat('scheduled');
+          return;
+        }
+        const groupMembers = new Set(run.members.map(member => member.uid));
+        const effectiveScope = {...scope, uids: scope.uids.filter(uid => groupMembers.has(uid))};
+        const snapshots = new Map((await dbRequest('details', store => store.index('runId').getAll(sameRun(run.id))))
+          .map(result => [result.uid, result]));
+        const failedUntil = {...(state?.revision === revision ? state.failedUntil : {})};
+        const pending = effectiveScope.uids.filter(uid => (failedUntil[uid] || 0) <= Date.now()).sort((a, b) =>
+          (snapshots.get(a)?.checkedAt || '').localeCompare(snapshots.get(b)?.checkedAt || ''));
+        const due = Date.now() + autoInterval;
+        await autoReport(run, effectiveScope, snapshots);
+        await heartbeat('syncing', '正在读取本批在校范围的个人明细。');
+        let next = 0;
+        let failures = 0;
+        let done = 0;
+        const total = Math.min(autoBatchSize, pending.length);
+        async function worker() {
+          while (!stop && next < total) {
+            const uid = pending[next++];
+            try {
+              const records = await readMember(site, uid);
+              if (stop) return;
+              const previous = snapshots.get(uid);
+              const checkedAt = new Date().toISOString();
+              const result = {uid, runId: run.id, records, checkedAt};
+              result.changes = [...(previous?.changes || []), ...volunteerChanges(previous, result, checkedAt)].slice(-100);
+              await saveDetail(result);
+              snapshots.set(uid, result);
+              delete failedUntil[uid];
+              done += 1;
+            } catch {
+              if (!stop) failedUntil[uid] = Date.now() + 20 * 60 * 1000;
+              if (!stop && ++failures >= 8) {
+                stop = true;
+                pauseReason = '官网多次读取失败，保留已同步内容，稍后重试。';
+              }
+            }
+            status('自动同步本批：' + done + ' / ' + total);
+          }
+        }
+        await Promise.all(Array.from({length: concurrency}, () => worker()));
+        await autoReport(run, effectiveScope, snapshots);
+        const nextDue = stop ? Date.now() + 10 * 60 * 1000 : Math.max(due, Date.now() + 20000);
+        await dbRequest('state', store => store.put({revision, scopeId, due: nextDue, failedUntil}, 'auto'), 'readwrite');
+        await heartbeat(stop ? 'paused' : 'scheduled', pauseReason || '本批已保存 ' + done + ' 人。');
+      });
+    } catch (error) {
+      await heartbeat('paused', error.message || '同步暂不可用。').catch(() => {});
+    } finally {
+      active = false;
+      await info().catch(error => status(error.message));
+    }
+  }
+
+  if (typeof GM !== 'undefined' && location.hostname === hostName) {
+    const tick = () => automaticSync().catch(() => {});
+    setInterval(tick, 30000);
+    setTimeout(tick, 3000);
+  }
 
   return {
     onRoster,

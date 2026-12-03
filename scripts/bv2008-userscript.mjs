@@ -28,6 +28,9 @@ load(connect);`);
     '\nmain { padding: 12px 16px 22px; } h1 { font-size: 1.75rem; } .card { padding: 14px; } .buaa-close { position: sticky; top: 8px; display: block; margin: 8px 12px 0 auto; z-index: 2; }' +
     '\n#buaa-launcher { box-shadow: 0 3px 12px #14273a40; } .table-wrap { max-height: 260px; }';
   const detailSync = await read(feature, 'detail-sync.js');
+  const monitor = path.join(root, 'features/volunteer-monitor');
+  const monitorModel = moduleBody(await read(monitor, 'model.mjs'));
+  const monitorBridge = await read(monitor, 'bridge.js');
   const shell = (await read(feature, 'userscript-shell.js'))
     .replace("/*__PANEL_HTML__*/''", () => JSON.stringify(html))
     .replace("/*__PANEL_CSS__*/''", () => JSON.stringify(css))
@@ -39,16 +42,16 @@ load(connect);`);
   const header = `// ==UserScript==
 // @name         志愿北京 · 批量录入助手
 // @namespace    buaa-volunteer-tools
-// @version      0.8.0
-// @description  按 Excel 名单添加团体和活动志愿者，录入或批量报批时长、生成汇总证明，支持读取及导出个人服务时长明细。
+// @version      0.9.0
+// @description  按 Excel 名单添加团体和活动志愿者，录入或批量报批时长、生成汇总证明，支持个人时长明细导出和工作台自动监控。
 // @match        https://www.bv2008.cn/*
 // @match        https://bv2008.cn/*
 // @match        https://test1.bv2008.cn/*
+// @match        https://liuhaoyuray.github.io/buaa-team-schedule-2026/volunteer-monitor/*
 // @homepageURL  https://liuhaoyuray.github.io/buaa-team-schedule-2026/bv2008-members.html
 // @updateURL    https://liuhaoyuray.github.io/buaa-team-schedule-2026/bv2008-batch-helper.meta.js
 // @downloadURL  https://liuhaoyuray.github.io/buaa-team-schedule-2026/bv2008-batch-helper.user.js
 // @run-at       document-idle
-// @noframes
 // @grant        unsafeWindow
 // @grant        GM.getValue
 // @grant        GM.setValue
@@ -56,7 +59,8 @@ load(connect);`);
 // ==/UserScript==
 ${license}
 `;
-  const code = header + '\n(async () => {\n"use strict";\nconst ExcelJS = (() => { const module = {exports: {}}; const exports = module.exports;\n' +
+  const monitorGate = `\nif (location.hostname === 'liuhaoyuray.github.io') {\n  openVolunteerMonitorBridge();\n  return;\n}\nif (window.top !== window.self) return;\n`;
+  const code = header + '\n(async () => {\n"use strict";\n' + monitorModel + '\n' + monitorBridge + monitorGate + 'const ExcelJS = (() => { const module = {exports: {}}; const exports = module.exports;\n' +
     library + '\nreturn module.exports; })();\nconst JSZip = (() => { const module={exports:{}}; const exports=module.exports; const setImmediate=(fn,...args)=>setTimeout(fn,0,...args); const clearImmediate=id=>clearTimeout(id); const global={setImmediate,clearImmediate};\n' + zipLibrary + '\nreturn module.exports; })();\n' + adapter + '\n' + logic + '\n' + shell + '\n})();\n';
   await fs.writeFile(path.join(output, 'bv2008-batch-helper.user.js'), code);
   await fs.writeFile(path.join(output, 'bv2008-batch-helper.meta.js'), header.split('// ==/UserScript==')[0] + '// ==/UserScript==\n');

@@ -7,6 +7,7 @@ const paths = {
   person: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8m-8 4h8m-8 4h5"/>',
   directory: '<circle cx="9" cy="8" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3m1-16a3 3 0 0 1 0 6m2 4a5 5 0 0 1 3 4v2"/>',
   students: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8" cy="10" r="1.5"/><path d="M5 15a3 3 0 0 1 6 0m2-5h5m-5 4h5"/>',
+  'volunteer-monitor': '<path d="M3 4v16h18M6 15l4-4 4 2 6-6"/>',
   hours: '<path d="M6 3h9l4 4v14H6zM14 3v5h5M9 12h7m-7 4h7"/><path d="M3 8v13"/>',
   office: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8m-8 4h5m0 4h3m-8 0h1"/>',
   colleges: '<path d="m3 9 9-5 9 5-9 5zM6 11v6c3 3 9 3 12 0v-6m3-2v8"/>',
@@ -34,6 +35,7 @@ export const routes = {
   person: ['个人课表', '按姓名和教学周查看课程'],
   directory: ['部门人员名录', '查找两部门成员及联系方式'],
   students: ['学生信息查询', '按姓名或学号查询云端名录', '学生名录 学籍 历史学号'],
+  'volunteer-monitor': ['学生志愿时长监控', '核对在校生、查看时长异常和最近变化', '志愿北京 自动同步 时长异常'],
   hours: ['志愿时长导入', '按岗位和日期生成导入文件', '录时长 批量时长'],
   office: ['报销材料', '上传发票，生成报销材料包', '报销台账 财务'],
   colleges: ['学院系号与签领表', '查询系号和分团委联系方式，生成物资签领表', '学院代码 分团委书记 邮箱'],
@@ -47,12 +49,12 @@ export const routes = {
 
 export const groups = [
   {label:'人员与排班', ids:['query','week','planner','person','duty','directory','students'], sidebar:['query','planner','duty','students']},
-  {label:'材料办理', ids:['hours','office','colleges'], sidebar:['hours','office','colleges']},
+  {label:'材料办理', ids:['hours','volunteer-monitor','office','colleges'], sidebar:['volunteer-monitor','hours','office','colleges']},
   {label:'档案与活动', ids:['awards','teaching-roster','league','gallery'], sidebar:['awards','teaching-roster','league','gallery']},
   {label:'其他工具', ids:['lottery','settings'], sidebar:[]}
 ];
 
-export const common = ['query','students','hours','office'];
+export const common = ['query','students','volunteer-monitor','hours','office'];
 
 export function routeLink(id, detail = false) {
   const [label, description] = routes[id];

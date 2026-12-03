@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>学生志愿时长监控</title>
+  <link rel="stylesheet" href="monitor.css">
+  <script src="jszip.min.js"></script>
+  <script type="module" src="app.mjs"></script>
+</head>
+<body>
+<main>
+  <header class="overview">
+    <div><h1>学生志愿时长监控</h1><p id="source-status" role="status">正在连接本机同步脚本…</p></div>
+    <div class="actions">
+      <a class="button primary" target="buaa-volunteer-site" rel="noopener" href="https://www.bv2008.cn/#/volunteerManage/myMembers">打开志愿北京</a>
+      <button type="button" id="auto-toggle" disabled>自动同步</button>
+      <label class="button file">导入旧版 ZIP<input type="file" id="zip" accept=".zip"></label>
+      <button type="button" id="return-live" hidden>查看自动同步</button>
+    </div>
+  </header>
+  <section class="stats" aria-label="监控概况">
+    <article><span>在校名册</span><strong id="school-count">—</strong><small id="school-date"></small></article>
+    <article><span>监控范围</span><strong id="watch-count">—</strong><small id="match-count"></small></article>
+    <article><span>已采集明细</span><strong id="coverage">—</strong><small id="last-sync"></small></article>
+    <article><span>待核查超时人数</span><strong id="flagged-count">—</strong><small>按个人活动明细计算</small></article>
+  </section>
+  <section class="results" aria-label="监控与核对结果">
+    <div class="navigation" aria-label="显示内容">
+      <button type="button" data-view="changes" aria-pressed="true">最近发现</button>
+      <button type="button" data-view="activity" aria-pressed="false">单活动 &gt; 50 小时</button>
+      <button type="button" data-view="day" aria-pressed="false">同一参与日 &gt; 10 小时</button>
+      <button type="button" data-view="matching" aria-pressed="false">学生身份核对</button>
+    </div>
+    <div class="filters">
+      <label>检索<input type="search" id="search" placeholder="姓名、学号、活动或日期"></label>
+      <label>学院<select id="college"><option value="">全部学院</option></select></label>
+      <label>匹配状态<select id="match"><option value="">全部</option><option value="confirmed">已确认在校</option><option value="candidate">唯一同名待核验</option><option value="ambiguous">同名冲突</option><option value="historical">历史候选</option><option value="unmatched">未匹配</option></select></label>
+    </div>
+    <p id="rule-note" class="rule-note"></p>
+    <div class="scroll"><table><thead id="head"></thead><tbody id="rows"></tbody></table></div>
+    <p id="empty" class="empty" hidden></p>
+    <div class="pager"><span id="result-count"></span><button type="button" id="prev">上一页</button><button type="button" id="next">下一页</button></div>
+  </section>
+</main>
+</body>
+</html>

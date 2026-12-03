@@ -1,0 +1,34 @@
+function openVolunteerMonitorBridge() {
+  document.addEventListener('buaa-volunteer-monitor-request', async event => {
+    let message;
+    try { message = JSON.parse(event.detail); } catch { return; }
+    if (!/^[a-zA-Z0-9-]{1,90}$/.test(message?.id || '')) return;
+    const reply = data => document.dispatchEvent(new CustomEvent('buaa-volunteer-monitor-result', {
+      detail: JSON.stringify({id: message.id, ...data}),
+    }));
+    try {
+      if (message.type === 'read') {
+        const [roster, report, progress, scope] = await Promise.all([
+          GM.getValue(monitorKeys.roster), GM.getValue(monitorKeys.report),
+          GM.getValue(monitorKeys.progress), GM.getValue(monitorKeys.scope),
+        ]);
+        reply({
+          roster: roster?.revision !== message.roster ? roster : undefined,
+          report: report?.revision !== message.report ? report : undefined,
+          progress, enabled: scope?.enabled ?? true,
+        });
+      } else if (message.type === 'scope') {
+        const {revision, enabled, uids} = message;
+        if (typeof revision !== 'string' || typeof enabled !== 'boolean' ||
+          !Array.isArray(uids) || uids.length > 30000 ||
+          uids.some(uid => typeof uid !== 'string' || uid.length > 100)) return;
+        const old = await GM.getValue(monitorKeys.scope);
+        if (!old || old.revision !== revision || old.enabled !== enabled || old.uids.length !== uids.length ||
+            old.uids.some((uid, index) => uid !== uids[index])) {
+          await GM.setValue(monitorKeys.scope, {revision, enabled, uids});
+        }
+        reply({enabled});
+      }
+    } catch (error) { reply({error: error.message || '本机同步存储暂不可用。'}); }
+  });
+}
