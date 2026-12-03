@@ -29,14 +29,14 @@ export async function applyWorkspaceUpgrade(root,template,app){
  template=template.replace('<section id="queryView"',block('LEAGUE','<section id="leagueView" class="view" aria-label="团统数据查询"><iframe class="league-frame" title="团统数据查询" src="league/index.html" loading="lazy"></iframe></section>')+'<section id="queryView"');
  const students = '<section id="studentsView" class="view" aria-label="学生信息查询"><iframe class="student-directory-frame" title="学生信息查询" src="students/index.html" loading="lazy"></iframe></section>';
  template=template.replace('<section id="queryView"',block('STUDENTS',students)+'<section id="queryView"');
- const volunteerMonitor = '<section id="volunteer-monitorView" class="view" aria-label="学生志愿时长监控"><iframe class="student-directory-frame volunteer-monitor-frame" title="学生志愿时长监控" src="volunteer-monitor/index.html" loading="lazy"></iframe></section>';
+ const volunteerMonitor = await fs.readFile(path.join(root,'features/volunteer-monitor/panel.html'),'utf8');
  template=template.replace('<section id="queryView"',block('VOLUNTEERMONITOR',volunteerMonitor)+'<section id="queryView"');
  const teachingRoster = '<section id="teaching-rosterView" class="view" aria-label="历届研支团"><iframe class="teaching-roster-frame" title="历届研究生支教团" src="teaching-roster/index.html" loading="lazy"></iframe></section>';
  template=template.replace('<section id="queryView"',block('TEACHINGROSTER',teachingRoster)+'<section id="queryView"');
  template=template.replace('<div class="results" id="results">',block('QUERY',query)+'<div class="results" id="results">');
  template=template.replace('<div class="results" id="results"></div>','<div class="results" id="results"></div>'+block('PAGER','<div id="wsPagination" class="ws-pagination" aria-label="查询结果分页"></div>'));
  template=template.replace('<script>/*__DATA__*/</script>',block('DIALOGS',dialogs)+'<script>/*__DATA__*/</script>');
- template=template.replace('</head>','<style id="buaa-workspace-style">\n'+css+'\n</style>\n</head>');
+ template=template.replace('</head>',block('VOLUNTEERASSETS','<link rel="stylesheet" href="volunteer-monitor/monitor.css"><script type="module" src="volunteer-monitor/app.mjs"></script>')+'<style id="buaa-workspace-style">\n'+css+'\n</style>\n</head>');
  app=app.replace(/\n\/\* WORKSPACE_UPGRADE_START \*\/[\s\S]*?\/\* WORKSPACE_UPGRADE_END \*\//g,'');
  const studentsTitle='"students":["学生信息查询","按姓名或学号查询云端名录。"],';
  app=app.includes('"students":[')
@@ -53,7 +53,7 @@ export async function applyWorkspaceUpgrade(root,template,app){
  app=app.replace('visibleBottom=Math.min(innerHeight,rect.bottom)','visibleBottom=Math.min(innerHeight,rect.bottom,document.querySelector(\'.ws-mobile-nav\')?.getBoundingClientRect().top||innerHeight)');
  app=app.replace(/frame\.src='lottery\.html\?v=[^']*'/,"frame.src='lottery.html?v=20261024-workspace3'");
  const navigation=Object.entries(routes).map(([id,[label,description,aliases]])=>({id,label,description,aliases:aliases||'',icon:icon(id),group:groups.find(group=>group.ids.includes(id))?.label||''}));
- app+='\n/* WORKSPACE_UPGRADE_START */\n'+js.replace('/*__NAVIGATION__*/[]',()=>JSON.stringify(navigation))+'\nwindow.addEventListener("message",e=>{const f=document.querySelector(".league-frame");if(f&&e.source===f.contentWindow&&e.origin===location.origin&&e.data?.type==="league-height"&&Number.isFinite(e.data.height))f.style.height=Math.min(30000,Math.max(850,e.data.height))+"px"});\nwindow.addEventListener("message",e=>{const f=document.querySelector(".volunteer-monitor-frame");if(f&&e.source===f.contentWindow&&e.origin===location.origin&&e.data?.type==="volunteer-monitor-height"&&Number.isFinite(e.data.height))f.style.height=Math.min(20000,Math.max(350,e.data.height))+"px"});\n/* WORKSPACE_UPGRADE_END */';
+ app+='\n/* WORKSPACE_UPGRADE_START */\n'+js.replace('/*__NAVIGATION__*/[]',()=>JSON.stringify(navigation))+'\nwindow.addEventListener("message",e=>{const f=document.querySelector(".league-frame");if(f&&e.source===f.contentWindow&&e.origin===location.origin&&e.data?.type==="league-height"&&Number.isFinite(e.data.height))f.style.height=Math.min(30000,Math.max(850,e.data.height))+"px"});\n/* WORKSPACE_UPGRADE_END */';
  await fs.mkdir(path.join(root,'public/league'),{recursive:true});
  for(const name of ['index.html','league.css','league.js','model.mjs','data.json'])await fs.copyFile(path.join(root,'features/league',name),path.join(root,'public/league',name));
  const studentTarget=path.join(root,'public/students');
@@ -63,9 +63,7 @@ export async function applyWorkspaceUpgrade(root,template,app){
  }
  const monitorTarget=path.join(root,'public/volunteer-monitor');
  await fs.mkdir(monitorTarget,{recursive:true});
- for(const name of ['index.html','monitor.css','app.mjs','model.mjs'])await fs.copyFile(path.join(root,'features/volunteer-monitor',name),path.join(monitorTarget,name));
- await fs.copyFile(path.join(root,'features/hours/vendor/jszip-3.10.1.min.js'),path.join(monitorTarget,'jszip.min.js'));
- await fs.copyFile(path.join(root,'features/hours/vendor/jszip-LICENSE.txt'),path.join(monitorTarget,'jszip-LICENSE.txt'));
+ for(const name of ['index.html','monitor.css','app.mjs','model.mjs','shared-model.mjs'])await fs.copyFile(path.join(root,'features/volunteer-monitor',name),path.join(monitorTarget,name));
  const rosterTarget=path.join(root,'public/teaching-roster');
  await fs.mkdir(rosterTarget,{recursive:true});
  for(const name of ['index.html','roster.css','roster.js','data.json']){

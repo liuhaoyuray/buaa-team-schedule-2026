@@ -210,7 +210,7 @@ body.clear-mode .ambient{opacity:.25}body.clear-mode aside,body.clear-mode .card
 @media screen{body[data-platform-theme="night"] .brand-mark{background:#fff;border-radius:50%;overflow:hidden;padding:2px}body[data-platform-theme="night"] .brand-mark img{width:100%;height:100%;object-fit:contain}.home-brand{display:flex;align-items:center;gap:18px}.home-brand img{width:64px;height:64px;object-fit:contain;background:#fff;border-radius:50%;padding:3px;flex:none}.home-org{margin:0 0 4px;color:#a9c6eb;font-size:12px;letter-spacing:.06em}.home-brand .ws-greeting{margin:4px 0!important}.home-brand .ws-hero-note{margin:4px 0!important}@media(max-width:600px){.home-brand{align-items:flex-start;gap:12px}.home-brand img{width:48px;height:48px}.home-brand h1{font-size:23px!important}}}
 
 </style>
-<style id="buaa-workspace-style">
+<!--WS-VOLUNTEERASSETS--><link rel="stylesheet" href="volunteer-monitor/monitor.css"><script type="module" src="volunteer-monitor/app.mjs"></script><!--/WS-VOLUNTEERASSETS--><style id="buaa-workspace-style">
 @media screen {
  body[data-platform-theme="night"]{background-color:#070b18;background-image:radial-gradient(ellipse at 82% 0,#4a3f962c,transparent 42%),radial-gradient(ellipse at 12% 64%,#16637116,transparent 46%)}
  body[data-platform-theme="night"]>aside{background:linear-gradient(165deg,#111b30f2,#0b1222f5);border-color:#bac9ff1c;border-radius:23px}
@@ -896,7 +896,38 @@ body.clear-mode .ambient{opacity:.25}body.clear-mode aside,body.clear-mode .card
   </dialog>
   <noscript><p>启用 JavaScript 后可浏览照片档案。</p></noscript>
   <script type="module" src="gallery/gallery.js"></script>
-</section><!--/WS-GALLERY--><!--WS-LEAGUE--><section id="leagueView" class="view" aria-label="团统数据查询"><iframe class="league-frame" title="团统数据查询" src="league/index.html" loading="lazy"></iframe></section><!--/WS-LEAGUE--><!--WS-STUDENTS--><section id="studentsView" class="view" aria-label="学生信息查询"><iframe class="student-directory-frame" title="学生信息查询" src="students/index.html" loading="lazy"></iframe></section><!--/WS-STUDENTS--><!--WS-VOLUNTEERMONITOR--><section id="volunteer-monitorView" class="view" aria-label="学生志愿时长监控"><iframe class="student-directory-frame volunteer-monitor-frame" title="学生志愿时长监控" src="volunteer-monitor/index.html" loading="lazy"></iframe></section><!--/WS-VOLUNTEERMONITOR--><!--WS-TEACHINGROSTER--><section id="teaching-rosterView" class="view" aria-label="历届研支团"><iframe class="teaching-roster-frame" title="历届研究生支教团" src="teaching-roster/index.html" loading="lazy"></iframe></section><!--/WS-TEACHINGROSTER--><!--AWARDS-START--><section id="awardsView" class="view" aria-label="志愿服务荣誉库"><iframe class="awards-frame" title="志愿服务荣誉库" src="awards/index.html" loading="lazy" style="width:100%;height:1100px;border:0;border-radius:14px"></iframe></section><!--AWARDS-END--><!--OFFICE-VIEWS--><section id="officeView" class="view" aria-label="报销材料"><iframe id="localLedger" src="reimbursement.html" title="报销材料生成" style="border:0;width:100%;min-height:850px;display:block" loading="lazy"></iframe><a class="office-standalone" href="reimbursement.html" target="_blank" rel="noopener">单独打开材料生成 ↗</a></section>
+</section><!--/WS-GALLERY--><!--WS-LEAGUE--><section id="leagueView" class="view" aria-label="团统数据查询"><iframe class="league-frame" title="团统数据查询" src="league/index.html" loading="lazy"></iframe></section><!--/WS-LEAGUE--><!--WS-STUDENTS--><section id="studentsView" class="view" aria-label="学生信息查询"><iframe class="student-directory-frame" title="学生信息查询" src="students/index.html" loading="lazy"></iframe></section><!--/WS-STUDENTS--><!--WS-VOLUNTEERMONITOR--><section id="volunteer-monitorView" class="view" aria-label="学生志愿时长监控">
+  <section class="card vm-controls" aria-label="统计条件">
+    <div class="vm-source"><div><h2>监控概况</h2><p id="vm-status" class="muted" role="status">正在读取已发布数据…</p></div></div>
+    <div class="vm-summary" aria-label="本期核查概况">
+      <div><span>本期有记录</span><strong id="vm-observed">—</strong></div>
+      <div><span>单活动超时</span><strong id="vm-activity">—</strong></div>
+      <div><span>单参与日超时</span><strong id="vm-day">—</strong></div>
+      <div><span>身份冲突</span><strong id="vm-age">—</strong></div>
+    </div>
+    <div class="vm-filters">
+      <label>统计年份<select id="vm-year"></select></label>
+      <label>开始日期<input id="vm-start" type="date"></label>
+      <label>结束日期<input id="vm-end" type="date"></label>
+      <label>学院<select id="vm-college"><option value="">全部学院</option></select></label>
+      <label>录入团体<select id="vm-group"><option value="">全部来源</option><option value="unknown">未提供录入团体</option></select></label>
+      <label>搜索<input id="vm-search" type="search" placeholder="姓名、学号、活动或团体"></label>
+    </div>
+  </section>
+  <section class="card vm-results" aria-label="监控结果">
+    <div class="quick vm-tabs" aria-label="结果类型">
+      <button type="button" data-vm-tab="activity" aria-pressed="true">单活动超过 50 小时</button>
+      <button type="button" data-vm-tab="day" aria-pressed="false">同一参与日超过 10 小时</button>
+      <button type="button" data-vm-tab="changes" aria-pressed="false">最近变化</button>
+      <button type="button" data-vm-tab="identity" aria-pressed="false">身份复核</button>
+    </div>
+    <p class="muted vm-rule" id="vm-rule"></p>
+    <div class="vm-table"><table><thead id="vm-head"></thead><tbody id="vm-rows"></tbody></table></div>
+    <p class="muted vm-empty" id="vm-empty" hidden></p>
+    <div class="vm-pager"><span class="muted" id="vm-count"></span><button id="vm-prev" type="button">上一页</button><button id="vm-next" type="button">下一页</button></div>
+  </section>
+</section>
+<!--/WS-VOLUNTEERMONITOR--><!--WS-TEACHINGROSTER--><section id="teaching-rosterView" class="view" aria-label="历届研支团"><iframe class="teaching-roster-frame" title="历届研究生支教团" src="teaching-roster/index.html" loading="lazy"></iframe></section><!--/WS-TEACHINGROSTER--><!--AWARDS-START--><section id="awardsView" class="view" aria-label="志愿服务荣誉库"><iframe class="awards-frame" title="志愿服务荣誉库" src="awards/index.html" loading="lazy" style="width:100%;height:1100px;border:0;border-radius:14px"></iframe></section><!--AWARDS-END--><!--OFFICE-VIEWS--><section id="officeView" class="view" aria-label="报销材料"><iframe id="localLedger" src="reimbursement.html" title="报销材料生成" style="border:0;width:100%;min-height:850px;display:block" loading="lazy"></iframe><a class="office-standalone" href="reimbursement.html" target="_blank" rel="noopener">单独打开材料生成 ↗</a></section>
 <section id="collegesView" class="view" aria-label="学院系号查询"><div class="card colleges-panel"><div class="ws-section-head"><div><p class="ws-kicker">DEPARTMENT LOOKUP</p><h2>学院系号与分团委联系方式</h2></div><button id="exportColleges" type="button" class="primary">导出完整对照表（Excel）</button></div><label for="collegeSearch">输入系号、单位名称、书记姓名或邮箱</label> <span id="collegeCount" class="ws-small-label"></span><div class="college-search-row"><input id="collegeSearch" type="search" placeholder="例如：2、电子信息、书记姓名" autocomplete="off"><button id="collegeClear">清空</button></div><div class="college-examples"><button data-college-query="2">2系</button><button data-college-query="电子">电子信息</button><button data-college-query="法学院">法学院</button><button data-college-query="知行">知行书院</button></div><details class="signature-fold"><summary>制作学院物资签领表</summary><iframe title="制作学院物资签领表" src="signature.html" loading="lazy"></iframe></details><div id="collegeResults" class="college-results" aria-live="polite"></div><p class="office-note">系号沿用原对照表。书记和邮箱取自2026年度志愿服务评奖函评分组表。</p></div></section>
 <!--/OFFICE-VIEWS--><!--HOURS-VIEW--><section id="hoursView" class="view" aria-label="志愿时长"><iframe id="hoursFrame" src="hours.html?embedded=1" title="志愿时长导入" loading="lazy"></iframe></section><!--/HOURS-VIEW--><section id="queryView" class="view active"><div class="card"><div class="control-title"><div><h2>选择日期与时间</h2></div><button id="today">回到今天</button></div><div class="fields"><label>日期<input id="date" type="date" min="2026-09-07" max="2027-01-17"></label><label>开始时间<input id="start" type="time" value="14:00"></label><label>结束时间<input id="end" type="time" value="15:35"></label><label>部门<select id="department"><option value="">两个部门</option><option>志工部</option><option>实践部</option></select></label></div><details class="ws-query-filters"><summary>更多筛选<span id="wsFilterCount"></span></summary><div class="fields"><label>校区<select id="campus"><option value="">全部校区</option><option>学院路</option><option>沙河</option><option>待确认</option></select></label><label>学院 / 书院<select id="college"><option value="">全部学院</option></select></label><label>职务<select id="role"><option value="">全部职务</option><option>部长</option><option>副部长</option><option>学生干部</option></select></label><label>查找人员<input id="search" placeholder="姓名、学号或电话" type="search"></label></div></details><div class="quick"><span>常用时段</span><button data-range="08:00,09:35">第 1–2 节</button><button data-range="09:50,12:15">第 3–5 节</button><button data-range="14:00,15:35">第 6–7 节</button><button data-range="15:50,18:15">第 8–10 节</button><button data-range="19:00,21:25">第 11–13 节</button><button data-range="08:00,12:15">整个上午</button><button data-range="14:00,18:15">整个下午</button></div><div class="query-strip"><span class="dot"></span><strong id="queryLabel"></strong><span class="muted small" id="weekLabel"></span></div><div id="queryNotice"></div></div><div class="card"><div class="result-head"><div class="tabs" id="statusTabs"></div><button id="copyFree">复制空闲名单</button></div><!--WS-QUERY--><div id="wsQueryTools" class="ws-query-tools">
   <div class="ws-query-top">
@@ -1455,7 +1486,6 @@ window.addEventListener('message', event => {
 });
 
 window.addEventListener("message",e=>{const f=document.querySelector(".league-frame");if(f&&e.source===f.contentWindow&&e.origin===location.origin&&e.data?.type==="league-height"&&Number.isFinite(e.data.height))f.style.height=Math.min(30000,Math.max(850,e.data.height))+"px"});
-window.addEventListener("message",e=>{const f=document.querySelector(".volunteer-monitor-frame");if(f&&e.source===f.contentWindow&&e.origin===location.origin&&e.data?.type==="volunteer-monitor-height"&&Number.isFinite(e.data.height))f.style.height=Math.min(20000,Math.max(350,e.data.height))+"px"});
 /* WORKSPACE_UPGRADE_END */
 /* OFFICE_UPGRADE_START */
 (() => {

@@ -1,0 +1,31 @@
+<section id="volunteer-monitorView" class="view" aria-label="学生志愿时长监控">
+  <section class="card vm-controls" aria-label="统计条件">
+    <div class="vm-source"><div><h2>监控概况</h2><p id="vm-status" class="muted" role="status">正在读取已发布数据…</p></div></div>
+    <div class="vm-summary" aria-label="本期核查概况">
+      <div><span>本期有记录</span><strong id="vm-observed">—</strong></div>
+      <div><span>单活动超时</span><strong id="vm-activity">—</strong></div>
+      <div><span>单参与日超时</span><strong id="vm-day">—</strong></div>
+      <div><span>身份冲突</span><strong id="vm-age">—</strong></div>
+    </div>
+    <div class="vm-filters">
+      <label>统计年份<select id="vm-year"></select></label>
+      <label>开始日期<input id="vm-start" type="date"></label>
+      <label>结束日期<input id="vm-end" type="date"></label>
+      <label>学院<select id="vm-college"><option value="">全部学院</option></select></label>
+      <label>录入团体<select id="vm-group"><option value="">全部来源</option><option value="unknown">未提供录入团体</option></select></label>
+      <label>搜索<input id="vm-search" type="search" placeholder="姓名、学号、活动或团体"></label>
+    </div>
+  </section>
+  <section class="card vm-results" aria-label="监控结果">
+    <div class="quick vm-tabs" aria-label="结果类型">
+      <button type="button" data-vm-tab="activity" aria-pressed="true">单活动超过 50 小时</button>
+      <button type="button" data-vm-tab="day" aria-pressed="false">同一参与日超过 10 小时</button>
+      <button type="button" data-vm-tab="changes" aria-pressed="false">最近变化</button>
+      <button type="button" data-vm-tab="identity" aria-pressed="false">身份复核</button>
+    </div>
+    <p class="muted vm-rule" id="vm-rule"></p>
+    <div class="vm-table"><table><thead id="vm-head"></thead><tbody id="vm-rows"></tbody></table></div>
+    <p class="muted vm-empty" id="vm-empty" hidden></p>
+    <div class="vm-pager"><span class="muted" id="vm-count"></span><button id="vm-prev" type="button">上一页</button><button id="vm-next" type="button">下一页</button></div>
+  </section>
+</section>
