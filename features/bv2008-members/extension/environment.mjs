@@ -6,6 +6,7 @@ const message = data => chrome.tabs.sendMessage(tabId, data, {frameId: 0});
 export const environment = {
   parameters,
   root: document,
+  version: chrome.runtime?.getManifest?.()?.version,
   storage: chrome.storage.local,
   message,
   async readTarget(mode) {

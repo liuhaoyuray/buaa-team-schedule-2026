@@ -48,6 +48,7 @@
       ExcelJS,
       JSZip,
       root: shadow,
+      version: /*__SCRIPT_VERSION__*/'',
       parameters: new URLSearchParams({mode: selectedMode}),
       signal: controller.signal,
       storage: {

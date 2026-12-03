@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 
 export async function writeUserscript(root, output) {
+  const version = '0.9.8';
   const feature = path.join(root, 'features/bv2008-members');
   const extension = path.join(feature, 'extension');
   const read = async (dir, file) => (await fs.readFile(path.join(dir, file), 'utf8')).replaceAll('\r\n', '\n');
@@ -38,12 +39,13 @@ load(connect);`);
     .replace('/*__PANEL_APP__*/', () => app)
     .replace("/*__HOURS_HTML__*/''", () => JSON.stringify(hoursHtml))
     .replace('/*__HOURS_APP__*/', () => hoursApp)
-    .replace('/*__DETAIL_SYNC__*/', () => detailSync);
+    .replace('/*__DETAIL_SYNC__*/', () => detailSync)
+    .replace("/*__SCRIPT_VERSION__*/''", () => JSON.stringify(version));
   const license = (await Promise.all(['exceljs-LICENSE.txt','jszip-LICENSE.txt'].map(file=>read(path.join(hours,'vendor'),file)))).join('\n').split('\n').map(line => '// ' + line).join('\n');
   const header = `// ==UserScript==
 // @name         志愿北京 · 批量录入助手
 // @namespace    buaa-volunteer-tools
-// @version      0.9.7
+// @version      ${version}
 // @description  按 Excel 名单添加团体和活动志愿者，录入或批量报批时长、生成汇总证明，支持个人时长明细导出和工作台自动监控。
 // @match        https://www.bv2008.cn/*
 // @match        https://bv2008.cn/*

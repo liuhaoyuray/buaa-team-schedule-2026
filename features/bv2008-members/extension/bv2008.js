@@ -5,8 +5,9 @@
   const supportedSite = () => location.protocol === 'https:' && /^(?:www\.|test1\.)?bv2008\.cn$/.test(location.hostname);
   const memberRoute = '#/volunteerManage/myMembers';
   const clean = text => String(text || '').replace(/\s+/g, '');
-  const visible = element => element.getClientRects().length > 0 &&
-    getComputedStyle(element).visibility === 'visible' && !element.closest('[aria-hidden="true"]');
+  const displayed = element => element.getClientRects().length > 0 &&
+    getComputedStyle(element).visibility === 'visible';
+  const visible = element => displayed(element) && !element.closest('[aria-hidden="true"]');
   const find = (scope, selector, label) => {
     const matches = [...scope.querySelectorAll(selector)]
       .filter(element => visible(element) && clean(element.textContent) === label);
@@ -48,7 +49,7 @@
   const wait = (check, timeout) => new Promise((resolve, reject) => {
     const observer = new MutationObserver(inspect);
     let finished = false;
-    const timer = setTimeout(() => finish(null), timeout);
+    const timer = setTimeout(() => { inspect(); finish(null); }, timeout);
     const poll = setInterval(inspect, 100);
     function finish(value, error) {
       if (finished) return;
@@ -101,9 +102,8 @@
     }, timeout);
   }
 
-  async function submitAndWait(form, button, changed, recognize, extraNotices = () => []) {
-    const readNotices = () => [...notices(), ...extraNotices()];
-    const before = new Map(readNotices().map(({element, text}) => [element, text]));
+  async function submitAndWait(form, button, changed, recognize, readRegistration = () => null) {
+    const before = new Map(notices().map(({element, text}) => [element, text]));
     let success = null;
     let unregistered = null;
     let candidate = null;
@@ -114,7 +114,7 @@
       if (changed()) return {status: 'unknown', reason: '提交期间目标页面或团体发生变化，请先核对。'};
       let current = null;
       let key = '';
-      for (const {element, text} of readNotices()) {
+      for (const {element, text} of notices()) {
         const inlineError = form.contains(element) && element.matches('.ant-form-item-explain-error');
         const fresh = text && before.get(element) !== text;
         if (!fresh && !inlineError) continue;
@@ -132,7 +132,8 @@
       const open = form.isConnected && visible(form);
       if (success && !open) return success;
       if (success) return null;
-      if (unregistered && (!open || !isLoading(form))) return unregistered;
+      const registration = readRegistration();
+      if (unregistered || registration) return unregistered || registration.result;
       if (!current || (open && (isLoading(form) || !enabled(button)))) {
         candidate = null;
         since = 0;
@@ -157,7 +158,7 @@
   )].filter(visible).map(element => ({element, text: clean(element.textContent)}));
 
   function classify(text) {
-    if (/(?:尚未|还未|仍未|暂未|没有|未)(?:实名)?注册(?:成为|为|成)?(?:实名)?志愿者|(?:志愿者|(?:该|此)用户)(?:尚未|还未|仍未|暂未|没有|未)(?:实名)?注册/.test(text)) {
+    if (/(?:尚未|还未|仍未|暂未|还没有|没有|未)(?:在(?:本|当前)?平台)?(?:实名)?注册(?:成为|为|成)?(?:实名)?志愿者|(?:志愿者|(?:该|此)(?:用户|人员))(?:尚未|还未|仍未|暂未|还没有|没有|未)(?:在(?:本|当前)?平台)?(?:实名)?注册/.test(text)) {
       return {status: 'rejected', code: 'not-registered', reason: '官网提示尚未注册为志愿者'};
     }
     if (text === '添加成功') return {status: 'added', reason: '官网提示添加成功'};
@@ -173,28 +174,78 @@
     return null;
   }
 
-  function registrationNotices(form) {
-    return [...document.querySelectorAll('.ant-modal-body, .ant-modal-confirm-content, [role="alertdialog"], .ant-alert-message, .ant-alert-description')]
-      .filter(element => !form.contains(element) && visible(element))
-      .map(element => ({element, text: clean(element.textContent)}))
-      .filter(({text}) => classify(text)?.code === 'not-registered');
-  }
-
-  async function closeRejectedForm(form, cancel, result, popup) {
-    const gone = element => !element.isConnected || !visible(element);
-    if (popup && !gone(popup)) {
-      const dismiss = ['知道了', '我知道了', '确定', '确认', '关闭']
-        .map(label => find(popup, 'button', label)).find(enabled);
-      if (dismiss) dismiss.click();
-      if (!await waitStable(() => gone(popup), timing.page)) {
-        return {...result, pause: '请关闭官网的未注册提示后继续。'};
+  function watchRegistration(form) {
+    const previous = new Map();
+    let seen = null;
+    function scan(node, visit) {
+      const inspect = textNode => {
+        if (!textNode.data.includes('注册')) return;
+        // A single line may use several spans without a notice class or role.
+        let element = textNode.parentElement;
+        for (let depth = 0; depth < 4 && element && element !== document.body; depth++, element = element.parentElement) {
+          if (element.matches('script, style, textarea')) return;
+          const text = clean(element.textContent);
+          if (text.length > 160) return;
+          if (classify(text)?.code === 'not-registered' && displayed(element)) {
+            visit(element, text);
+            return;
+          }
+        }
+      };
+      if (node.nodeType === Node.TEXT_NODE) {
+        inspect(node);
+      } else if (node.nodeType === Node.ELEMENT_NODE) {
+        const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+        for (let text = walker.nextNode(); text; text = walker.nextNode()) inspect(text);
       }
     }
-    if (!gone(form)) {
-      if (enabled(cancel)) cancel.click();
-      if (!await waitStable(() => gone(form), timing.page)) {
-        return {...result, pause: '请关闭官网的添加成员弹窗后继续。'};
+    scan(document.body, (element, text) => previous.set(element, text));
+    const accept = (element, text, reissued = false) => {
+      if (!reissued && previous.get(element) === text) return;
+      const candidate = element.closest('.ant-modal-confirm, [role="alertdialog"], [role="dialog"], .ant-modal');
+      const popup = candidate && !form.contains(candidate) && !candidate.contains(form) ? candidate : null;
+      if (!seen || popup) seen = {result: classify(text), popup};
+    };
+    const observer = new MutationObserver(records => {
+      for (const record of records) {
+        if (record.type === 'childList') {
+          for (const node of record.addedNodes) scan(node, (element, text) => accept(element, text, true));
+        } else if (record.type === 'characterData') {
+          scan(record.target, (element, text) => accept(element, text, true));
+        } else {
+          for (const element of previous.keys()) {
+            if (record.target.contains(element) && !displayed(element)) previous.delete(element);
+          }
+          scan(record.target, accept);
+        }
       }
+    });
+    observer.observe(document.body, {subtree: true, childList: true, characterData: true,
+      attributes: true, attributeFilter: ['class', 'style', 'hidden', 'aria-hidden']});
+    return {read: () => seen, stop: () => observer.disconnect()};
+  }
+
+  async function dismissMemberDialog(element, labels) {
+    const gone = () => !element.isConnected || !visible(element);
+    const ready = await wait(() => {
+      if (gone()) return {closed: true};
+      const button = labels.map(label => find(element, 'button', label)).find(enabled) ||
+        [...element.querySelectorAll('.ant-modal-close, button[aria-label="Close"], button[aria-label="关闭"]')]
+          .find(candidate => visible(candidate) && enabled(candidate));
+      return button ? {button} : null;
+    }, 5000);
+    if (!ready) return false;
+    if (ready.closed) return true;
+    ready.button.click();
+    return !!await wait(gone, 5000);
+  }
+
+  async function closeRejectedForm(form, result, popup) {
+    if (popup && !await dismissMemberDialog(popup, ['知道了', '我知道了', '确定', '确认', '关闭'])) {
+      return {...result, pause: '已记录未注册。请关闭官网提示，再点「开始或继续添加」。'};
+    }
+    if (!await dismissMemberDialog(form, ['取消', '关闭'])) {
+      return {...result, pause: '已记录本条结果。请关闭添加成员弹窗，再点「开始或继续添加」。'};
     }
     return result;
   }
@@ -213,6 +264,7 @@
     }
     busy = true;
     let clicked = false;
+    let registration;
     try {
       const page = addButton()?.closest('.page-container') || document;
       const ready = await waitStable(() => {
@@ -238,18 +290,21 @@
       if (!nameField || !certField || !enabled(confirm) || !enabled(cancel)) {
         return blocked('官网表单结构已变化，请检查后再继续。');
       }
+      registration = watchRegistration(form);
       fill(nameField, name);
       fill(certField, cert);
       const filled = await waitStable(() => {
-        if (dialog() !== form || readTarget(false).id !== orgId || isLoading(form) ||
-            nameField.value !== name || certField.value !== cert) return null;
-        const errors = [...form.querySelectorAll('.ant-form-item-explain-error')].filter(visible)
-          .map(element => clean(element.textContent)).filter(Boolean);
-        return errors.map(classify).find(result => result?.code === 'not-registered') ||
-          (!errors.length && enabled(confirm) ? {ready: true} : null);
-      }, timing.page);
+        if (readTarget(false).id !== orgId || location.hash.split('?')[0] !== memberRoute) return null;
+        const registeredFailure = registration.read();
+        if (registeredFailure) return registeredFailure;
+        if (dialog() !== form || isLoading(form) ||
+            nameField.value !== name || certField.value !== cert || !enabled(confirm)) return null;
+        const valid = ![...form.querySelectorAll('.ant-form-item-explain-error')]
+          .some(element => visible(element) && clean(element.textContent));
+        return valid ? {ready: true} : null;
+      }, timing.page, result => result.result ? 0 : timing.stable);
       if (!filled) return blocked('官网表单尚未准备好，已暂停并保留进度。');
-      if (filled.code === 'not-registered') return await closeRejectedForm(form, cancel, filled);
+      if (filled.result) return await closeRejectedForm(form, filled.result, filled.popup);
 
       let popup = null;
       clicked = true;
@@ -263,16 +318,17 @@
           if (noticeDialog && !form.contains(noticeDialog) && !noticeDialog.contains(form)) popup = noticeDialog;
         }
         return recognized;
-      }, () => registrationNotices(form));
+      }, registration.read);
 
       if (!result) return unknown('官网未给出可识别的处理结果，请先到成员列表核对。');
-      if (['existing', 'rejected'].includes(result.status)) return await closeRejectedForm(form, cancel, result, popup);
+      if (['existing', 'rejected'].includes(result.status)) return await closeRejectedForm(form, result, registration.read()?.popup || popup);
       return result;
     } catch {
       return clicked
         ? unknown('提交后读取官网结果时发生异常，请先核对。')
         : blocked('官网表单暂不可操作，请检查后再继续。');
     } finally {
+      registration?.stop();
       busy = false;
     }
   }

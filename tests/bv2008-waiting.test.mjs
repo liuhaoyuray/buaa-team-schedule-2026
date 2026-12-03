@@ -45,3 +45,17 @@ test('transient validation does not finish a submission or click the button agai
   assert.equal(result.status, 'added');
   assert.equal(clicks, 1);
 });
+
+
+test('a confirmed registration failure resolves even if the member form remains in a loading state', async () => {
+  const document = {body: {}, querySelectorAll: () => []};
+  const {submitAndWait} = helpers(document);
+  const form = {...visible(), isConnected: true, querySelectorAll: () => [visible()]};
+  let rejected = null;
+  const button = {click() {
+    rejected = {result: {status:'rejected', code:'not-registered'}};
+  }};
+  const observed = await submitAndWait(form, button, () => false, () => null, () => rejected);
+  assert.equal(observed.status, 'rejected');
+  assert.equal(observed.code, 'not-registered');
+});

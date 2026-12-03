@@ -5,6 +5,7 @@ import {environment} from './environment.mjs';
 
 const get = id => environment.root.getElementById(id);
 const parameters = environment.parameters;
+if (environment.version) get('member-tool-version').textContent += ' · ' + environment.version;
 const mode = parameters.get('mode') === 'activity' ? 'activity' : 'member';
 const forActivity = mode === 'activity';
 const sitePage = forActivity

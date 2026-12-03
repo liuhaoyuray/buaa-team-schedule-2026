@@ -59,6 +59,7 @@ test('member adapter recognizes explicit registration failures without treating 
   const {classify} = context.__buaaMemberAdapter;
   for (const notice of [
     '该用户尚未注册为志愿者',
+    '添加的人尚未注册为志愿者',
     '此用户还未注册',
     '尚未注册成为实名志愿者',
     '志愿者暂未注册',
