@@ -392,7 +392,20 @@ function createVolunteerDetailSync(shadow, JSZip) {
     try {
       await navigator.locks.request('buaa-volunteer-detail-sync', {ifAvailable: true}, async lock => {
         if (!lock) {
-          await heartbeat('syncing', '已有一个我的成员页面正在采集。');
+          const run = await loadRun();
+          if (run) {
+            const site = await siteApi();
+            if (run.groupId !== site.groupId) throw Error('本机同步状态与当前团体不同。');
+            const revision = await announceRoster(run);
+            const scope = await GM.getValue(monitorKeys.scope);
+            if (scope?.enabled && scope.revision === revision) {
+              const currentMembers = new Set(run.members.map(member => member.uid));
+              const snapshots = await dbRequest('details', store => store.index('runId').getAll(sameRun(run.id)));
+              await autoReport(run, {...scope, uids: scope.uids.filter(uid => currentMembers.has(uid))},
+                new Map(snapshots.map(result => [result.uid, result])));
+            }
+          }
+          await heartbeat('syncing', '正在读取另一标签页已保存的采集结果。');
           return;
         }
         let run = await loadRun();

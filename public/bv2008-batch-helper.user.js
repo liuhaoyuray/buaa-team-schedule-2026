@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         志愿北京 · 批量录入助手
 // @namespace    buaa-volunteer-tools
-// @version      0.9.0
+// @version      0.9.1
 // @description  按 Excel 名单添加团体和活动志愿者，录入或批量报批时长、生成汇总证明，支持个人时长明细导出和工作台自动监控。
 // @match        https://www.bv2008.cn/*
 // @match        https://bv2008.cn/*
@@ -4186,7 +4186,20 @@ function createVolunteerDetailSync(shadow, JSZip) {
     try {
       await navigator.locks.request('buaa-volunteer-detail-sync', {ifAvailable: true}, async lock => {
         if (!lock) {
-          await heartbeat('syncing', '已有一个我的成员页面正在采集。');
+          const run = await loadRun();
+          if (run) {
+            const site = await siteApi();
+            if (run.groupId !== site.groupId) throw Error('本机同步状态与当前团体不同。');
+            const revision = await announceRoster(run);
+            const scope = await GM.getValue(monitorKeys.scope);
+            if (scope?.enabled && scope.revision === revision) {
+              const currentMembers = new Set(run.members.map(member => member.uid));
+              const snapshots = await dbRequest('details', store => store.index('runId').getAll(sameRun(run.id)));
+              await autoReport(run, {...scope, uids: scope.uids.filter(uid => currentMembers.has(uid))},
+                new Map(snapshots.map(result => [result.uid, result])));
+            }
+          }
+          await heartbeat('syncing', '正在读取另一标签页已保存的采集结果。');
           return;
         }
         let run = await loadRun();
