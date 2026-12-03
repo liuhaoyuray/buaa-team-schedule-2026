@@ -54,7 +54,10 @@ function createVolunteerDetailSync(shadow, JSZip) {
     if (!onRoster()) throw Error('请先进入「志愿者管理 → 我的成员 → 正式成员」。');
     const api = await globalThis.__buaaProjectNative.module();
     const exports = Object.values(api).filter(value => typeof value === 'function');
-    const operation = marker => exports.find(fn => Function.prototype.toString.call(fn).includes('/' + marker + '"'));
+    const operation = marker => exports.find(fn => {
+      const body = Function.prototype.toString.call(fn);
+      return body.includes('/' + marker + '"') || body.includes('interface_id:"' + marker + '"');
+    });
     const store = exports.find(fn => fn.$id === 'core-user');
     const roster = operation('findFormalMember');
     const details = operation('selUserDetailByUid');
@@ -71,7 +74,12 @@ function createVolunteerDetailSync(shadow, JSZip) {
         pause('当前页面或团体已切换。回到本团体「我的成员」可继续。');
       }
     };
-    return {groupId, check, roster, details};
+    return {
+      groupId, check, roster, details,
+      rosterStatus: operation('getMemberExportTask'),
+      rosterDownload: operation('downloadMemberExportTask'),
+      rosterExport: operation('exportMemberOptimize'),
+    };
   }
 
   function validatePage(value, listKey, countKey, page, size) {
@@ -345,18 +353,84 @@ function createVolunteerDetailSync(shadow, JSZip) {
   const autoBatchSize = 240;
   const rosterInterval = 24 * 60 * 60 * 1000;
   const rosterVersion = run => run.id + ':' + (run.rosterAt || run.startedAt);
-  const sourceMembers = run => run.members.map(({uid, name, number}) => ({uid, name, number}));
+  const rosterIdentityCheck = 2 * 60 * 1000;
+  const rosterExportCooldown = 30 * 60 * 1000;
+  const named = value => value && !/[＊*×•]/.test(value);
 
-  async function announceRoster(run) {
-    const revision = rosterVersion(run);
+  async function rosterNames(run, site) {
+    if (!site.rosterStatus || !site.rosterDownload || !site.rosterExport ||
+        run.members.every(member => named(member.name))) return null;
+    const base = rosterVersion(run);
+    return navigator.locks.request('buaa-volunteer-roster-names', {ifAvailable: true}, async lock => {
+      const old = await dbRequest('state', store => store.get('rosterNames'));
+      if (!lock || (old?.base === base && (old.complete || old.nextCheck > Date.now()))) {
+        return old?.base === base ? old : null;
+      }
+      const state = {
+        base, entries: old?.entries ?? [], complete: false,
+        taskId: old?.taskId ?? '', requested: old?.requested || 0,
+        nextCheck: Date.now() + rosterIdentityCheck,
+      };
+      try {
+        const task = await request(site, 'rosterStatus', {});
+        const taskId = String(task?.taskId || '');
+        const expected = new Set(run.members.map(member => member.number).filter(Boolean));
+        if (task?.status === '2' && taskId && taskId !== state.taskId) {
+          site.check();
+          const blob = await site.rosterDownload({});
+          if (!blob?.arrayBuffer || blob.size > 20 * 1024 * 1024) throw Error('正式成员导出格式异常。');
+          const workbook = new ExcelJS.Workbook();
+          await workbook.xlsx.load(await blob.arrayBuffer());
+          const sheet = workbook.worksheets[0];
+          const headers = new Map();
+          sheet.getRow(1).eachCell((cell, column) => headers.set(cell.text.trim(), column));
+          const nameColumn = headers.get('姓名');
+          const idColumn = headers.get('志愿者编号');
+          if (!nameColumn || !idColumn) throw Error('正式成员导出缺少姓名或志愿者编号。');
+          const found = new Map();
+          const conflicts = new Set();
+          sheet.eachRow((row, index) => {
+            if (index === 1) return;
+            const number = row.getCell(idColumn).text.trim();
+            const name = row.getCell(nameColumn).text.trim();
+            if (!expected.has(number) || !named(name)) return;
+            if (found.has(number) && found.get(number) !== name) conflicts.add(number);
+            found.set(number, name);
+          });
+          for (const id of conflicts) found.delete(id);
+          site.check();
+          state.entries = [...found];
+          state.taskId = taskId;
+        }
+        const available = new Set(state.entries.map(([number]) => number));
+        state.complete = run.members.every(member => named(member.name) || available.has(member.number));
+        if (!state.complete && !['0', '1'].includes(task?.status) &&
+            Date.now() - state.requested > rosterExportCooldown) {
+          state.requested = Date.now();
+          await request(site, 'rosterExport', {ids: []});
+        }
+      } catch (error) {
+        if (stop) throw error;
+        state.nextCheck = Date.now() + rosterIdentityCheck;
+      }
+      await dbRequest('state', store => store.put(state, 'rosterNames'), 'readwrite');
+      return state;
+    });
+  }
+
+  async function announceRoster(run, site) {
+    const identities = await rosterNames(run, site);
+    const names = new Map(identities?.entries || []);
+    const revision = rosterVersion(run) + ':' + (identities?.taskId || 'base');
     const prior = await GM.getValue(monitorKeys.roster);
     if (prior?.revision !== revision) {
-      await GM.setValue(monitorKeys.roster, {revision, members: sourceMembers(run)});
+      const members = run.members.map(({uid, name, number}) => ({uid, name: names.get(number) || name, number}));
+      await GM.setValue(monitorKeys.roster, {revision, members});
     }
     return revision;
   }
 
-  async function autoReport(run, scope, snapshots) {
+  async function autoReport(revision, scope, snapshots) {
     const wanted = new Set(scope.uids);
     const findings = [];
     const changes = [];
@@ -373,7 +447,7 @@ function createVolunteerDetailSync(shadow, JSZip) {
     }
     changes.sort((a, b) => b.seenAt.localeCompare(a.seenAt));
     await GM.setValue(monitorKeys.report, {
-      revision: crypto.randomUUID(), rosterRevision: rosterVersion(run),
+      revision: crypto.randomUUID(), rosterRevision: revision,
       watched: scope.uids.length, checked, latest, findings, changes: changes.slice(0, 600),
     });
   }
@@ -396,12 +470,12 @@ function createVolunteerDetailSync(shadow, JSZip) {
           if (run) {
             const site = await siteApi();
             if (run.groupId !== site.groupId) throw Error('本机同步状态与当前团体不同。');
-            const revision = await announceRoster(run);
+            const revision = await announceRoster(run, site);
             const scope = await GM.getValue(monitorKeys.scope);
             if (scope?.enabled && scope.revision === revision) {
               const currentMembers = new Set(run.members.map(member => member.uid));
               const snapshots = await dbRequest('details', store => store.index('runId').getAll(sameRun(run.id)));
-              await autoReport(run, {...scope, uids: scope.uids.filter(uid => currentMembers.has(uid))},
+              await autoReport(revision, {...scope, uids: scope.uids.filter(uid => currentMembers.has(uid))},
                 new Map(snapshots.map(result => [result.uid, result])));
             }
           }
@@ -413,7 +487,7 @@ function createVolunteerDetailSync(shadow, JSZip) {
           GM.getValue(monitorKeys.scope), dbRequest('state', store => store.get('auto')),
         ]);
         if (!scope?.enabled && scope) {
-          if (run) await announceRoster(run);
+          if (run) await announceRoster(run, await siteApi());
           await heartbeat('disabled');
           return;
         }
@@ -426,7 +500,7 @@ function createVolunteerDetailSync(shadow, JSZip) {
           run = {...(run || {id: crypto.randomUUID(), groupId: site.groupId, startedAt: now}), rosterAt: now, members};
           await saveRun(run);
         }
-        const revision = await announceRoster(run);
+        const revision = await announceRoster(run, site);
         if (!scope || scope.revision !== revision) {
           await heartbeat('matching', '等待工作台按在校名册完成匹配。');
           return;
@@ -448,7 +522,7 @@ function createVolunteerDetailSync(shadow, JSZip) {
         const pending = effectiveScope.uids.filter(uid => (failedUntil[uid] || 0) <= Date.now()).sort((a, b) =>
           (snapshots.get(a)?.checkedAt || '').localeCompare(snapshots.get(b)?.checkedAt || ''));
         const due = Date.now() + autoInterval;
-        await autoReport(run, effectiveScope, snapshots);
+        await autoReport(revision, effectiveScope, snapshots);
         await heartbeat('syncing', '正在读取本批在校范围的个人明细。');
         let next = 0;
         let failures = 0;
@@ -479,7 +553,7 @@ function createVolunteerDetailSync(shadow, JSZip) {
           }
         }
         await Promise.all(Array.from({length: concurrency}, () => worker()));
-        await autoReport(run, effectiveScope, snapshots);
+        await autoReport(revision, effectiveScope, snapshots);
         const nextDue = stop ? Date.now() + 10 * 60 * 1000 : Math.max(due, Date.now() + 20000);
         await dbRequest('state', store => store.put({revision, scopeId, due: nextDue, failedUntil}, 'auto'), 'readwrite');
         await heartbeat(stop ? 'paused' : 'scheduled', pauseReason || '本批已保存 ' + done + ' 人。');
