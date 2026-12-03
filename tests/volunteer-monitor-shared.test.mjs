@@ -32,3 +32,22 @@ test('different stable project IDs do not aggregate even when titles are identic
   assert.deepEqual(sharedFindings(rows,range,'activity'),[]);
   assert.equal(sharedChanges([['活动','2026-12-01',5]],[['活动','2026-12-01',6]],'xx','2026-12-03T09:00:00Z').length,2);
 });
+
+test('published cup and automatic links display the school ID with their source', () => {
+  const school = [
+    ['20240001','志愿者甲','示例甲学院',2024,'本科生','current'],
+    ['20240002','志愿者乙','示例乙学院',2024,'本科生','current'],
+  ];
+  const members = [{uid:'a',name:'志愿者甲',age:20},{uid:'b',name:'志愿者乙',age:21}];
+  const ok = sharedMatches(school,members,'2026-12-03',[
+    ['a','20240001','cup-number'],['b','20240002','auto-age-sex'],
+  ]);
+  assert.deepEqual(ok.map(row=>[row.match,row.student?.id,row.identityMethod]),[
+    ['confirmed','20240001','cup-number'],['confirmed','20240002','auto-age-sex'],
+  ]);
+  const conflict = sharedMatches(school,[{uid:'a',name:'志愿者甲',age:24}],'2026-12-03',[
+    ['a','20240001','cup-number'],
+  ]);
+  assert.equal(conflict[0].match,'age-conflict');
+  assert.equal(conflict[0].student,undefined);
+});

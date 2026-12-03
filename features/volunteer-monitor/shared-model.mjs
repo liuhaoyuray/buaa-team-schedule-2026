@@ -22,7 +22,12 @@ export function ageConflict(age, student, observationYear) {
   return null;
 }
 
-export function sharedMatches(school, members, snapshotAsOf, verified = {}) {
+const identityMethods = new Set(['cup-number','cup-college','campus-account','auto-age-sex','auto-age']);
+
+export function sharedMatches(school, members, snapshotAsOf, links = []) {
+  const official = new Map(links.filter(([,sid,method]) => typeof sid === 'string' && identityMethods.has(method))
+    .map(([uid,sid,method]) => [uid,{sid,method}]));
+  const verified = Object.fromEntries([...official].map(([uid,{sid}]) => [uid,sid]));
   const year = Number(chinaDate(snapshotAsOf).slice(0, 4));
   return matchStudents(school, members, verified).map(member => {
     const conflicts = member.candidates.flatMap(student => {
@@ -33,7 +38,9 @@ export function sharedMatches(school, members, snapshotAsOf, verified = {}) {
     if (candidateIssue || (member.match === 'ambiguous' && conflicts.length && conflicts.length === member.candidates.length)) {
       return {...member, student: undefined, match:'age-conflict', conflicts};
     }
-    return {...member, conflicts};
+    const identity = official.get(member.uid);
+    const identityMethod = member.match === 'confirmed' && identity?.sid === member.student?.id ? identity.method : undefined;
+    return {...member, conflicts, identityMethod};
   });
 }
 

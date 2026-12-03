@@ -10,15 +10,21 @@ function init(root) {
   const stamp = new Intl.DateTimeFormat('zh-CN', {timeZone:'Asia/Shanghai', year:'numeric', month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit'});
   const yearNow = Number(chinaDate().slice(0,4));
   const statuses = {
-    confirmed:'已核验在校', candidate:'姓名候选·待核验', ambiguous:'同名冲突',
+    confirmed:'已批量关联学号', candidate:'身份资料不足', ambiguous:'同名冲突',
     'age-conflict':'年龄冲突', historical:'历史候选', unmatched:'未匹配',
   };
   const monitored = new Set(['confirmed','candidate']);
+  const methodLabels = {
+    'cup-number':'理纯杯志愿者编号匹配', 'cup-college':'理纯杯编号与学院匹配',
+    'campus-account':'学校账户匹配', 'auto-age-sex':'姓名、性别与年级自动匹配',
+    'auto-age':'唯一姓名与年级自动匹配',
+  };
+  const identityLabel = member => methodLabels[member.identityMethod] || statuses[member.match];
   const limits = {
     activity:'按所选日期范围累计。同名项目缺少活动编号时列为待核查，录入团体按明细来源展示。',
     day:'按参与日期累计。平台个人明细未提供实际录入日期。',
     changes:'显示两份已发布快照之间发现的变化，时间为同步发现时间。',
-    identity:'唯一同名只作为候选。年龄与本科入学年份冲突的记录移出时长名单，留在这里核对。',
+    identity:'优先按理纯杯材料中的志愿者编号关联学号，剩余一对一记录按姓名、性别和入学年龄批量匹配。仅保留证据不足或冲突的记录待复核。',
   };
   let view = 'activity';
   let page = 0;
@@ -94,23 +100,25 @@ function init(root) {
   function showIdentity(row, member) {
     td(row, member.name);
     td(row, typeof member.age === 'number' ? member.age + ' 岁' : '未提供');
-    td(row, statuses[member.match]).classList.toggle('vm-conflict', member.match === 'age-conflict');
-    const candidateCell = td(row, node('span', member.candidates.length ? '校内同名记录' : '未找到在校同名'));
-    for (const candidate of member.candidates) {
+    td(row, identityLabel(member)).classList.toggle('vm-conflict', member.match === 'age-conflict');
+    const candidateCell = td(row, node('span', member.student && member.match === 'confirmed' ? '已关联学号 '+member.student.id :
+      member.candidates.length ? '校内同名记录' : '未找到在校同名'));
+    const visible = member.match === 'confirmed' && member.student ? [member.student] : member.candidates;
+    for (const candidate of visible) {
       const conflict = member.conflicts.find(item=>item.id === candidate.id);
       const reference = [candidate.college,candidate.year + ' 级',candidate.stage].join(' · ');
       const label = conflict ? reference + ' ｜ 年龄冲突，不关联学号' :
-        reference + ' ｜ 候选学号 ' + candidate.id;
+        member.match==='confirmed' ? reference : reference + ' ｜ 候选学号 ' + candidate.id;
       candidateCell.append(node('small',label,conflict?'vm-small vm-conflict':'vm-small muted'));
     }
     td(row,time(member.checkedAt));
   }
   function showMember(row, member) {
     const name = td(row, member.name);
-    name.append(node('small',statuses[member.match],'vm-small muted'));
-    td(row, member.match === 'confirmed' ? member.student?.id : '待核验');
+    name.append(node('small',identityLabel(member),'vm-small muted'));
+    td(row, member.match === 'confirmed' ? member.student?.id : '未关联');
     td(row, member.match === 'confirmed' ? member.student?.college :
-      member.student?.college ? '候选 ' + member.student.college : '待核验');
+      member.student?.college ? '候选 ' + member.student.college : '未关联');
   }
 
   function render() {
@@ -183,7 +191,7 @@ function init(root) {
       validateRoster(dir);
       const members = source.members.map(([uid,name,age,checkedAt,records])=>
         ({uid,name,age,checkedAt,records:records.map(sharedRecord)}));
-      matches = sharedMatches(dir.records,members,source.capturedAt);
+      matches = sharedMatches(dir.records,members,source.capturedAt,source.links || []);
       index = new Map(matches.map(member=>[member.uid,member]));
       snapshot = source;
       const years = new Set([yearNow]);
@@ -203,7 +211,8 @@ function init(root) {
       for (const college of [...colleges].sort((a,b)=>a.localeCompare(b,'zh-CN'))) get('college').add(new Option(college,college));
       for (const group of [...groups].sort((a,b)=>a.localeCompare(b,'zh-CN'))) get('group').add(new Option(group,group));
       get('status').textContent = '共享快照 · ' + time(source.capturedAt) + ' 发布 · 团体已采 ' +
-        format.format(source.completedGroup) + ' / ' + format.format(source.groupSize) + ' 人 · 在校名册 ' + dir.date;
+        format.format(source.completedGroup) + ' / ' + format.format(source.groupSize) + ' 人 · 学号已关联 ' +
+        format.format(matches.filter(member=>member.match==='confirmed').length) + ' / ' + format.format(matches.length) + ' 人 · 在校名册 ' + dir.date;
       render();
     } catch (error) {
       get('status').textContent = error.message || '共享数据暂不可读。';
