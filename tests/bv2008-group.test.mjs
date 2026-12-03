@@ -50,3 +50,24 @@ test('legacy cache works without userType or a default ID, and supports serializ
     {id: 'group-a', name: '团体甲'});
   assert.equal(probe({info: JSON.stringify({currOrgInfoActive: group}), selected: 'another'})(), null);
 });
+
+const memberCode = await fs.readFile(new URL('../features/bv2008-members/extension/bv2008.js', import.meta.url), 'utf8');
+
+test('member adapter recognizes explicit registration failures without treating generic failures as registration issues', () => {
+  const context = vm.createContext({});
+  vm.runInContext(memberCode, context);
+  const {classify} = context.__buaaMemberAdapter;
+  for (const notice of [
+    '该用户尚未注册为志愿者',
+    '此用户还未注册',
+    '尚未注册成为实名志愿者',
+    '志愿者暂未注册',
+  ]) {
+    const result = classify(notice);
+    assert.equal(result.status, 'rejected');
+    assert.equal(result.code, 'not-registered');
+  }
+  assert.equal(classify('未找到志愿者').code, undefined);
+  assert.equal(classify('网络请求超时'), null);
+  assert.equal(classify('添加成功').status, 'added');
+});

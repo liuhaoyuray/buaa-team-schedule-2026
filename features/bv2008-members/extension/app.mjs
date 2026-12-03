@@ -57,6 +57,7 @@ if (forActivity) {
   get('retry').textContent = '重跑未添加项';
   get('existing-option').textContent = '已在活动';
   get('id-heading').textContent = '匹配依据';
+  get('review-unregistered').hidden = true;
   get('review-hint').textContent = '请先在目标岗位的「已录用」名单核对，再选下面对应的结果。';
 }
 
@@ -280,7 +281,7 @@ get('review').addEventListener('close', () => {
   const decision = get('review').returnValue;
   const row = reviewRow;
   reviewRow = null;
-  if (!['pending', 'added'].includes(decision) || row === null || !batch?.key) return;
+  if (!['pending', 'added', ...(!forActivity ? ['unregistered'] : [])].includes(decision) || row === null || !batch?.key) return;
   load(async () => {
     await withJob(batch.key, async job => {
       const current = await readTarget();
@@ -289,7 +290,9 @@ get('review').addEventListener('close', () => {
       }
       if (job.results[row]?.status === 'unknown') {
         if (decision === 'pending') delete job.results[row];
-        else job.results[row] = {status: 'added', reason: '管理员已在官网核对'};
+        else if (decision === 'unregistered') {
+          job.results[row] = {status: 'rejected', code: 'not-registered', reason: '管理员已核对尚未注册为志愿者'};
+        } else job.results[row] = {status: 'added', reason: '管理员已在官网核对'};
         await progress.write(batch.key, job, [row]);
       }
       batch.job = job;
