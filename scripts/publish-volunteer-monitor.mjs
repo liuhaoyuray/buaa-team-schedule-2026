@@ -2,9 +2,13 @@ import fs from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
 import { sharedChanges, dayKey } from '../features/volunteer-monitor/shared-model.mjs';
+import { publishProtectedMonitorSnapshot, readProtectedMonitorSnapshot } from './volunteer-monitor-protection.mjs';
 
-const [sourceFile, targetFile = 'public/volunteer-monitor/snapshot.json'] = process.argv.slice(2);
-if (!sourceFile) throw Error('Usage: node scripts/publish-volunteer-monitor.mjs INPUT.json.gz [OUTPUT.json]');
+const [sourceFile] = process.argv.slice(2);
+if (!sourceFile || process.argv.length !== 3) throw Error('Usage: node scripts/publish-volunteer-monitor.mjs INPUT.json.gz');
+const root = process.cwd();
+const password = process.env.VOLUNTEER_MONITOR_PASSWORD;
+if (!password) throw Error('Set VOLUNTEER_MONITOR_PASSWORD in the local publishing environment.');
 const raw = await fs.readFile(sourceFile);
 const input = JSON.parse((raw[0] === 31 && raw[1] === 139 ? gunzipSync(raw) : raw).toString('utf8'));
 const group = '北京航空航天大学志愿者联合会';
@@ -18,7 +22,7 @@ if (input.version !== 1 || input.group !== group || !timestamp(input.createdAt) 
   throw Error('Invalid authorized group snapshot or coverage.');
 }
 
-const previous = await fs.readFile(targetFile,'utf8').then(JSON.parse).catch(error => {
+const previous = await readProtectedMonitorSnapshot(root,password).catch(error => {
   if (error.code === 'ENOENT') return null;
   throw error;
 });
@@ -86,5 +90,5 @@ const output = {
   groupSize:input.groupSize, completedGroup:input.completedGroup, schoolNameCandidates:input.schoolNameCandidates,
   members, links:publishedLinks, changes:recent,
 };
-await fs.writeFile(targetFile, JSON.stringify(output) + '\n');
+await publishProtectedMonitorSnapshot(root,output,password);
 console.log(JSON.stringify({members:members.length, links:publishedLinks.length, rows:members.reduce((sum,m)=>sum+m[4].length,0), changes:recent.length}));

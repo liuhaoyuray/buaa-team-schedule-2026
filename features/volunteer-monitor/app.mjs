@@ -1,4 +1,5 @@
 import {chinaDate, dayKey, sharedRecord, recordRange} from './shared-model.mjs';
+import {readMonitorData, unlockMonitorData} from './access.mjs';
 
 const root = document.getElementById('volunteer-monitorView');
 if (root) init(root);
@@ -14,7 +15,7 @@ function init(root) {
     day:'按参与日期累计，单日超过 10 小时。',
     changes:'时间为同步发现时间。',
   };
-  let view = 'students', page = 0, loadTask, directoryData;
+  let view = 'students', page = 0, directoryData, accessKey;
   let matches = [], index = new Map(), cachedRange = '', cache, worker, requestId = 0, findingError = '';
   let student, studentPage = 0, studentRequest = 0;
   const detailFiles = new Map();
@@ -67,10 +68,8 @@ function init(root) {
     const file = directoryData.chunks[member.uid[0]];
     let pending = detailFiles.get(file);
     if (!pending) {
-      pending = fetch(new URL('records/'+file,import.meta.url)).then(response=>{
-        if (!response.ok) throw Error('个人明细暂不可用，请重新打开。');
-        return response.json();
-      }).then(rows=>new Map(rows)).catch(error=>{detailFiles.delete(file);throw error;});
+      pending = readMonitorData(import.meta.url,'records/'+file,accessKey)
+        .then(rows=>new Map(rows)).catch(error=>{detailFiles.delete(file);throw error;});
       detailFiles.set(file,pending);
     }
     const records = (await pending).get(member.uid);
@@ -117,7 +116,7 @@ function init(root) {
     cache = null;
     findingError = '';
     if (!worker) {
-      worker = new Worker(new URL('findings-worker.mjs',import.meta.url),{type:'module'});
+      worker = new Worker(new URL('findings-worker.mjs?v=2',import.meta.url),{type:'module'});
       worker.addEventListener('message',({data})=>{
         if (data.id !== requestId) return;
         cache = data.result;
@@ -129,7 +128,7 @@ function init(root) {
         render();
       });
     }
-    worker.postMessage({id:++requestId,range,files:Object.values(directoryData.chunks)});
+    worker.postMessage({id:++requestId,range,key:accessKey,files:Object.values(directoryData.chunks)});
     return null;
   }
   function filters(member, label) {
@@ -196,27 +195,22 @@ function init(root) {
     get('next').disabled = (page+1)*pageSize >= items.length;
   }
 
-  async function load() {
-    try {
-      const response = await fetch(new URL('directory.json',import.meta.url),{cache:'no-cache'});
-      if (!response.ok) throw Error('数据暂不可用。');
-      const source = await response.json();
-      if (source.version!==1 || !Array.isArray(source.students) || !Array.isArray(source.changes) ||
-          !Array.isArray(source.years) || !source.chunks) throw Error('发布格式异常。');
-      matches = source.students.map(([uid,name,id,college,count,hours])=>({uid,name,count,hours,student:{id,college}}));
-      index = new Map(matches.map(member=>[member.uid,member]));
-      directoryData = source;
-      const years = new Set([yearNow,...source.years]);
-      const colleges = new Set(matches.map(member=>member.student.college));
-      get('year').replaceChildren(...[...years].sort((a,b)=>b-a).map(year=>new Option(year+' 年',String(year))),
-        new Option('自定义区间','custom'));
-      get('year').value = String(yearNow);
-      for (const college of [...colleges].sort((a,b)=>a.localeCompare(b,'zh-CN'))) get('college').add(new Option(college,college));
-      get('status').textContent = '更新于 ' + time(source.capturedAt);
-      render();
-    } catch (error) {
-      get('status').textContent = error.message || '共享数据暂不可读。';
-    }
+  async function load(password) {
+    const {key,value:source} = await unlockMonitorData(import.meta.url,'directory.bin',password);
+    if (source.version!==1 || !Array.isArray(source.students) || !Array.isArray(source.changes) ||
+        !Array.isArray(source.years) || !source.chunks) throw Error('发布格式异常。');
+    accessKey = key;
+    matches = source.students.map(([uid,name,id,college,count,hours])=>({uid,name,count,hours,student:{id,college}}));
+    index = new Map(matches.map(member=>[member.uid,member]));
+    directoryData = source;
+    const years = new Set([yearNow,...source.years]);
+    const colleges = new Set(matches.map(member=>member.student.college));
+    get('year').replaceChildren(...[...years].sort((a,b)=>b-a).map(year=>new Option(year+' 年',String(year))),
+      new Option('自定义区间','custom'));
+    get('year').value = String(yearNow);
+    for (const college of [...colleges].sort((a,b)=>a.localeCompare(b,'zh-CN'))) get('college').add(new Option(college,college));
+    get('status').textContent = '更新于 ' + time(source.capturedAt);
+    render();
   }
 
   get('year').append(new Option(yearNow+' 年',String(yearNow)),new Option('自定义区间','custom'));
@@ -243,10 +237,24 @@ function init(root) {
   get('student-prev').addEventListener('click',()=>{studentPage--;renderStudent();});
   get('student-next').addEventListener('click',()=>{studentPage++;renderStudent();});
   render();
-  const enter = () => {
-    if (location.hash==='#volunteer-monitor' || root.classList.contains('active')) loadTask ||= load();
-  };
-  window.addEventListener('hashchange',enter);
-  new MutationObserver(enter).observe(root,{attributes:true,attributeFilter:['class']});
-  enter();
+  get('access-form').addEventListener('submit',async event=>{
+    event.preventDefault();
+    const field = get('password');
+    const button = get('unlock');
+    if (button.disabled) return;
+    button.disabled = true;
+    get('access-status').textContent = '正在打开看板…';
+    try {
+      await load(field.value);
+      field.value = '';
+      get('access').hidden = true;
+      get('content').hidden = false;
+      get('search').focus();
+    } catch (error) {
+      get('access-status').textContent = error.name === 'OperationError' ? '密码不正确。' : (error.message || '暂时无法打开看板。');
+      field.select();
+    } finally {
+      button.disabled = false;
+    }
+  });
 }

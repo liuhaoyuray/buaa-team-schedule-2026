@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 
 export async function writeUserscript(root, output) {
-  const version = '0.9.9';
+  const version = '0.10.0';
   const feature = path.join(root, 'features/bv2008-members');
   const extension = path.join(feature, 'extension');
   const read = async (dir, file) => (await fs.readFile(path.join(dir, file), 'utf8')).replaceAll('\r\n', '\n');
@@ -30,7 +30,7 @@ load(connect);`);
     '\n#buaa-launcher { box-shadow: 0 3px 12px #14273a40; } .table-wrap { max-height: 260px; }';
   const detailSync = await read(feature, 'detail-sync.js');
   const monitor = path.join(root, 'features/volunteer-monitor');
-  const monitorModel = moduleBody(await read(monitor, 'model.mjs'));
+  const monitorModel = moduleBody(await read(monitor, 'model.mjs')) + '\n' + moduleBody(await read(monitor, 'access.mjs'));
   const monitorBridge = await read(monitor, 'bridge.js');
   const schoolValidation = '\nconst validateMonitorSchool = (() => {\n' + moduleBody(await read(path.join(root, 'features/students'), 'model.mjs')) + '\nreturn validateRoster;\n})();\n';
   const shell = (await read(feature, 'userscript-shell.js'))

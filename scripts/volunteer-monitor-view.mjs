@@ -3,7 +3,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { dayKey } from '../features/volunteer-monitor/shared-model.mjs';
 
-export async function writeVolunteerMonitorView(snapshot, scope, output) {
+export async function writeVolunteerMonitorView(snapshot, scope, output, protection) {
   const source = new Map(snapshot.members.map(([uid,name,_age,_checkedAt,records])=>[uid,{name,records}]));
   const matched = scope.students.map(([uid,id,college])=>({...source.get(uid),uid,id,college}))
     .sort((a,b)=>a.name.localeCompare(b.name,'zh-CN') || a.id.localeCompare(b.id));
@@ -29,12 +29,12 @@ export async function writeVolunteerMonitorView(snapshot, scope, output) {
   for (const [key,rows] of chunks) {
     const json = JSON.stringify(rows)+'\n';
     const hash = createHash('sha256').update(json).digest('hex').slice(0,16);
-    const name = key+'-'+hash+'.json';
-    await fs.writeFile(path.join(base,name),json);
+    const name = key+'-'+hash+'.bin';
+    await fs.writeFile(path.join(base,name),protection.encode('records/'+name,rows));
     names.set(key,name);
   }
-  const indexPath = path.join(output,'directory.json');
-  const previous = await fs.readFile(indexPath,'utf8').then(JSON.parse).catch(error=>{
+  const indexPath = path.join(output,'directory.bin');
+  const previous = await fs.readFile(indexPath).then(bytes=>protection.decode('directory.bin',bytes)).catch(error=>{
     if (error.code === 'ENOENT') return null;
     throw error;
   });
@@ -48,10 +48,10 @@ export async function writeVolunteerMonitorView(snapshot, scope, output) {
     version:1,capturedAt:snapshot.capturedAt,students,years:[...years],
     chunks:Object.fromEntries(names),previousFiles,changes:snapshot.changes.filter(row=>ids.has(row[0])),
   };
-  await fs.writeFile(indexPath,JSON.stringify(index)+'\n');
+  await fs.writeFile(indexPath,protection.encode('directory.bin',index));
   // Keep the previous release available for tabs that already loaded its index.
   const retained = new Set([...activeFiles,...previousFiles]);
   for (const name of await fs.readdir(base)) {
-    if (/^[0-9a-f]-[0-9a-f]{16}\.json$/.test(name) && !retained.has(name)) await fs.unlink(path.join(base,name));
+    if (/^[0-9a-f]-[0-9a-f]{16}\.bin$/.test(name) && !retained.has(name)) await fs.unlink(path.join(base,name));
   }
 }

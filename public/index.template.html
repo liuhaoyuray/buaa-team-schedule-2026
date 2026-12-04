@@ -210,7 +210,7 @@ body.clear-mode .ambient{opacity:.25}body.clear-mode aside,body.clear-mode .card
 @media screen{body[data-platform-theme="night"] .brand-mark{background:#fff;border-radius:50%;overflow:hidden;padding:2px}body[data-platform-theme="night"] .brand-mark img{width:100%;height:100%;object-fit:contain}.home-brand{display:flex;align-items:center;gap:18px}.home-brand img{width:64px;height:64px;object-fit:contain;background:#fff;border-radius:50%;padding:3px;flex:none}.home-org{margin:0 0 4px;color:#a9c6eb;font-size:12px;letter-spacing:.06em}.home-brand .ws-greeting{margin:4px 0!important}.home-brand .ws-hero-note{margin:4px 0!important}@media(max-width:600px){.home-brand{align-items:flex-start;gap:12px}.home-brand img{width:48px;height:48px}.home-brand h1{font-size:23px!important}}}
 
 </style>
-<!--WS-VOLUNTEERASSETS--><link rel="stylesheet" href="volunteer-monitor/monitor.css"><script type="module" src="volunteer-monitor/app.mjs"></script><!--/WS-VOLUNTEERASSETS--><style id="buaa-workspace-style">
+<!--WS-VOLUNTEERASSETS--><link rel="stylesheet" href="volunteer-monitor/monitor.css?v=2"><script type="module" src="volunteer-monitor/app.mjs?v=2"></script><!--/WS-VOLUNTEERASSETS--><style id="buaa-workspace-style">
 @media screen {
  body[data-platform-theme="night"]{background-color:#070b18;background-image:radial-gradient(ellipse at 82% 0,#4a3f962c,transparent 42%),radial-gradient(ellipse at 12% 64%,#16637116,transparent 46%)}
  body[data-platform-theme="night"]>aside{background:linear-gradient(165deg,#111b30f2,#0b1222f5);border-color:#bac9ff1c;border-radius:23px}
@@ -897,6 +897,16 @@ body.clear-mode .ambient{opacity:.25}body.clear-mode aside,body.clear-mode .card
   <noscript><p>启用 JavaScript 后可浏览照片档案。</p></noscript>
   <script type="module" src="gallery/gallery.js"></script>
 </section><!--/WS-GALLERY--><!--WS-LEAGUE--><section id="leagueView" class="view" aria-label="团统数据查询"><iframe class="league-frame" title="团统数据查询" src="league/index.html" loading="lazy"></iframe></section><!--/WS-LEAGUE--><!--WS-STUDENTS--><section id="studentsView" class="view" aria-label="学生信息查询"><iframe class="student-directory-frame" title="学生信息查询" src="students/index.html" loading="lazy"></iframe></section><!--/WS-STUDENTS--><!--WS-VOLUNTEERMONITOR--><section id="volunteer-monitorView" class="view" aria-label="学生志愿时长监控">
+  <section id="vm-access" class="card vm-access" aria-labelledby="vm-access-title">
+    <h2 id="vm-access-title">学生志愿时长监控</h2>
+    <form id="vm-access-form">
+      <label for="vm-password">访问密码</label>
+      <input id="vm-password" type="password" autocomplete="current-password" required>
+      <button id="vm-unlock" class="primary" type="submit">打开看板</button>
+    </form>
+    <p id="vm-access-status" class="muted" role="status"></p>
+  </section>
+  <div id="vm-content" hidden>
   <section class="card vm-controls" aria-label="统计条件">
     <div class="vm-source"><div><h2>学生志愿时长</h2><p id="vm-status" class="muted" role="status">正在读取已发布数据…</p></div></div>
     <div class="vm-summary" id="vm-stats" aria-label="本期核查概况">
@@ -940,6 +950,7 @@ body.clear-mode .ambient{opacity:.25}body.clear-mode aside,body.clear-mode .card
       <button id="vm-student-prev" type="button">上一页</button><button id="vm-student-next" type="button">下一页</button>
     </div>
   </dialog>
+  </div>
 </section>
 <!--/WS-VOLUNTEERMONITOR--><!--WS-TEACHINGROSTER--><section id="teaching-rosterView" class="view" aria-label="历届研支团"><iframe class="teaching-roster-frame" title="历届研究生支教团" src="teaching-roster/index.html" loading="lazy"></iframe></section><!--/WS-TEACHINGROSTER--><!--AWARDS-START--><section id="awardsView" class="view" aria-label="志愿服务荣誉库"><iframe class="awards-frame" title="志愿服务荣誉库" src="awards/index.html" loading="lazy" style="width:100%;height:1100px;border:0;border-radius:14px"></iframe></section><!--AWARDS-END--><!--OFFICE-VIEWS--><section id="officeView" class="view" aria-label="报销材料"><iframe id="localLedger" src="reimbursement.html" title="报销材料生成" style="border:0;width:100%;min-height:850px;display:block" loading="lazy"></iframe><a class="office-standalone" href="reimbursement.html" target="_blank" rel="noopener">单独打开材料生成 ↗</a></section>
 <section id="collegesView" class="view" aria-label="学院系号查询"><div class="card colleges-panel"><div class="ws-section-head"><div><p class="ws-kicker">DEPARTMENT LOOKUP</p><h2>学院系号与分团委联系方式</h2></div><button id="exportColleges" type="button" class="primary">导出完整对照表（Excel）</button></div><label for="collegeSearch">输入系号、单位名称、书记姓名或邮箱</label> <span id="collegeCount" class="ws-small-label"></span><div class="college-search-row"><input id="collegeSearch" type="search" placeholder="例如：2、电子信息、书记姓名" autocomplete="off"><button id="collegeClear">清空</button></div><div class="college-examples"><button data-college-query="2">2系</button><button data-college-query="电子">电子信息</button><button data-college-query="法学院">法学院</button><button data-college-query="知行">知行书院</button></div><details class="signature-fold"><summary>制作学院物资签领表</summary><iframe title="制作学院物资签领表" src="signature.html" loading="lazy"></iframe></details><div id="collegeResults" class="college-results" aria-live="polite"></div><p class="office-note">系号沿用原对照表。书记和邮箱取自2026年度志愿服务评奖函评分组表。</p></div></section>

@@ -1,22 +1,18 @@
 import { sharedRecord, dayKey, sharedFindings } from './shared-model.mjs';
+import {readMonitorData} from './access.mjs';
 
 let recordsTask;
-const locationFor = file => new URL('records/'+file,import.meta.url);
-async function loadRecords(files) {
-  const chunks = await Promise.all(files.map(async file=>{
-    const response = await fetch(locationFor(file));
-    if (!response.ok) throw Error('时长明细暂不可用。');
-    return response.json();
-  }));
+async function loadRecords(files,key) {
+  const chunks = await Promise.all(files.map(file=>readMonitorData(import.meta.url,'records/'+file,key)));
   return chunks.flat().map(([uid,rows])=>[uid,rows.map(raw=>{
     const row = sharedRecord(raw);
     return {...row, normalizedDate:dayKey(row.date)};
   })]);
 }
 
-self.addEventListener('message',async ({data:{id,range,files}})=>{
+self.addEventListener('message',async ({data:{id,range,files,key}})=>{
   try {
-    recordsTask ||= loadRecords(files).catch(error=>{recordsTask=null;throw error;});
+    recordsTask ||= loadRecords(files,key).catch(error=>{recordsTask=null;throw error;});
     const records = await recordsTask;
     const result = {activity:[],day:[],observed:0};
     for (const [uid,all] of records) {

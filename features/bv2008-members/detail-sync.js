@@ -402,11 +402,15 @@ function createVolunteerDetailSync(shadow, JSZip) {
   }
 
 
-  async function campusMembers(run) {
-    const response = await fetch('https://liuhaoyuray.github.io/buaa-team-schedule-2026/volunteer-monitor/campus-scope.json',
-      {cache:'no-cache',credentials:'omit'});
-    if (!response.ok) throw Error('暂时无法读取已发布的在校生名单。');
-    const scope = await response.json();
+  async function campusMembers(run, password) {
+    let scope;
+    try {
+      ({value:scope} = await unlockMonitorData('https://liuhaoyuray.github.io/buaa-team-schedule-2026/volunteer-monitor/',
+        'campus-scope.bin',password));
+    } catch (error) {
+      if (error.name === 'OperationError') throw Error('监控平台访问密码不正确。');
+      throw error;
+    }
     if (scope?.version !== 1 || !Array.isArray(scope.students) || !scope.students.length ||
         !/^\d{4}-\d{2}-\d{2}$/.test(scope.schoolDate)) throw Error('在校生名单格式异常。');
     const entries = new Map();
@@ -431,13 +435,13 @@ function createVolunteerDetailSync(shadow, JSZip) {
     return {matched,schoolDate:scope.schoolDate};
   }
 
-  async function exportZip(campusOnly = false) {
+  async function exportZip(campusOnly = false, password) {
     const run = await loadRun();
     if (!run) throw Error('还没有已读取的名单。');
     const site = await siteApi();
     if (run.groupId !== site.groupId) throw Error('本地名单与当前团体不同。');
     status(campusOnly ? '正在按已关联的在校生名单筛选。' : '正在准备官方正式成员表和本地时长明细。');
-    const campus = campusOnly ? await campusMembers(run) : null;
+    const campus = campusOnly ? await campusMembers(run,password) : null;
     const selected = campus ? run.members.filter(member=>campus.matched.has(member.uid)) : run.members;
     const [{data:workbook,entries},snapshots,review] = await Promise.all([
       officialWorkbook(site), dbRequest('details', store => store.index('runId').getAll(sameRun(run.id))),
@@ -542,7 +546,10 @@ function createVolunteerDetailSync(shadow, JSZip) {
     status('试读成功：名单 ' + roster.total + ' 人，成员明细首批 ' + detail.items.length + ' / ' + detail.total + ' 条。');
   }));
   buttons.export.addEventListener('click', () => locked(exportZip));
-  buttons.exportCampus.addEventListener('click', () => locked(() => exportZip(true)));
+  buttons.exportCampus.addEventListener('click', () => {
+    const password = window.prompt('请输入学生志愿时长监控的访问密码');
+    if (password) locked(() => exportZip(true,password));
+  });
   buttons.review.addEventListener('click', () => locked(async () => captureReview(await siteApi()), true));
   buttons.close.addEventListener('click', () => dialog.close());
 

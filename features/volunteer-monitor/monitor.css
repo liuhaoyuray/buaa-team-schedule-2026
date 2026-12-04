@@ -37,3 +37,7 @@ body[data-platform-theme="night"] #volunteer-monitorView{color-scheme:dark}
 #volunteer-monitorView .vm-student-tools label{display:grid;gap:4px}
 #volunteer-monitorView .vm-student .vm-table table{min-width:0}
 #volunteer-monitorView .vm-student td:first-child,#volunteer-monitorView .vm-student td:last-child{white-space:nowrap}
+#volunteer-monitorView .vm-access{max-width:420px}
+#volunteer-monitorView .vm-access form{display:grid;justify-items:start;gap:8px}
+#volunteer-monitorView .vm-access input{width:min(100%,260px);box-sizing:border-box}
+#volunteer-monitorView .vm-access p:empty{display:none}
