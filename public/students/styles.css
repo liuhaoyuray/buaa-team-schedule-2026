@@ -31,3 +31,17 @@ td:last-child { color: #a9e7d7; }
   .panel { padding: 12px; }
   .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+.student-name { padding: 0; border: 0; background: none; color: #a9e7d7; text-decoration: underline; text-underline-offset: 3px; }
+table { min-width: 780px; }
+th, td { vertical-align: top; }
+td:nth-last-child(-n+2), th { white-space: nowrap; }
+.student-private { color: inherit; width: min(420px, calc(100% - 24px)); max-height: calc(100dvh - 24px); overflow-y: auto; }
+.student-private::backdrop { background: #050e19ba; }
+.student-private h2 { font-size: 1.15rem; margin: 0; }
+.private-auth { display: grid; justify-items: start; gap: 8px; margin-top: 12px; }
+.private-auth input { width: min(100%, 245px); }
+#private-status:empty { display: none; }
+#private-fields { display: grid; grid-template-columns: auto 1fr; gap: 9px 14px; margin: 14px 0 0; }
+#private-fields dt { color: #bcd0e3; }
+#private-fields dd { margin: 0; overflow-wrap: anywhere; }

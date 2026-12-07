@@ -27,7 +27,7 @@ export async function applyWorkspaceUpgrade(root,template,app){
  template=template.replace('<main>','<main>'+block('BAR',bar));
  template=template.replace('<section id="queryView"',block('HOME',home)+block('GALLERY',gallery.trim())+'<section id="queryView"');
  template=template.replace('<section id="queryView"',block('LEAGUE','<section id="leagueView" class="view" aria-label="团统数据查询"><iframe class="league-frame" title="团统数据查询" src="league/index.html" loading="lazy"></iframe></section>')+'<section id="queryView"');
- const students = '<section id="studentsView" class="view" aria-label="学生信息查询"><iframe class="student-directory-frame" title="学生信息查询" src="students/index.html" loading="lazy"></iframe></section>';
+ const students = '<section id="studentsView" class="view" aria-label="学生信息查询"><iframe class="student-directory-frame" title="学生信息查询" src="students/index.html?v=2" loading="lazy"></iframe></section>';
  template=template.replace('<section id="queryView"',block('STUDENTS',students)+'<section id="queryView"');
  const volunteerMonitor = await fs.readFile(path.join(root,'features/volunteer-monitor/panel.html'),'utf8');
  template=template.replace('<section id="queryView"',block('VOLUNTEERMONITOR',volunteerMonitor)+'<section id="queryView"');

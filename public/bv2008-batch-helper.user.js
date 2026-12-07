@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         志愿北京 · 批量录入助手
 // @namespace    buaa-volunteer-tools
-// @version      0.10.1
+// @version      0.10.2
 // @description  按 Excel 名单添加团体和活动志愿者，录入或批量报批时长、生成汇总证明，支持个人时长明细导出和工作台自动监控。
 // @match        https://www.bv2008.cn/*
 // @match        https://bv2008.cn/*
@@ -846,8 +846,8 @@ async function unlockMonitorData(base, name, password) {
   return {key,value:await decryptMonitorData(name,bytes,key)};
 }
 
-async function readMonitorData(base, name, key) {
-  return decryptMonitorData(name,await monitorDataBytes(base,name),key);
+async function readMonitorData(base, name, key, options) {
+  return decryptMonitorData(name,await monitorDataBytes(base,name,options),key);
 }
 
 const validateMonitorSchool = (() => {
@@ -870,19 +870,24 @@ function validateRoster(data) {
         !stages.has(stage) || !sources.has(source)) throw new Error('名录含有无法识别或重复的学号记录。');
     seen.add(id);
   }
+  if (data.profiles !== undefined && (!data.profiles || typeof data.profiles !== 'object' ||
+      Array.isArray(data.profiles) || Object.entries(data.profiles).some(([id,fields]) =>
+        !seen.has(id) || !Array.isArray(fields) || fields.length !== 3 ||
+        fields.some(value=>typeof value !== 'string' || value.length > 180)))) {
+    throw new Error('学生名录的补充字段格式异常。');
+  }
   return data;
 }
 
 function findStudents(records, {query, year, stage, source}) {
   const term = normalize(query);
-  if (term.length < 2) return [];
   const exact = [];
   const partial = [];
   for (const row of records) {
     const [id, name, , admission, degree, evidence] = row;
     if ((year && admission !== Number(year)) || (stage && stage !== degree) || (source && source !== evidence)) continue;
-    const candidate = normalize(name);
-    if (id === term || candidate === term) exact.push(row);
+    const candidate = term ? normalize(name) : '';
+    if (!term || id === term || candidate === term) exact.push(row);
     else if (candidate.includes(term) || id.startsWith(term)) partial.push(row);
   }
   return exact.concat(partial);
@@ -4911,7 +4916,7 @@ function createVolunteerDetailSync(shadow, JSZip) {
       ExcelJS,
       JSZip,
       root: shadow,
-      version: "0.10.1",
+      version: "0.10.2",
       parameters: new URLSearchParams({mode: selectedMode}),
       signal: controller.signal,
       storage: {

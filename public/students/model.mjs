@@ -17,19 +17,24 @@ export function validateRoster(data) {
         !stages.has(stage) || !sources.has(source)) throw new Error('名录含有无法识别或重复的学号记录。');
     seen.add(id);
   }
+  if (data.profiles !== undefined && (!data.profiles || typeof data.profiles !== 'object' ||
+      Array.isArray(data.profiles) || Object.entries(data.profiles).some(([id,fields]) =>
+        !seen.has(id) || !Array.isArray(fields) || fields.length !== 3 ||
+        fields.some(value=>typeof value !== 'string' || value.length > 180)))) {
+    throw new Error('学生名录的补充字段格式异常。');
+  }
   return data;
 }
 
 export function findStudents(records, {query, year, stage, source}) {
   const term = normalize(query);
-  if (term.length < 2) return [];
   const exact = [];
   const partial = [];
   for (const row of records) {
     const [id, name, , admission, degree, evidence] = row;
     if ((year && admission !== Number(year)) || (stage && stage !== degree) || (source && source !== evidence)) continue;
-    const candidate = normalize(name);
-    if (id === term || candidate === term) exact.push(row);
+    const candidate = term ? normalize(name) : '';
+    if (!term || id === term || candidate === term) exact.push(row);
     else if (candidate.includes(term) || id.startsWith(term)) partial.push(row);
   }
   return exact.concat(partial);

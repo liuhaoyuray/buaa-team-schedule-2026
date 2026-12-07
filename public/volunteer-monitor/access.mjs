@@ -26,6 +26,6 @@ export async function unlockMonitorData(base, name, password) {
   return {key,value:await decryptMonitorData(name,bytes,key)};
 }
 
-export async function readMonitorData(base, name, key) {
-  return decryptMonitorData(name,await monitorDataBytes(base,name),key);
+export async function readMonitorData(base, name, key, options) {
+  return decryptMonitorData(name,await monitorDataBytes(base,name,options),key);
 }
