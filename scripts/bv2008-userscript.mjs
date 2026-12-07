@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 
 export async function writeUserscript(root, output) {
-  const version = '0.10.4';
+  const version = '0.11.0';
   const feature = path.join(root, 'features/bv2008-members');
   const extension = path.join(feature, 'extension');
   const read = async (dir, file) => (await fs.readFile(path.join(dir, file), 'utf8')).replaceAll('\r\n', '\n');
@@ -12,23 +12,25 @@ export async function writeUserscript(root, output) {
   const zipLibrary = await read(path.join(hours, 'vendor'), 'jszip-3.10.1.min.js');
   const adapter = (await Promise.all(['group-state.js', 'download-bridge.js', 'project-info.js', 'project-hours-bridge.js', 'bv2008.js', 'activity.js', 'hours-adapter.js', 'hours-batch-adapter.js'].map(file => read(extension, file)))).join('\n');
   const logic = (await Promise.all(['core.mjs', 'io.mjs'].map(file => read(hours, file)))).map(moduleBody).join('\n') +
-    '\n' + moduleBody(await read(extension, 'queue.mjs')) + '\n' + moduleBody(await read(extension, 'member-progress.mjs')) + '\n' + moduleBody(await read(extension, 'hours-core.mjs')) + '\n' + moduleBody(await read(extension, 'hours-proof.mjs'));
+    '\n' + moduleBody(await read(extension, 'queue.mjs')) + '\n' + moduleBody(await read(extension, 'member-progress.mjs')) + '\n' + moduleBody(await read(extension, 'hours-core.mjs')) + '\n' + moduleBody(await read(extension, 'hours-proof.mjs')) +
+    '\n' + moduleBody(await read(feature, 'detail-target.mjs'));
   let app = moduleBody(await read(extension, 'app.mjs'));
-  app = app.replace("  document.title = '志愿北京 · 批量添加活动志愿者';", '');
+  app = app.replace("  document.title = '志愿北京 · 活动岗位';", '');
   app = app.replace(/get\('target-hint'\)\.textContent = '[^']*';/, "get('target-hint').textContent = '在官网展开目标活动，在对应岗位点「招募」，进入「已录用」后点重新检查。';");
   app = app.replace("load(connect);", `get('go-site').textContent = '前往对应官网页面';
 if (!forActivity) {
   get('target-hint').textContent = '在左侧进入「志愿者管理 → 我的成员 → 正式成员」，再点重新检查。';
 }
 load(connect);`);
-  const html = (await read(extension, 'index.html')).match(/<body>([\s\S]*)<\/body>/)[1];
-  const hoursHtml = (await read(extension, 'hours.html')).match(/<body>([\s\S]*)<\/body>/)[1];
+  const inWorkbench = html => html.match(/<body>([\s\S]*)<\/body>/)[1]
+    .replace(/<nav\b[^>]*class="mode-nav"[^>]*>[\s\S]*?<\/nav>/, '');
+  const html = inWorkbench(await read(extension, 'index.html'));
+  const hoursHtml = inWorkbench(await read(extension, 'hours.html'));
   const hoursApp = moduleBody(await read(extension, 'hours-app.mjs'));
-  const css = (await read(extension, 'app.css')).replaceAll(':root', ':host') +
-    '\n#buaa-panel { width: min(820px, calc(100vw - 36px)); max-height: calc(100vh - 95px); overflow: auto; border: 1px solid #a6b8cc; border-radius: 10px; background: #f1f5fa; box-shadow: 0 5px 30px #14273a40; }' +
-    '\nmain { padding: 12px 16px 22px; } h1 { font-size: 1.75rem; } .card { padding: 14px; } .buaa-close { position: sticky; top: 8px; display: block; margin: 8px 12px 0 auto; z-index: 2; }' +
-    '\n#buaa-launcher { box-shadow: 0 3px 12px #14273a40; } .table-wrap { max-height: 260px; }';
-  const detailSync = await read(feature, 'detail-sync.js');
+  const css = (await read(extension, 'app.css')).replaceAll(':root', ':host') + '\n' + await read(feature, 'workbench.css');
+  const detailHtml = await read(feature, 'detail-panel.html');
+  const detailSync = (await read(feature, 'detail-sync.js'))
+    .replace("/*__DETAIL_HTML__*/''", () => JSON.stringify(detailHtml));
   const monitor = path.join(root, 'features/volunteer-monitor');
   const monitorModel = moduleBody(await read(monitor, 'model.mjs')) + '\n' + moduleBody(await read(monitor, 'access.mjs'));
   const monitorBridge = await read(monitor, 'bridge.js');
@@ -46,7 +48,7 @@ load(connect);`);
 // @name         志愿北京 · 批量录入助手
 // @namespace    buaa-volunteer-tools
 // @version      ${version}
-// @description  按 Excel 名单添加团体和活动志愿者，录入或批量报批时长、生成汇总证明，支持个人时长明细导出和工作台自动监控。
+// @description  在一个工作台中添加团体和活动志愿者、录入时长，按目标名单采集个人志愿服务明细。
 // @match        https://www.bv2008.cn/*
 // @match        https://bv2008.cn/*
 // @match        https://test1.bv2008.cn/*

@@ -1,0 +1,35 @@
+<main class="detail-workspace">
+  <header class="tool-intro"><h2>志愿服务明细</h2><p class="hint">核对本团体成员，采集个人志愿时长，并导出明细和核对记录。</p></header>
+  <section class="card">
+    <h3>采集范围</h3>
+    <div class="actions">
+      <label for="detail-mode">范围</label>
+      <select id="detail-mode"><option value="target">匹配目标名单</option><option value="group">全团正式成员</option></select>
+      <button type="button" data-action="go">前往正式成员页</button>
+    </div>
+    <div data-target-only>
+      <label for="detail-file">目标名单 Excel</label>
+      <input id="detail-file" type="file" accept=".xlsx">
+      <label id="detail-sheet-label" hidden>工作表 <select id="detail-sheet"></select></label>
+      <p class="hint">按志愿者编号或完整姓名匹配。重名可补充志愿者编号或手机号，原表中的学号和学院会随结果保留。</p>
+      <div class="actions"><button type="button" data-action="match">读取并匹配名单</button></div>
+    </div>
+  </section>
+  <section class="card">
+    <h3>采集与导出</h3>
+    <p id="detail-progress" class="detail-progress"></p>
+    <p id="detail-status" role="status" aria-live="polite"></p>
+    <div class="actions">
+      <button type="button" class="primary" data-action="start">开始或继续采集</button>
+      <button type="button" data-action="pause">暂停</button>
+      <button type="button" data-action="export">导出明细</button>
+      <button type="button" data-action="review">补采个人资料</button>
+      <button type="button" data-action="new" data-group-only>新一轮全团采集</button>
+    </div>
+  </section>
+  <section class="card" id="detail-unmatched" hidden>
+    <h3>匹配待核对</h3>
+    <p class="hint" id="detail-unmatched-note"></p>
+    <div class="table-wrap"><table><thead><tr><th>原表行号</th><th>姓名</th><th>志愿者编号</th><th>原因</th></tr></thead><tbody id="detail-unmatched-rows"></tbody></table></div>
+  </section>
+</main>

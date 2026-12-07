@@ -36,6 +36,7 @@ for (const option of ['member', 'activity']) {
   const url = new URL(location.href);
   url.searchParams.set('mode', option);
   const link = get('mode-' + option);
+  if (!link) continue;
   link.href = url.href;
   if (option === mode) link.setAttribute('aria-current', 'page');
 }
@@ -46,8 +47,8 @@ if (hoursLink && environment.parameters.get('tab')) {
   hoursLink.href = hoursUrl.href;
 }
 if (forActivity) {
-  document.title = '志愿北京 · 批量添加活动志愿者';
-  get('mode-title').textContent = '批量添加活动志愿者';
+  document.title = '志愿北京 · 活动岗位';
+  get('mode-title').textContent = '活动岗位志愿者';
   get('mode-description').textContent = '打开活动的一个岗位，从当前团体成员中匹配并添加名单里的志愿者。';
   get('target-title').textContent = '1. 核对活动与岗位';
   get('target-hint').textContent = '在官网打开「活动管理 → 我的活动」，展开目标活动，在对应岗位点「招募」。进入「已录用」后点扩展图标。';
@@ -78,6 +79,7 @@ async function withJob(key, action) {
 }
 
 function render() {
+  environment.setBusy?.(running);
   const rows = batch?.rows || [];
   const counts = {};
   for (const row of rows) {

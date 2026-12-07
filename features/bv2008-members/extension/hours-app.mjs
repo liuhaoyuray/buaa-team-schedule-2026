@@ -286,6 +286,7 @@ async function encodeFile(file) {
 }
 for (const mode of ["member", "activity", "hours"]) {
   const link = root.getElementById("mode-" + mode);
+  if (!link) continue;
   const url = new URL(link.getAttribute("href"), location.href);
   if (environment.parameters.get("tab"))
     url.searchParams.set("tab", environment.parameters.get("tab"));
@@ -300,6 +301,7 @@ function completed(person) {
     .reduce((sum, day) => sum + day.hours, 0);
 }
 function render() {
+  environment.setBusy?.(running);
   const rows = people.map((person) => {
     const done = completed(person);
     const tr = document.createElement("tr");
