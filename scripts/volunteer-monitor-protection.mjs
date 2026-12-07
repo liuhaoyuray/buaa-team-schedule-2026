@@ -39,10 +39,22 @@ export async function publishProtectedMonitorSnapshot(root, snapshot, password) 
   });
   const protection = createMonitorProtection(password,old?.subarray(0,16));
   if (old) protection.decode('snapshot.bin',old);
+  await writeProtectedMonitorViews(root,snapshot,protection);
+  await fs.writeFile(archive,protection.encode('snapshot.bin',snapshot));
+}
+
+export async function refreshProtectedMonitorRoster(root, password) {
+  const archive = await fs.readFile(path.join(root,'.sync/volunteer-monitor-snapshot.bin'));
+  const protection = createMonitorProtection(password,archive.subarray(0,16));
+  const snapshot = protection.decode('snapshot.bin',archive);
+  return writeProtectedMonitorViews(root,snapshot,protection);
+}
+
+async function writeProtectedMonitorViews(root, snapshot, protection) {
   const roster = JSON.parse(await fs.readFile(path.join(root,'features/students/roster.json'),'utf8'));
   const scope = buildVolunteerCampusScope(snapshot,roster);
   const output = path.join(root,'public/volunteer-monitor');
   await writeVolunteerMonitorView(snapshot,scope,output,protection);
   await fs.writeFile(path.join(output,'campus-scope.bin'),protection.encode('campus-scope.bin',scope));
-  await fs.writeFile(archive,protection.encode('snapshot.bin',snapshot));
+  return scope;
 }

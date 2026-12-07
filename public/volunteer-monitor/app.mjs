@@ -209,7 +209,7 @@ function init(root) {
       new Option('自定义区间','custom'));
     get('year').value = String(yearNow);
     for (const college of [...colleges].sort((a,b)=>a.localeCompare(b,'zh-CN'))) get('college').add(new Option(college,college));
-    get('status').textContent = '更新于 ' + time(source.capturedAt);
+    get('status').textContent = '时长更新于 ' + time(source.capturedAt) + (source.schoolDate ? ' · 在校名录 ' + source.schoolDate : '');
     render();
   }
 

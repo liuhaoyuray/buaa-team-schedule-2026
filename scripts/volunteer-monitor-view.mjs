@@ -45,7 +45,7 @@ export async function writeVolunteerMonitorView(snapshot, scope, output, protect
   const activeFiles = new Set(names.values());
   const previousFiles = lastRelease.filter(name=>!activeFiles.has(name));
   const index = {
-    version:1,capturedAt:snapshot.capturedAt,students,years:[...years],
+    version:1,capturedAt:snapshot.capturedAt,schoolDate:scope.schoolDate,students,years:[...years],
     chunks:Object.fromEntries(names),previousFiles,changes:snapshot.changes.filter(row=>ids.has(row[0])),
   };
   await fs.writeFile(indexPath,protection.encode('directory.bin',index));

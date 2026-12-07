@@ -503,7 +503,8 @@ function createVolunteerDetailSync(shadow, JSZip) {
     link.click();
     link.remove();
     setTimeout(()=>URL.revokeObjectURL(url),30000);
-    status('已生成' + (campus ? '在校生' : '团体') + '复核包，包含 ' + completedCount + ' 人的时长明细。');
+    status('已生成' + (campus ? '在校生' : '团体') + '复核包，包含 ' + completedCount + ' 人的时长明细。' +
+      (campus ? '在校名录日期 ' + campus.schoolDate + '。' : ''));
   }
 
 
