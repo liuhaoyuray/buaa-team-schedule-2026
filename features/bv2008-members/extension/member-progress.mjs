@@ -1,4 +1,21 @@
 const memberProgressChunkSize = 128;
+export const memberHistoryLock = 'member-import-history';
+
+export async function clearMemberProgress(storage, key) {
+  const savedKeys = (await storage.getKeys()).filter(value => {
+    if (!/^members:[a-f0-9]{64}(?::(?:checkpoint|results:\d+))?$/.test(value)) return false;
+    return !key || value === key || value.startsWith(key + ':');
+  });
+  // The time-entry tool also uses the hashed batch key format for its own history.
+  const checkpoints = savedKeys.filter(value => value.endsWith(':checkpoint'));
+  const legacyKeys = savedKeys.filter(value => !value.includes(':', 'members:'.length));
+  const legacyMemberKeys = await Promise.all(legacyKeys.map(async value => {
+    const saved = (await storage.get(value))[value];
+    return saved && Object.hasOwn(saved,'results') ? value : null;
+  }));
+  await storage.remove([...checkpoints,...legacyMemberKeys.filter(Boolean)]);
+  await storage.remove(savedKeys.filter(value => value.includes(':results:')));
+}
 
 export function createMemberProgress(storage) {
   const progressChunks = new WeakMap();

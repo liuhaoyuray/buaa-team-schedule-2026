@@ -2,7 +2,6 @@ const detailOperations = {
   roster:'读取正式成员名单',
   details:'读取个人时长明细',
   rosterStatus:'查询正式成员表导出状态',
-  rosterExport:'申请生成正式成员表',
   rosterDownload:'下载正式成员表',
   memberProfile:'读取个人档案',
   memberService:'读取志愿服务汇总',

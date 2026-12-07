@@ -7,7 +7,13 @@ export const environment = {
   parameters,
   root: document,
   version: chrome.runtime?.getManifest?.()?.version,
-  storage: chrome.storage.local,
+  storage: {
+    get: key => chrome.storage.local.get(key),
+    set: values => chrome.storage.local.set(values),
+    getKeys: async () => chrome.storage.local.getKeys
+      ? chrome.storage.local.getKeys() : Object.keys(await chrome.storage.local.get(null)),
+    remove: keys => chrome.storage.local.remove(keys),
+  },
   message,
   async readTarget(mode) {
     if (tabId === null) return {reason: '请在已登录的志愿北京后台点击扩展图标。'};

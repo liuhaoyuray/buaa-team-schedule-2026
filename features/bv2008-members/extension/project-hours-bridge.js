@@ -61,25 +61,25 @@
       throw Error("目标日期不属于官网可录入的服务日期。");
     return { read, scope };
   }
-  async function blobData(blob) {
+  async function blobData(blob, label = "模板") {
     if (
       !blob ||
       typeof blob.arrayBuffer !== "function" ||
       !blob.size ||
       blob.size >= 10 * 1024 * 1024
     )
-      throw Error("官网没有返回有效的模板文件。");
+      throw Error("官网没有返回有效的" + label + "文件。");
     if (/json|text\/html/.test(blob.type)) {
       let message;
       try {
         message = JSON.parse(await blob.text()).message;
       } catch {}
-      throw Error(message || "官网下载模板失败。");
+      throw Error(message || "官网下载" + label + "失败。");
     }
     return new Promise((resolve, reject) => {
       const reader = new page.FileReader();
       reader.onload = () => resolve(String(reader.result).split(",")[1]);
-      reader.onerror = () => reject(Error("模板文件读取失败"));
+      reader.onerror = () => reject(Error(label + "文件读取失败"));
       reader.readAsDataURL(blob);
     });
   }
@@ -142,6 +142,16 @@
         });
         requireCurrent(request.target);
         reply({ base64: await blobData(blob) });
+        return;
+      }
+      if (request.action === "export-timing") {
+        if (!request.postId) throw Error("请先选择要导出的项目岗位。");
+        const blob = await read("/activityTiming/exportTimingList")({
+          activityId: common.activityId,
+          postId: common.postId,
+        });
+        requireCurrent(request.target);
+        reply({ base64: await blobData(blob, "岗位时长表") });
         return;
       }
       if (request.action === "member") {

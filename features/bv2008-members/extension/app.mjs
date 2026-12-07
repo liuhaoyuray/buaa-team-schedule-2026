@@ -1,6 +1,6 @@
 import {batchKey, readPaste, readSheets, recoverJob, resultCsv, rowState, runQueue, statusLabels} from './queue.mjs';
 
-import {createMemberProgress} from './member-progress.mjs';
+import {clearMemberProgress, createMemberProgress, memberHistoryLock} from './member-progress.mjs';
 import {environment} from './environment.mjs';
 
 const get = id => environment.root.getElementById(id);
@@ -23,7 +23,8 @@ let running = false;
 let loading = false;
 let pause = false;
 let activeRow = null;
-let reviewRow = null;
+let reviewRows = [];
+const selectedReview = new Set();
 let resultPage = 0;
 const resultPageSize = 50;
 const progress = createMemberProgress(environment.storage);
@@ -66,16 +67,26 @@ if (forActivity) {
 }
 
 async function withJob(key, action) {
-  return navigator.locks.request(key, {ifAvailable: true}, async lock => {
-    if (!lock) throw Error('这份名单正在另一个录入面板处理，请在那个面板继续。');
-    const saved = await progress.read(key);
-    const legacy = saved ? undefined : (await environment.storage.get(key))[key];
-    const interrupted = saved?.inFlight;
-    const job = recoverJob(saved || legacy);
-    if (legacy) await progress.write(key, job, Object.keys(job.results).map(Number));
-    else if (interrupted != null) await progress.write(key, job, [interrupted]);
-    return action(job);
+  return navigator.locks.request(memberHistoryLock, {mode: 'shared', ifAvailable: true}, history => {
+    if (!history) throw Error('另一个面板正在清除添加历史，请稍后重试。');
+    return navigator.locks.request(key, {ifAvailable: true}, async lock => {
+      if (!lock) throw Error('这份名单正在另一个录入面板处理，请在那个面板继续。');
+      const saved = await progress.read(key);
+      const legacy = saved ? undefined : (await environment.storage.get(key))[key];
+      const interrupted = saved?.inFlight;
+      const job = recoverJob(saved || legacy);
+      if (legacy) await progress.write(key, job, Object.keys(job.results).map(Number));
+      else if (interrupted != null) await progress.write(key, job, [interrupted]);
+      return action(job);
+    });
   });
+}
+
+function showReview(rows, text) {
+  reviewRows = rows;
+  get('review-text').textContent = text;
+  get('review').returnValue = 'cancel';
+  get('review').showModal();
 }
 
 function render() {
@@ -93,6 +104,7 @@ function render() {
   get('retry').disabled = locked || !confirmed || !counts.rejected || reviewBlocks;
   get('pause').disabled = !running || pause;
   get('download').disabled = locked || !rows.length;
+  get('clear-history').disabled = locked;
   for (const id of ['workbook', 'sheet', 'paste', 'read-paste', 'confirm', 'connect']) get(id).disabled = locked;
   get('counts').textContent = rows.length
     ? ['共 ' + rows.length + ' 条', ...Object.entries(labels)
@@ -114,10 +126,43 @@ function render() {
   if (environment.root.activeElement !== jump) jump.value = resultPage + 1;
   const rendered = [];
   const start = resultPage * resultPageSize;
-  for (const row of visibleRows.slice(start, start + resultPageSize)) {
+  const pageRows = visibleRows.slice(start, start + resultPageSize);
+  const awaiting = new Set(counts.unknown ? rows.filter(row => rowState(batch.job, row).status === 'unknown').map(row => row.row) : []);
+  for (const row of selectedReview) if (!awaiting.has(row)) selectedReview.delete(row);
+  get('review-actions').hidden = get('review-selection-heading').hidden = !awaiting.size;
+  get('select-review-page').disabled = locked || !pageRows.some(row => awaiting.has(row.row));
+  get('select-review-page').onclick = () => {
+    for (const row of pageRows) if (awaiting.has(row.row)) selectedReview.add(row.row);
+    render();
+  };
+  get('select-review-all').disabled = locked || !awaiting.size;
+  get('select-review-all').onclick = () => {
+    for (const row of awaiting) selectedReview.add(row);
+    render();
+  };
+  get('review-selected-count').textContent = '已选 ' + selectedReview.size + ' 条';
+  get('unselect-review').disabled = locked || !selectedReview.size;
+  get('review-selected').disabled = locked || !target || !selectedReview.size;
+  for (const row of pageRows) {
     const {status, reason} = rowState(batch.job, row);
     const tr = document.createElement('tr');
     tr.dataset.state = status;
+    if (awaiting.size) {
+      const cell = tr.insertCell();
+      if (status === 'unknown') {
+        const selection = document.createElement('input');
+        selection.type = 'checkbox';
+        selection.checked = selectedReview.has(row.row);
+        selection.disabled = locked;
+        selection.setAttribute('aria-label', '选择原表第 ' + row.row + ' 行');
+        selection.addEventListener('change', () => {
+          if (selection.checked) selectedReview.add(row.row);
+          else selectedReview.delete(row.row);
+          render();
+        });
+        cell.append(selection);
+      }
+    }
     const idDisplay = forActivity && row.cert
       ? (row.identifier === 'number' ? '编号 ' : '证件 ') + mask(row.cert)
       : mask(row.cert);
@@ -131,12 +176,8 @@ function render() {
       button.type = 'button';
       button.textContent = '记录核对结果';
       button.disabled = locked || !target;
-      button.addEventListener('click', () => {
-        reviewRow = row.row;
-        get('review-text').textContent = '原表第 ' + row.row + ' 行 · ' + row.name + ' · ' + mask(row.cert);
-        get('review').returnValue = 'cancel';
-        get('review').showModal();
-      });
+      button.addEventListener('click', () =>
+        showReview([row.row], '原表第 ' + row.row + ' 行 · ' + row.name + ' · ' + mask(row.cert)));
       tr.lastElementChild.append(' ', button);
     }
     rendered.push(tr);
@@ -162,6 +203,7 @@ async function connect() {
 
 async function loadBatch() {
   batch = null;
+  selectedReview.clear();
   resultPage = 0;
   get('confirm').checked = false;
   if (!source) return;
@@ -287,29 +329,56 @@ get('pause').addEventListener('click', () => {
   render();
 });
 
+get('unselect-review').addEventListener('click', () => { selectedReview.clear(); render(); });
+get('review-selected').addEventListener('click', () => {
+  showReview([...selectedReview], '将同一个核对结果应用到已选的 ' + selectedReview.size + ' 条记录。');
+});
 get('review').addEventListener('close', () => {
   const decision = get('review').returnValue;
-  const row = reviewRow;
-  reviewRow = null;
-  if (!['pending', 'added', ...(!forActivity ? ['unregistered','invalid-identity'] : [])].includes(decision) || row === null || !batch?.key) return;
+  const rows = reviewRows;
+  reviewRows = [];
+  if (!['pending', 'added', ...(!forActivity ? ['unregistered','invalid-identity'] : [])].includes(decision) || !rows.length || !batch?.key) return;
   load(async () => {
     await withJob(batch.key, async job => {
       const current = await readTarget();
       if (scope(current) !== scope(target) || current.name !== target?.name || current.busy) {
         throw Error('请确认官网仍在原目标页面，且上一条提交已结束。');
       }
-      if (job.results[row]?.status === 'unknown') {
+      const changed = rows.filter(row => job.results[row]?.status === 'unknown');
+      for (const row of changed) {
         if (decision === 'pending') delete job.results[row];
         else if (decision === 'unregistered') {
           job.results[row] = {status: 'rejected', code: 'not-registered', reason: '管理员已核对尚未注册为志愿者'};
         } else if (decision === 'invalid-identity') {
           job.results[row] = {status: 'rejected', code: 'invalid-identity', reason: '管理员已核对官网提示输入信息有误'};
         } else job.results[row] = {status: 'added', reason: '管理员已在官网核对'};
-        await progress.write(batch.key, job, [row]);
       }
+      if (changed.length) await progress.write(batch.key, job, changed);
       batch.job = job;
-      notice('已记录核对结果。可继续添加未处理的记录。');
+      notice(changed.length ? '已记录 ' + changed.length + ' 条核对结果。' : '所选记录的状态已更新。');
     });
+  });
+});
+
+get('clear-history').addEventListener('click', () => {
+  get('clear-current-history').disabled = !batch?.key;
+  get('history-dialog').returnValue = 'cancel';
+  get('history-dialog').showModal();
+});
+get('history-dialog').addEventListener('close', () => {
+  const selection = get('history-dialog').returnValue;
+  if (selection !== 'all' && !(selection === 'current' && batch?.key)) return;
+  load(async () => {
+    await navigator.locks.request(memberHistoryLock, {ifAvailable: true}, async lock => {
+      if (!lock) throw Error('有面板正在处理添加名单，请暂停后再清除历史。');
+      await clearMemberProgress(environment.storage, selection === 'current' ? batch.key : undefined);
+    });
+    if (batch) batch.job = recoverJob();
+    selectedReview.clear();
+    get('confirm').checked = false;
+    get('filter').value = 'all';
+    resultPage = 0;
+    notice('已清除' + (selection === 'current' ? '本批' : '全部') + '本地添加历史。');
   });
 });
 

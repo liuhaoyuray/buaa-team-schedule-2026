@@ -94,6 +94,36 @@ function downloadBlob(blob, name) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 const projectSend = (data) => send({ type: "hours-project", target, ...data });
+const safePostFile = (value) =>
+  String(value || "岗位").replace(/[\\/:*?"<>|\x00-\x1f]/g, "_").slice(0, 70);
+
+function addPostWorkbook(zip, index, post, bytes, extension = "xlsx") {
+  const number = String(index + 1).padStart(2, "0");
+  zip.file(number + "_" + safePostFile(post.name) + "_" + safePostFile(post.id) + "." + extension, bytes);
+}
+
+async function exportProjectTiming(report) {
+  const posts = selectedPosts();
+  if (!posts.length) throw Error("请至少勾选一个岗位。");
+  const zip = new Zip();
+  for (const [index, post] of posts.entries()) {
+    report("正在下载岗位时长表 " + (index + 1) + " / " + posts.length + " · " + post.name);
+    const response = await projectSend({ action: "export-timing", postId: post.id });
+    if (paused) throw Error("已暂停下载岗位时长表。");
+    if (!response.base64) throw Error(post.name + " · " + (response.reason || "官网未返回时长表。"));
+    const bytes = Uint8Array.from(atob(response.base64), char => char.charCodeAt(0));
+    const kind = Array.from(bytes.subarray(0, 4)).join(",");
+    const extension = {"80,75,3,4": "xlsx", "208,207,17,224": "xls"}[kind];
+    if (!extension) throw Error(post.name + " · 官网返回的岗位时长表格式无法识别。");
+    addPostWorkbook(zip, index, post, bytes, extension);
+  }
+  downloadBlob(
+    await zip.generateAsync({type: "blob"}),
+    safePostFile(el("hours-activity-name").value) + "_岗位时长表.zip",
+  );
+  report("已下载 " + posts.length + " 个岗位的官网时长表。");
+}
+
 async function projectTemplates(force = false) {
   const chosen = selectedPosts(),
     date = el("hours-start").value || target?.dates?.[0];
@@ -358,7 +388,7 @@ function render() {
     el(id).disabled = running || refreshCount > 0;
   for (const input of el("hours-posts-list").querySelectorAll("input"))
     input.disabled = running || refreshCount > 0;
-  el("hours-download-templates").disabled =
+  el("hours-export-timing").disabled = el("hours-download-templates").disabled =
     running ||
     refreshCount > 0 ||
     !target?.posts?.length ||
@@ -754,24 +784,12 @@ el("hours-download-templates").onclick = () =>
           if (!lock) throw Error("另一个批次正在运行，请稍后下载模板。");
           const rosters = await projectTemplates(true),
             zip = new Zip();
-          const safe = (value) =>
-            String(value || "岗位")
-              .replace(/[\\/:*?"<>|\x00-\x1f]/g, "_")
-              .slice(0, 70);
           rosters.forEach((roster, index) =>
-            zip.file(
-              String(index + 1).padStart(2, "0") +
-                "_" +
-                safe(roster.postName) +
-                "_" +
-                safe(roster.postId) +
-                ".xlsx",
-              roster.buffer,
-            ),
+            addPostWorkbook(zip,index,{name:roster.postName,id:roster.postId},roster.buffer),
           );
           downloadBlob(
             await zip.generateAsync({ type: "blob", compression: "DEFLATE" }),
-            safe(el("hours-activity-name").value) + "_全部岗位官网模板.zip",
+            safePostFile(el("hours-activity-name").value) + "_全部岗位官网模板.zip",
           );
           status("已下载 " + rosters.length + " 个岗位的官网原始模板 ZIP。");
         },
@@ -781,6 +799,25 @@ el("hours-download-templates").onclick = () =>
       render();
     }
   });
+el("hours-export-timing").onclick = async () => {
+  if (running || refreshCount) return;
+  const result = el("hours-timing-result");
+  const report = text => { result.hidden = false; result.textContent = text; };
+  running = true;
+  paused = false;
+  render();
+  try {
+    await navigator.locks.request("member-import-running", {ifAvailable:true}, lock => {
+      if (!lock) throw Error("另一个批次正在运行，请稍后下载。");
+      return exportProjectTiming(report);
+    });
+  } catch (error) {
+    report(error.message);
+  } finally {
+    running = false;
+    render();
+  }
+};
 el("hours-proof-mode").onchange = () => {
   el("hours-proof-upload").hidden = el("hours-proof-mode").value !== "upload";
   invalidateProof();

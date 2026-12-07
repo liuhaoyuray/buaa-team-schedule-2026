@@ -124,7 +124,7 @@ export function rowState(job, row) {
 
 export function recoverJob(saved) {
   const job = saved || {results: {}, inFlight: null};
-  if (job.inFlight !== null) {
+  if (job.inFlight != null) {
     job.results[job.inFlight] = {status: 'unknown', reason: '上次提交时中断，请先到官网核对'};
     job.inFlight = null;
   }

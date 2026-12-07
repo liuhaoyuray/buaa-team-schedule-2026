@@ -1,7 +1,13 @@
 <main class="detail-workspace">
   <header class="tool-intro"><h2>志愿服务明细</h2><p class="hint">核对本团体成员，采集个人志愿时长，并导出明细和核对记录。</p></header>
   <section class="card">
-    <h3>采集范围</h3>
+    <h3>成员名单</h3>
+    <div class="actions">
+      <button type="button" data-action="download-roster">下载官网成员表</button>
+      <button type="button" data-action="import-roster">载入已下载的成员表</button>
+      <input id="detail-roster-file" type="file" accept=".xlsx" hidden>
+    </div>
+    <p id="detail-roster-status" class="hint" role="status">可先在官网「正式成员」点「批量导出」。成员表包含姓名和时长汇总。</p>
     <div class="actions">
       <label for="detail-mode">范围</label>
       <select id="detail-mode"><option value="target">匹配目标名单</option><option value="group">全团正式成员</option></select>
@@ -17,19 +23,26 @@
     </div>
   </section>
   <section class="card">
-    <h3>采集、导出与同步</h3>
+    <h3>采集明细</h3>
     <p id="detail-progress" class="detail-progress"></p>
     <p id="detail-status" role="status" aria-live="polite"></p>
     <div class="actions">
       <button type="button" class="primary" data-action="start">开始或继续采集</button>
       <button type="button" data-action="pause">暂停</button>
-      <button type="button" data-action="export">导出明细</button>
-      <button type="button" data-action="prepare-publish">先授权并自动同步</button>
-      <button type="button" data-action="cancel-publish" hidden>取消自动同步</button>
-      <button type="button" data-action="publish" disabled>同步到监控平台</button>
-      <button type="button" data-action="review">补采个人资料</button>
       <button type="button" data-action="new" data-group-only>新一轮全团采集</button>
     </div>
+    <details>
+      <summary>补充资料</summary>
+      <button type="button" data-action="review">采集官网个人资料与时长汇总</button>
+    </details>
+  </section>
+  <section class="card">
+    <h3>保存结果</h3>
+    <div class="actions">
+      <button type="button" data-action="export">下载明细文件</button>
+      <button type="button" data-action="publish" disabled>同步到监控平台</button>
+    </div>
+    <p id="detail-output-status" role="status" aria-live="polite"></p>
     <p id="detail-publish-next" hidden><a target="_blank" rel="noopener noreferrer">打开监控发布页</a></p>
   </section>
   <section class="card" id="detail-unmatched" hidden>

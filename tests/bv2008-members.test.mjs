@@ -256,3 +256,27 @@ test('member import stores progress in bounded pieces and keeps an interrupted s
   assert.equal(recovered.results[502].status,'added');
   assert.equal(await progress.read('other batch'),undefined);
 });
+
+test('clearing member history preserves time-entry jobs that share the batch key format', async () => {
+  const {clearMemberProgress} = await import('../features/bv2008-members/extension/member-progress.mjs');
+  const member = 'members:' + 'a'.repeat(64);
+  const activity = 'members:' + 'b'.repeat(64);
+  const hours = 'members:' + 'c'.repeat(64);
+  const history = new Map([
+    [member, {results: {}}],
+    [member + ':checkpoint', {chunks: [0]}],
+    [member + ':results:0', {1: {status: 'unknown'}}],
+    [activity + ':checkpoint', {chunks: []}],
+    [hours, {days: {}}],
+    ['unrelated', {}],
+  ]);
+  const storage = {
+    async get(key) { return {[key]: history.get(key)}; },
+    async getKeys() { return [...history.keys()]; },
+    async remove(keys) { for (const key of keys) history.delete(key); },
+  };
+  await clearMemberProgress(storage, member);
+  assert.deepEqual([...history.keys()], [activity + ':checkpoint', hours, 'unrelated']);
+  await clearMemberProgress(storage);
+  assert.deepEqual([...history.keys()], [hours, 'unrelated']);
+});

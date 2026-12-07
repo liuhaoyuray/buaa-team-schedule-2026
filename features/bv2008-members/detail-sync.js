@@ -187,7 +187,6 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
       smallPageMatches:new Set(),
       rosterStatus: operation('getMemberExportTask'),
       rosterDownload: operation('downloadMemberExportTask'),
-      rosterExport: operation('exportMemberOptimize'),
       memberProfile: operation('getUserExtendInfoByUid'),
       memberService: operation('userService'),
     };
@@ -525,18 +524,21 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
   }
 
   async function prepareRoster(site,targets) {
-    status('正在使用官网下载正式成员表…');
-    let downloaded = await preferredOfficialWorkbook(site);
+    const downloaded = await localOfficialWorkbook(site.groupId);
+    status('正在读取正式成员页首页，核对名单范围…');
     const first = await formalMemberPage(site,1);
-    const coversCurrent = workbook => workbook.entries.size===first.total &&
-      first.items.every(member=>member.number && workbook.entries.has(member.number));
-    if (downloaded.entries.size && exceedsRosterLimit(first.total) && !coversCurrent(downloaded)) {
-      status('官网上次下载的名单范围较小，正在申请新版正式成员表…');
-      const refreshed = await refreshOfficialRoster(site,downloaded.taskId);
-      if (refreshed) downloaded = refreshed;
-    }
     const {entries,warning} = downloaded;
-    const current = entries.size && coversCurrent(downloaded);
+    const missingOnFirst = first.items.filter(member=>!entries.has(member.number)).length;
+    const current = entries.size > 0 && entries.size===first.total && !missingOnFirst;
+    if (!entries.size) {
+      rosterStatus(warning);
+    } else if (entries.size!==first.total) {
+      rosterStatus('已载入 '+entries.size+' 个志愿者编号，官网正式成员有 '+first.total+' 人。将通过成员页核对范围。');
+    } else if (missingOnFirst) {
+      rosterStatus('官网首页有 '+missingOnFirst+' 个成员编号未在下载表中找到。将通过成员页核对范围。');
+    } else {
+      rosterStatus('成员表范围已核对，共 '+entries.size+' 人。采集时会补查所需的内部成员 ID。');
+    }
     if (current) {
       // A downloaded volunteer number is only a matching key. The detail call always uses a verified internal UID.
       const catalog = [...entries].map(([number,entry])=>({uid:number,number,name:entry.name}));
@@ -557,13 +559,12 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
         return {members:matches,issues:result.issues,note:'已使用官网正式成员下载表，直接找到 '+reused+' 人的内部 ID。'};
       }
     }
-    if (first && !current) status('官网下载表与当前团体范围有差异，正在读取正式成员页…');
+    status('正在读取官网正式成员页…');
     const members = await listMembers(site,{first});
     await saveFormalIndex(site,[...indexFormalMembers(members).values()]);
     if (!targets) return {members,issues:[],note:warning || ''};
-    const team = entries.size ? await preferredOfficialWorkbook(site,members) : downloaded;
-    const matched = matchDetailTargets(targets,members,team.entries);
-    return {members:matched.matches,issues:matched.issues,note:team.warning || warning || ''};
+    const matched = matchDetailTargets(targets,members,entries);
+    return {members:matched.matches,issues:matched.issues,note:warning || ''};
   }
 
   function readDetail(site,uid,size,prefix) {
@@ -613,7 +614,6 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
   const targetDraftKey = 'capture-target-draft';
   const manualResumeKey = 'capture-manual-pending';
   const scopeSessionKey = 'buaa-detail-scope-v1';
-  const publishSessionKey = 'buaa-detail-queued-publish-v1';
   function readSession(key) {
     try { return JSON.parse(sessionStorage.getItem(key)); } catch { return null; }
   }
@@ -627,35 +627,22 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
   let selectedFile = null;
   let targetFileChanged = false;
   let targetReadId = 0;
-  let queuedPublish = null;
-  const priorPublish = readSession(publishSessionKey);
-  if (validMonitorTransfer(priorPublish?.id) && monitorTransferExpiry(monitorTransferKey(priorPublish.id))>Date.now()) {
-    queuedPublish = {...priorPublish,ready:Promise.resolve()};
-    field('publish-next').querySelector('a').href = monitorPublishPage+'#auto-'+queuedPublish.id;
-    field('publish-next').hidden = false;
-  }
-  function rememberPublish() {
-    writeSession(publishSessionKey,queuedPublish && {id:queuedPublish.id,runId:queuedPublish.runId});
-  }
   function status(text) { message.textContent = text; }
+  function rosterStatus(text) { field('roster-status').textContent = text; }
+  function outputStatus(text) { field('output-status').textContent = text; }
   function controls(run, done, draft) {
     const pageReady = onRoster();
     const target = currentScope() === 'target';
     const matchRequired = target && (targetFileChanged || draft);
     buttons.go.hidden = pageReady;
+    buttons['download-roster'].disabled = buttons['import-roster'].disabled = active || !pageReady;
     buttons.pause.disabled = !active || stop;
     buttons.match.disabled = active || !pageReady || (!selectedFile && !draft);
     buttons.match.textContent = draft && !selectedFile ? '继续匹配名单' : '读取并匹配名单';
     buttons.start.disabled = active || !pageReady || (target && (!run?.members.length || matchRequired)) ||
-      (run != null && done === run.members.length && !queuedPublish);
-    buttons.start.textContent = queuedPublish && done > 0 && done===run?.members.length
-      ? '同步已采集明细' : '开始或继续采集';
+      (run != null && done === run.members.length);
     buttons.export.disabled = active || !pageReady || !run || matchRequired;
-    buttons['prepare-publish'].hidden = Boolean(queuedPublish);
-    buttons['prepare-publish'].disabled = active || !pageReady;
-    buttons['cancel-publish'].hidden = !queuedPublish;
-    buttons['cancel-publish'].disabled = Boolean(queuedPublish?.staging);
-    buttons.publish.disabled = active || !pageReady || !done || matchRequired || Boolean(queuedPublish);
+    buttons.publish.disabled = active || !pageReady || !done || matchRequired;
     buttons.review.disabled = active || !pageReady || !run?.members.length || matchRequired;
     buttons.new.disabled = active || !pageReady || !run || done !== run.members.length;
     field('file').disabled = field('sheet').disabled = field('mode').disabled = active;
@@ -725,17 +712,12 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     await putState(manualResumeKey,{at:Date.now()});
     if (!run || refresh) {
       if (refresh && run && (await completed(run)).length !== run.members.length) {
-        throw Error('请先完成当前同步。');
+        throw Error('请先完成当前采集。');
       }
       const {members} = await prepareRoster(site);
       run = {id: crypto.randomUUID(), groupId: site.groupId, startedAt: new Date().toISOString(), members};
       await saveRun(run);
       await clearRosterCheckpoints(site);
-    }
-    if (queuedPublish?.runId && queuedPublish.runId!==run.id) await cancelQueuedPublish();
-    if (queuedPublish) {
-      queuedPublish.runId = run.id;
-      rememberPublish();
     }
     const existing = new Set(await completed(run));
     const jobs = run.members.filter(member => !existing.has(member.uid));
@@ -744,7 +726,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     let next = 0;
     let firstFailure;
     let fatal;
-    status('正在同步个人时长：' + done + ' / ' + run.members.length);
+    status('正在采集个人时长 · ' + done + ' / ' + run.members.length);
     async function worker() {
       while (!stop && next < jobs.length) {
         const member = jobs[next++];
@@ -772,10 +754,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     else if (stop) status(pauseReason + ' 已保存 ' + done + ' / ' + run.members.length + ' 人。');
     else status('已保存 ' + done + ' / ' + run.members.length + ' 人。' +
       (failures.length ? '有 '+failures.length+' 人读取失败，可继续补采。'+firstFailure : '可以导出。'));
-    if (!stop && done===run.members.length) {
-      await removeState(manualResumeKey);
-      if (queuedPublish) await handOffQueuedBatch(site,run);
-    }
+    if (!stop && done===run.members.length) await removeState(manualResumeKey);
   }
 
   function csvValue(value) {
@@ -877,51 +856,16 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
       ' 人。已保存的基础资料和汇总可随 ZIP 导出。');
   }
 
-  let requestedRoster = null;
-  let recentWorkbook;
-  async function queueOfficialRoster(site,taskId) {
-    const recent = requestedRoster?.groupId === site.groupId && requestedRoster.taskId === taskId &&
-      Date.now()-requestedRoster.at < 90000;
-    if (!recent) {
-      await request(site,'rosterExport',{ids:[]});
-      requestedRoster = {groupId:site.groupId,taskId,at:Date.now()};
-    }
+  const officialRosterKey = groupId => 'official-member-workbook:' + groupId;
+
+  async function localOfficialWorkbook(groupId) {
+    return (await getState(officialRosterKey(groupId))) || {
+      entries: new Map(),
+      warning: '尚未载入官网成员表。可在官网生成后下载，或载入现有文件。',
+    };
   }
 
-  async function requestNewOfficialRoster(site,taskId) {
-    await queueOfficialRoster(site,taskId);
-    throw Error('已申请生成最新正式成员表。文件就绪后，请再次点击当前操作。');
-  }
-
-  async function refreshOfficialRoster(site,previousId) {
-    try {
-      await queueOfficialRoster(site,previousId);
-      for (let attempt=0;attempt<3;attempt++) {
-        await new Promise(resolve=>setTimeout(resolve,1800));
-        const task = await request(site,'rosterStatus',{});
-        if (task?.taskId && String(task.taskId)!==String(previousId) && String(task.status)==='2') {
-          return await officialWorkbook(site,[],task);
-        }
-      }
-    } catch (error) {
-      if (stop) throw error;
-    }
-    return null;
-  }
-
-  async function officialWorkbook(site, expected = [], readyTask) {
-    if (!site.rosterStatus || !site.rosterDownload || !site.rosterExport) throw Error('官网的正式成员导出入口有变化。');
-    const missingNames = entries => expected.some(member=>
-      member.number && !entries.has(member.number) && !cleanDetailField(member.name));
-    if (!readyTask && recentWorkbook?.groupId===site.groupId && Date.now()-recentWorkbook.at<300000 &&
-        !missingNames(recentWorkbook.entries)) {
-      site.check();
-      return recentWorkbook;
-    }
-    const task = readyTask || await request(site,'rosterStatus',{});
-    if (!task?.taskId) return requestNewOfficialRoster(site,'');
-    if (String(task.status) !== '2') throw Error('官网正式成员表正在生成，文件就绪后请重试。');
-    const blob = await request(site,'rosterDownload',{});
+  async function saveOfficialWorkbook(site, blob, label) {
     if (blob.size > 20*1024*1024) throw Error('官网正式成员表超过 20 MB。');
     const workbook = new ExcelJS.Workbook();
     try {
@@ -947,22 +891,31 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
         hours:field(row,'用户总时长'),inGroup:field(row,'本团体时长'),
       });
     });
-    recentWorkbook = {entries,taskId:String(task.taskId),groupId:site.groupId,at:Date.now()};
-    if (missingNames(entries)) return requestNewOfficialRoster(site,recentWorkbook.taskId);
-    return recentWorkbook;
+    if (!entries.size) throw Error('官网正式成员表没有可读取的志愿者编号。');
+    site.check();
+    const saved = {entries, label, revision: crypto.randomUUID()};
+    await putState(officialRosterKey(site.groupId),saved);
+    return saved;
   }
 
-  async function preferredOfficialWorkbook(site,expected) {
-    try {
-      return await officialWorkbook(site,expected);
-    } catch (error) {
-      if (stop) throw error;
-      const cached = recentWorkbook?.groupId===site.groupId && Date.now()-recentWorkbook.at<300000;
-      return {entries:cached ? recentWorkbook.entries : new Map(),
-        taskId:cached ? recentWorkbook.taskId : undefined,warning:error.message};
+  async function downloadOfficialRoster(site) {
+    if (!site.rosterStatus || !site.rosterDownload) throw Error('官网的正式成员下载入口有变化。');
+    const task = await request(site,'rosterStatus',{});
+    if (!task?.taskId) throw Error('官网暂时没有导出任务。请到「正式成员」点击「批量导出」。');
+    if (String(task.status) === '0' || String(task.status) === '1') {
+      throw Error('官网正在生成成员表，完成后可再次点击下载。');
     }
+    if (String(task.status) !== '2') throw Error('官网导出任务没有完成，请在「正式成员」查看。');
+    const blob = await request(site,'rosterDownload',{});
+    const confirmed = await request(site,'rosterStatus',{});
+    if (String(task.taskId) !== String(confirmed?.taskId) || String(confirmed?.status) !== '2') {
+      throw Error('下载期间官网任务发生变化，请等新任务完成。');
+    }
+    const filename = '志愿北京-官网正式成员表.xlsx';
+    const saved = await saveOfficialWorkbook(site,blob,filename);
+    downloadFile(blob,filename);
+    rosterStatus('已下载并载入官网成员表，共 '+saved.entries.size+' 个志愿者编号。');
   }
-
 
   const exportHeaders = {
     members:['志愿者编号','姓名','学号（目标名单）','性别','年龄','本团体时长（小时）','本团体本年时长（小时）','平台总时长（小时）','手机','电话','邮箱','成员加入时间','明细采集状态','明细条数','明细合计（小时）','目标原表行号','学院（目标名单）','姓名来源','角色代码','区域代码','平台用户名','来源成员 ID'],
@@ -983,7 +936,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     const results = new Map(snapshots.map(snapshot=>[snapshot.uid,snapshot]));
     if (!results.size) throw Error('本轮还没有已采集的明细。');
     const unresolved = run.members.some(member=>results.has(member.uid) && !verifiedNameForExport(member));
-    const {entries,warning} = unresolved ? await preferredOfficialWorkbook(site) : {entries:new Map()};
+    const {entries,warning} = unresolved ? await localOfficialWorkbook(site.groupId) : {entries:new Map()};
     const members = [];
     let unverified = 0;
     for (const member of run.members) {
@@ -1017,9 +970,9 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     if (!run) throw Error('请先读取本团体名单。');
     const site = await siteApi();
     if (run.groupId !== site.groupId) throw Error('本地名单与当前团体不同。');
-    status('正在核验姓名并整理导出文件。');
+    outputStatus('正在核验姓名并整理导出文件。');
     const [{entries,warning},snapshots,review] = await Promise.all([
-      run.members.length ? preferredOfficialWorkbook(site) : {entries:new Map()},
+      run.members.length ? localOfficialWorkbook(site.groupId) : {entries:new Map()},
       dbRequest(storeFor(run),store=>store.index('runId').getAll(sameRun(run.id))),
       reviewEntries(run.groupId),
     ]);
@@ -1100,6 +1053,12 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
       blob = await zip.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:3}});
       filename = label+'.zip';
     }
+    downloadFile(blob,filename);
+    outputStatus('已导出 '+(members.length-1)+' 人，'+(details.length-1)+' 条时长明细，'+(issues.length-1)+' 条待核对。' +
+      (warning ? ' '+warning+' 已在「采集概况」中注明。' : ''));
+  }
+
+  function downloadFile(blob, filename) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
@@ -1108,11 +1067,9 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     link.click();
     link.remove();
     setTimeout(()=>URL.revokeObjectURL(url),30000);
-    status('已导出 '+(members.length-1)+' 人，'+(details.length-1)+' 条时长明细，'+(issues.length-1)+' 条待核对。' +
-      (warning ? ' '+warning+' 已在「采集概况」中注明。' : ''));
   }
 
-  async function locked(task, collect = false) {
+  async function locked(task, collect = false, report = status) {
     if (active) return;
     manual = active = true;
     stop = false;
@@ -1127,102 +1084,39 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
         await task();
       });
     } catch (error) {
-      status(error.message || '操作失败。');
+      report(error.message || '操作失败。');
     } finally {
       manual = active = false;
       await info().catch(error => status(error.message));
     }
   }
 
-  function showPublishPage(id,automatic) {
-    const url = monitorPublishPage+'#'+(automatic?'auto-':'')+id;
+  function showPublishPage(id) {
+    const url = monitorPublishPage+'#'+id;
     const next = field('publish-next');
     next.querySelector('a').href = url;
     next.hidden = false;
     window.open(url,'_blank','noopener,noreferrer');
   }
 
-  async function initializePublishDraft(id,state) {
+  async function initializePublishDraft(id) {
     const keys = await GM.listValues();
     await Promise.all(keys.filter(key=>key.startsWith(monitorTransferPrefix) &&
       monitorTransferExpiry(key)<Date.now()).map(key=>GM.deleteValue(key)));
-    await GM.setValue(monitorTransferKey(id),{state});
+    await GM.setValue(monitorTransferKey(id),{state:'pending'});
   }
-
-  async function cancelQueuedPublish() {
-    const job = queuedPublish;
-    if (!job || job.staging) return;
-    queuedPublish = null;
-    rememberPublish();
-    field('publish-next').hidden = true;
-    await job.ready.catch(()=>{});
-    await GM.deleteValue(monitorTransferKey(job.id));
-  }
-
-  async function handOffQueuedBatch(site,run) {
-    const job = queuedPublish;
-    job.staging = true;
-    buttons.pause.disabled = buttons['cancel-publish'].disabled = true;
-    try {
-      await job.ready;
-      if (monitorTransferExpiry(monitorTransferKey(job.id))<Date.now() ||
-          (await GM.getValue(monitorTransferKey(job.id)))?.state!=='waiting') {
-        status('明细已保存。本次自动同步已取消或过期，可手动同步。');
-        return;
-      }
-      status('采集已完成，正在为自动同步准备明细…');
-      const count = await stageMonitorBatch(job.id,run,site,'waiting');
-      status(count ? '已把 '+count+' 人的明细交给发布页。可在发布页查看结果。' :
-        '明细已保存。本次自动同步已取消，可手动同步。');
-    } catch (error) {
-      const key = monitorTransferKey(job.id);
-      if ((await GM.getValue(key))?.state==='waiting') {
-        await GM.setValue(key,{state:'error',message:error.message});
-      }
-      status('明细已保存。自动同步准备失败：'+error.message);
-    } finally {
-      queuedPublish = null;
-      rememberPublish();
-    }
-  }
-
-  buttons['prepare-publish'].addEventListener('click',()=>{
-    if (queuedPublish) return;
-    buttons['prepare-publish'].hidden = true;
-    buttons['cancel-publish'].hidden = false;
-    const id = (Date.now()+8*60*60000)+'-'+crypto.randomUUID();
-    const job = {id,ready:initializePublishDraft(id,'waiting')};
-    queuedPublish = job;
-    rememberPublish();
-    showPublishPage(id,true);
-    status('请先在发布页授权，再回到这里开始或继续采集。');
-    void job.ready.catch(error=>{
-      if (queuedPublish===job) {
-        queuedPublish = null;
-        rememberPublish();
-      }
-      status(error.message);
-    }).finally(()=>info().catch(error=>status(error.message)));
-  });
-  buttons['cancel-publish'].addEventListener('click',async ()=>{
-    try {
-      await cancelQueuedPublish();
-      status('已取消自动同步。已采集的明细仍可导出或手动同步。');
-      await info();
-    } catch (error) {
-      status(error.message);
-    }
-  });
 
   field('mode').addEventListener('change',()=>{
     writeSession(scopeSessionKey,currentScope());
     field('publish-next').hidden = true;
     status('');
-    void cancelQueuedPublish().then(info).catch(error=>status(error.message));
+    outputStatus('');
+    void info().catch(error=>status(error.message));
   });
   field('file').addEventListener('change',async ()=>{
     const readId = ++targetReadId;
-    if (!queuedPublish) field('publish-next').hidden = true;
+    field('publish-next').hidden = true;
+    outputStatus('');
     selectedFile = null;
     field('sheet-label').hidden = true;
     targetFileChanged = Boolean(field('file').files[0]);
@@ -1243,6 +1137,23 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     }
   });
   field('sheet').addEventListener('change',()=>{targetFileChanged=true;void info().catch(error=>status(error.message));});
+  buttons['download-roster'].addEventListener('click',()=>locked(async ()=>{
+    rosterStatus('正在读取官网已完成的导出任务…');
+    await downloadOfficialRoster(await siteApi());
+  },false,rosterStatus));
+  const rosterFile = field('roster-file');
+  buttons['import-roster'].addEventListener('click',()=>rosterFile.click());
+  rosterFile.addEventListener('change',()=>{
+    const file = rosterFile.files[0];
+    rosterFile.value = '';
+    if (!file) return;
+    void locked(async ()=>{
+      if (!/\.xlsx$/i.test(file.name)) throw Error('请选择官网正式成员表（.xlsx）。');
+      rosterStatus('正在载入官网成员表…');
+      const saved = await saveOfficialWorkbook(await siteApi(),file,file.name);
+      rosterStatus('已载入《'+saved.label+'》，共 '+saved.entries.size+' 个志愿者编号。');
+    },false,rosterStatus);
+  });
   buttons.go.addEventListener('click',()=>{location.hash='/volunteerManage/myMembers';});
   buttons.match.addEventListener('click',()=>locked(async ()=>prepareTarget(await siteApi()),true));
   buttons.start.addEventListener('click',()=>locked(async ()=>sync(await siteApi(),false),true));
@@ -1253,24 +1164,25 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     buttons.pause.disabled = true;
     status('正在保存已完成的记录并暂停。');
   });
-  buttons.export.addEventListener('click',()=>locked(exportDetails));
+  buttons.export.addEventListener('click',()=>locked(exportDetails,false,outputStatus));
   buttons.publish.addEventListener('click',()=>{
+    if (active) return;
     const id = (Date.now()+1800000)+'-'+crypto.randomUUID();
-    showPublishPage(id,false);
+    showPublishPage(id);
     void locked(async ()=>{
-      status('正在核验姓名并准备同步批次…');
+      outputStatus('正在核验姓名并准备同步批次…');
       try {
-        await initializePublishDraft(id,'pending');
+        await initializePublishDraft(id);
         const site = await siteApi();
         const run = await loadRun(currentScope());
         const count = await stageMonitorBatch(id,run,site,'pending');
-        status(count ? '已准备 '+count+' 人的时长明细。请在监控发布页确认同步。' :
+        outputStatus(count ? '已准备 '+count+' 人的时长明细。请在监控发布页确认同步。' :
           '已取消本次同步。');
       } catch (error) {
         await GM.setValue(monitorTransferKey(id),{state:'error',message:error.message});
         throw error;
       }
-    });
+    },false,outputStatus);
   });
 
   buttons.review.addEventListener('click',()=>locked(async ()=>captureReview(await siteApi()),true));
@@ -1279,78 +1191,16 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
   const autoBatchSize = 240;
   const rosterInterval = 24 * 60 * 60 * 1000;
   const rosterVersion = run => run.id + ':' + (run.rosterAt || run.startedAt);
-  const rosterIdentityCheck = 2 * 60 * 1000;
-  const rosterExportCooldown = 30 * 60 * 1000;
   const named = value => value && !/[＊*×•]/.test(value);
 
-  async function rosterNames(run, site) {
-    if (!site.rosterStatus || !site.rosterDownload || !site.rosterExport ||
-        run.members.every(member => named(member.name))) return null;
-    const base = rosterVersion(run);
-    return navigator.locks.request('buaa-volunteer-roster-names', {ifAvailable: true}, async lock => {
-      const old = await dbRequest('state', store => store.get('rosterNames'));
-      if (!lock || (old?.base === base && (old.complete || old.nextCheck > Date.now()))) {
-        return old?.base === base ? old : null;
-      }
-      const state = {
-        base, entries: old?.entries ?? [], complete: false,
-        taskId: old?.taskId ?? '', requested: old?.requested || 0,
-        nextCheck: Date.now() + rosterIdentityCheck,
-      };
-      try {
-        const task = await request(site, 'rosterStatus', {});
-        const taskId = String(task?.taskId || '');
-        const expected = new Set(run.members.map(member => member.number).filter(Boolean));
-        if (task?.status === '2' && taskId && taskId !== state.taskId) {
-          site.check();
-          const blob = await request(site,'rosterDownload',{});
-          if (!blob?.arrayBuffer || blob.size > 20 * 1024 * 1024) throw Error('正式成员导出格式异常。');
-          const workbook = new ExcelJS.Workbook();
-          await workbook.xlsx.load(await blob.arrayBuffer());
-          const sheet = workbook.worksheets[0];
-          const headers = new Map();
-          sheet.getRow(1).eachCell((cell, column) => headers.set(cell.text.trim(), column));
-          const nameColumn = headers.get('姓名');
-          const idColumn = headers.get('志愿者编号');
-          if (!nameColumn || !idColumn) throw Error('正式成员导出缺少姓名或志愿者编号。');
-          const found = new Map();
-          const conflicts = new Set();
-          sheet.eachRow((row, index) => {
-            if (index === 1) return;
-            const number = row.getCell(idColumn).text.trim();
-            const name = row.getCell(nameColumn).text.trim();
-            if (!expected.has(number) || !named(name)) return;
-            if (found.has(number) && found.get(number) !== name) conflicts.add(number);
-            found.set(number, name);
-          });
-          for (const id of conflicts) found.delete(id);
-          site.check();
-          state.entries = [...found];
-          state.taskId = taskId;
-        }
-        const available = new Set(state.entries.map(([number]) => number));
-        state.complete = run.members.every(member => named(member.name) || available.has(member.number));
-        if (!state.complete && !['0', '1'].includes(task?.status) &&
-            Date.now() - state.requested > rosterExportCooldown) {
-          state.requested = Date.now();
-          await request(site, 'rosterExport', {ids: []});
-        }
-      } catch (error) {
-        if (stop) throw error;
-        state.nextCheck = Date.now() + rosterIdentityCheck;
-      }
-      await dbRequest('state', store => store.put(state, 'rosterNames'), 'readwrite');
-      return state;
-    });
-  }
-
   async function announceRoster(run, site) {
-    const identities = await rosterNames(run, site);
-    const names = new Map(identities?.entries || []);
-    const revision = rosterVersion(run) + ':' + (identities?.taskId || 'base');
+    const {entries, revision: source} = await localOfficialWorkbook(site.groupId);
+    const revision = rosterVersion(run) + ':' + (source || 'base');
     const prior = await GM.getValue(monitorKeys.roster);
     if (prior?.revision !== revision) {
-      const members = run.members.map(({uid, name, number}) => ({uid, name: names.get(number) || name, number}));
+      const members = run.members.map(member => ({
+        uid: member.uid, name: verifiedNameForExport(member,entries.get(member.number)), number: member.number,
+      }));
       await GM.setValue(monitorKeys.roster, {revision, members});
     }
     return revision;
@@ -1409,7 +1259,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
   }
 
   async function automaticSync() {
-    if (!onRoster() || active || queuedPublish || !canAutoSync()) return;
+    if (!onRoster() || active || !canAutoSync()) return;
     const [enabled,pendingManual] = await Promise.all([GM.getValue(monitorKeys.scope),getState(manualResumeKey)]);
     if (!enabled?.enabled || pendingManual?.at>=Date.now()-checkpointLimit || active || !canAutoSync()) return;
     const heartbeat = async (state, description = '') => GM.setValue(monitorKeys.progress, {
@@ -1497,7 +1347,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
                 pauseReason = '官网多次读取失败，保留已同步内容，稍后重试。';
               }
             }
-            status('自动同步本批：' + done + ' / ' + total);
+            status('后台巡检 · ' + done + ' / ' + total);
           }
         }
         await Promise.all(Array.from({length: concurrency}, () => worker()));

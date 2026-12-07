@@ -106,6 +106,8 @@
       setBusy(busy) { pane.busy = busy; },
       storage: {
         async get(key) { return {[key]: await GM.getValue(key)}; },
+        getKeys: () => GM.listValues(),
+        async remove(keys) { for (const key of keys) await GM.deleteValue(key); },
         async set(values) {
           for (const [key, value] of Object.entries(values)) {
             await GM.setValue(key, JSON.parse(JSON.stringify(value)));
