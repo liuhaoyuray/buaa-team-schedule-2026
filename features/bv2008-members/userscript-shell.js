@@ -24,6 +24,7 @@
     <header class="workbench-header">
       <div class="workbench-heading">
         <h1 id="buaa-title">志愿北京工作台</h1>
+        <span id="buaa-version" class="hint">${version}</span>
         <button id="buaa-close" type="button">收起</button>
       </div>
       <nav class="workbench-navigation" aria-label="工作台功能">

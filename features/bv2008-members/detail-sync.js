@@ -308,17 +308,16 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     return saved.flat();
   }
 
-  const memberAge = value => {
-    const text = String(value ?? '').trim();
-    const match = text.match(/^(\d{1,3})(?:\.0+)?(?:岁)?$/);
-    return match ? Number(match[1]) : null;
-  };
-
   async function largeFormalRoster(site,first,official) {
     const members = new Map();
     function accept(items) {
       for (const member of items) {
         if (!member.uid) throw Error('正式成员页返回了缺少内部 ID 的记录。');
+        const prior = members.get(member.uid);
+        if (prior?.number && member.number && prior.number!==member.number) {
+          throw Error('官网同一成员的志愿者编号发生变化，请继续匹配以重新核对名单。');
+        }
+        if (prior?.number && !member.number) continue;
         members.set(member.uid,member);
       }
     }
@@ -327,57 +326,78 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     accept(first.items);
     status('团体有 '+first.total+' 人，正在按官网条件分段读取。已保留 '+saved.length+' 人的名单进度。');
 
-    function inRange(member,minAge,maxAge,gender) {
-      const age = memberAge(member.age);
-      return age!==null && age>=minAge && age<=maxAge &&
-        (!gender || String(member.gender)===gender);
-    }
-
-    async function collect(minAge,maxAge,gender) {
-      const filters = {minAge,maxAge,...(gender ? {gender} : {})};
-      async function load(page) {
-        const result = await formalMemberPage(site,page,filters);
-        if (result.items.some(member=>!inRange(member,minAge,maxAge,gender))) {
-          throw Error('官网条件查询返回了范围外的记录，已保留此前进度。');
-        }
-        return result;
+    const genders = ['1','2','3'];
+    const cannotPage = error => !stop && error.code==='50001' && /条件查询|分页/.test(error.message);
+    async function collect({minAge,maxAge,gender}) {
+      if (members.size>=first.total) return;
+      const byAge = minAge!==undefined;
+      const filters = {...(byAge ? {minAge,maxAge} : {}),...(gender ? {gender} : {})};
+      const load = page=>formalMemberPage(site,page,filters);
+      let start;
+      try {
+        start = await load(1);
+      } catch (error) {
+        if (cannotPage(error)) return;
+        throw error;
       }
-      const start = await load(1);
       if (!start.total) return;
+      accept(start.items);
       if (exceedsRosterLimit(start.total)) {
-        if (minAge<maxAge) {
+        // A filter that returns the unfiltered result cannot unlock later pages.
+        if (start.total===first.total && formalMemberSignature(start.items)===formalMemberSignature(first.items)) return;
+        if (byAge && minAge<maxAge) {
           const middle = Math.floor((minAge+maxAge)/2);
-          await collect(minAge,middle,gender);
-          await collect(middle+1,maxAge,gender);
-          return;
+          await collect({minAge,maxAge:middle,gender});
+          await collect({minAge:middle+1,maxAge,gender});
+        } else if (byAge && !gender) {
+          for (const code of genders) await collect({minAge,maxAge,gender:code});
         }
-        if (gender) throw Error('官网现有筛选仍超过分页上限，无法确认这部分成员的完整名单。');
-        for (const code of ['1','2','3']) await collect(minAge,maxAge,code);
         return;
       }
-      const found = [...members.values()].filter(member=>inRange(member,minAge,maxAge,gender)).length;
-      if (found===start.total && start.items.every(member=>members.has(member.uid))) return;
-      const prefix = filteredRosterCheckpoint(site)+minAge+':'+maxAge+':'+(gender || 'all')+':';
-      await readPages({
-        prefix,size:rosterSize,signature:formalMemberSignature,
-        load:page=>page===1 ? start : load(page),
-        accept,
-        label:(read,total) => status('按年龄分段读取正式成员（'+minAge+'–'+maxAge+' 岁） · 本段 '+read+' / '+total+
-          ' 人 · 全团已找到 '+members.size+' / '+first.total+' 人。'),
-      });
+      const label = byAge ? '年龄 '+minAge+'–'+maxAge+' 岁' : '性别 '+({1:'男',2:'女',3:'未知'}[gender]);
+      const prefix = filteredRosterCheckpoint(site)+(byAge ? minAge+':'+maxAge : 'gender')+':'+(gender || 'all')+':';
+      // Filters select a page stream. The returned rows can overlap or carry
+      // a different display age. Coverage is determined across all streams.
+      try {
+        await readPages({
+          prefix,size:rosterSize,signature:formalMemberSignature,
+          load:page=>page===1 ? start : load(page),
+          accept,
+          label:(read,total) => status('按官网条件读取正式成员（'+label+'） · 本段 '+read+' / '+total+
+            ' 人 · 全团已找到 '+members.size+' / '+first.total+' 人。'),
+        });
+      } catch (error) {
+        if (!cannotPage(error)) throw error;
+      }
     }
 
     const ranges = [[0,17],[18,19],[20,21],[22,23],[24,26],[27,34],[35,49],[50,79],[80,150]];
-    for (const [minAge,maxAge] of ranges) await collect(minAge,maxAge);
+    for (const [minAge,maxAge] of ranges) await collect({minAge,maxAge});
+    for (const gender of genders) await collect({gender});
     if (members.size<first.total && official?.size) {
+      const prefix = filteredRosterCheckpoint(site)+'number:';
+      const anchor = first.total+':'+formalMemberSignature(first.items);
+      const checkpoint = await getState(prefix+'meta');
+      if (checkpoint?.anchor===anchor && checkpoint.at>=Date.now()-checkpointLimit) {
+        const saved = await dbRequest('state',store=>store.getAll(checkpointRange(prefix+'lookup:')));
+        accept(saved.filter(member=>official.has(member.number)));
+      } else {
+        await clearCheckpoint(prefix);
+      }
+      await putState(prefix+'meta',{anchor,at:Date.now()});
       const present = new Set([...members.values()].map(member=>member.number));
       const remaining = [...official.keys()].filter(number=>!present.has(number));
-      if (remaining.length<=160) {
-        for (const number of remaining) {
-          status('正在按编号核对年龄分段之外的成员 · 已找到 '+members.size+' / '+first.total+' 人。');
+      const fileCoversScope = official.size===first.total && first.items.every(member=>official.has(member.number));
+      if (fileCoversScope || remaining.length<=160) {
+        for (const [index,number] of remaining.entries()) {
+          if (members.size>=first.total) break;
+          status('正在按志愿者编号核对剩余成员 · '+(index+1)+' / '+remaining.length+
+            ' 项 · 全团已找到 '+members.size+' / '+first.total+' 人。');
           const result = await formalMemberPage(site,1,{userNumber:number});
-          if (result.total<=rosterSize) accept(result.items.filter(member=>member.number===number));
-          if (members.size===first.total) break;
+          if (result.total>rosterSize) throw Error('官网未按志愿者编号缩小查询范围，已保留目前读到的成员。');
+          const exact = result.items.filter(member=>member.number===number);
+          accept(exact);
+          for (const member of exact) await putState(prefix+'lookup:'+encodeURIComponent(member.uid),member);
         }
       }
     }
