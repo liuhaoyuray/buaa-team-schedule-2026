@@ -11,6 +11,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
   let stop = false;
   let pauseReason = '';
   let nextStart = 0;
+  let startQueue = Promise.resolve();
 
   const onRoster = () => location.hostname === hostName &&
     location.hash.split('?')[0] === '#/volunteerManage/myMembers';
@@ -59,8 +60,86 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
   const storeFor = run => run?.scope === 'target' ? 'targetDetails' : 'details';
   const loadRun = scope => dbRequest('state', store => store.get(runKey(scope)));
   const saveRun = run => dbRequest('state', store => store.put(run,runKey(run.scope)), 'readwrite');
-  const completed = run => dbRequest(storeFor(run), store => store.index('runId').getAllKeys(sameRun(run.id)));
-  const saveDetail = (result,run) => dbRequest(storeFor(run), store => store.put(result), 'readwrite');
+  async function completed(run) {
+    const present = new Set(run.members.map(member=>member.uid));
+    const saved = await dbRequest(storeFor(run),store=>store.index('runId').getAllKeys(sameRun(run.id)));
+    return saved.filter(uid=>present.has(uid));
+  }
+
+  const checkpointLimit = 12*60*60000;
+  const rosterCheckpoint = site => 'capture:roster:'+encodeURIComponent(site.groupId)+':';
+  const memberCheckpoint = (run,uid) => 'capture:member:'+run.id+':'+encodeURIComponent(uid)+':';
+  const checkpointRange = prefix => IDBKeyRange.bound(prefix,prefix+'\uffff');
+  const getState = key => dbRequest('state',store=>store.get(key));
+  const putState = (key,value) => dbRequest('state',store=>store.put(value,key),'readwrite');
+  const removeState = key => dbRequest('state',store=>store.delete(key),'readwrite');
+  const clearCheckpoint = prefix => removeState(checkpointRange(prefix));
+  const pageKey = (prefix,page) => prefix+'page:'+String(page).padStart(8,'0');
+
+  async function writeStores(names,update) {
+    const db = await database();
+    return new Promise((resolve,reject)=>{
+      const tx = db.transaction(names,'readwrite');
+      tx.oncomplete = resolve;
+      tx.onabort = ()=>reject(tx.error || Error('本地采集进度保存失败。'));
+      try {
+        update(tx);
+      } catch (error) {
+        tx.abort();
+        reject(error);
+      }
+    });
+  }
+
+  function savePage(prefix,size,page,total,items) {
+    return writeStores(['state'],tx=>{
+      const store = tx.objectStore('state');
+      store.put(items,pageKey(prefix,page));
+      store.put({size,page,total,at:Date.now()},prefix+'meta');
+    });
+  }
+
+  function saveDetail(result,run) {
+    const name = storeFor(run);
+    if (!run) return dbRequest(name,store=>store.put(result),'readwrite');
+    return writeStores([name,'state'],tx=>{
+      tx.objectStore(name).put(result);
+      tx.objectStore('state').delete(checkpointRange(memberCheckpoint(run,result.uid)));
+    });
+  }
+
+  async function readPages({prefix,size,load,label,signature=JSON.stringify}) {
+    const first = await load(1);
+    const meta = prefix && await getState(prefix+'meta');
+    let pages = [];
+    if (meta && meta.at>=Date.now()-checkpointLimit && meta.size===size && meta.total===first.total) {
+      const saved = await dbRequest('state',store=>store.getAll(checkpointRange(prefix+'page:')));
+      if (saved.length===meta.page && signature(saved[0])===signature(first.items)) {
+        const last = meta.page===1 ? first : await load(meta.page);
+        if (last.total===first.total && signature(last.items)===signature(saved.at(-1))) {
+          saved[0] = first.items;
+          saved[saved.length-1] = last.items;
+          pages = saved;
+        }
+      }
+    }
+    if (prefix && meta && !pages.length) await clearCheckpoint(prefix);
+    let read = pages.length ? Math.min(first.total,pages.length*size) : 0;
+    const count = Math.max(1,Math.ceil(first.total/size));
+    if (pages.length) label?.(read,first.total,true);
+    for (let page=pages.length+1;page<=count;page++) {
+      const result = page===1 ? first : await load(page);
+      if (result.total!==first.total) {
+        if (prefix) await clearCheckpoint(prefix);
+        throw Error('采集期间官网记录总数发生变化，继续采集时会重新读取这份名单或这名成员的明细。');
+      }
+      if (prefix && (count>1 || label)) await savePage(prefix,size,page,result.total,result.items);
+      pages.push(result.items);
+      read += result.items.length;
+      label?.(read,result.total,false);
+    }
+    return pages.flat();
+  }
 
   function pause(reason) {
     stop = true;
@@ -92,8 +171,11 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
         pause('当前页面或团体已切换。回到本团体「我的成员」可继续。');
       }
     };
+    const remembered = await getState('detail-page-size:'+groupId);
     return {
       groupId, check, roster, details,
+      detailSize:remembered?.size===rosterSize && remembered.at>=Date.now()-24*60*60000 ? rosterSize : detailSize,
+      smallPageMatches:new Set(),
       rosterStatus: operation('getMemberExportTask'),
       rosterDownload: operation('downloadMemberExportTask'),
       rosterExport: operation('exportMemberOptimize'),
@@ -122,18 +204,38 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
   }
 
   async function request(site, method, params) {
-    if (stop) throw Error(pauseReason);
-    const now = performance.now();
-    const slot = Math.max(now, nextStart);
-    nextStart = slot + minInterval;
-    if (slot > now) await new Promise(resolve => setTimeout(resolve, slot - now));
-    if (stop) throw Error(pauseReason);
+    const turn = startQueue.then(async ()=>{
+      if (stop) throw Error(pauseReason);
+      const delay = nextStart-performance.now();
+      if (delay>0) await new Promise(resolve=>setTimeout(resolve,delay));
+      if (stop) throw Error(pauseReason);
+      nextStart = performance.now()+minInterval;
+    });
+    startQueue = turn.catch(()=>{});
+    await turn;
     site.check();
     let response;
+    let timeout;
     try {
-      response = await site[method](params);
+      const pending = site[method](params);
+      if (method==='roster' || method==='details') {
+        const expired = Error('官网响应超时。');
+        const limit = new Promise((_,reject)=>{
+          timeout = setTimeout(()=>reject(expired),45000);
+        });
+        response = await Promise.race([pending,limit]).catch(error=>{
+          if (error===expired) {
+            pause('官网长时间没有响应，已保存进度，请稍后继续采集。');
+          }
+          throw error;
+        });
+      } else {
+        response = await pending;
+      }
     } catch (error) {
       rejectSite(method,params,null,error);
+    } finally {
+      clearTimeout(timeout);
     }
     site.check();
     if (method==='rosterDownload') {
@@ -162,70 +264,74 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
   }
 
   async function listMembers(site) {
-    const members = [];
-    const seen = new Set();
-    let total = null;
-    for (let page = 1; total === null || members.length < total; page += 1) {
-      const result = await retry(async () => validatePage(
-        await request(site, 'roster', {pageNo: page, pageSize: rosterSize}),
-        'dataList', 'totalCount', page, rosterSize,
-      ));
-      total ??= result.total;
-      if (result.total !== total) throw Error('采集期间正式成员人数发生变化，请重新读取名单。');
-      for (const row of result.items) {
-        const uid = String(row.uid ?? '');
-        if (!uid || seen.has(uid)) throw Error('正式成员名单出现缺失或重复编号，请重新读取名单。');
-        seen.add(uid);
-        members.push({
-          uid,
-          number: String(row.userNumber ?? ''),
-          name: String(row.name ?? ''),
-          gender: row.gender ?? '',
-          age: row.age ?? '',
-          role: row.role ?? '',
-          region: [row.city, row.district].filter(Boolean).join(' / '),
-          joinedAt: row.createTime ?? '',
-          groupHours: row.totalDuration ?? '',
-          groupYearHours: row.thisYearTotalDuration ?? '',
-        });
-      }
-      status('读取正式成员名单：' + members.length + ' / ' + total);
+    const prefix = rosterCheckpoint(site);
+    const members = await readPages({
+      prefix,size:rosterSize,
+      signature:items=>JSON.stringify(items.map(member=>member.uid)),
+      async load(page) {
+        const result = await retry(async ()=>validatePage(
+          await request(site,'roster',{pageNo:page,pageSize:rosterSize}),
+          'dataList','totalCount',page,rosterSize,
+        ));
+        return {...result,items:result.items.map(row=>({
+          uid:String(row.uid ?? ''),
+          number:String(row.userNumber ?? ''),
+          name:String(row.name ?? ''),
+          gender:row.gender ?? '',
+          age:row.age ?? '',
+          role:row.role ?? '',
+          region:[row.city,row.district].filter(Boolean).join(' / '),
+          joinedAt:row.createTime ?? '',
+          groupHours:row.totalDuration ?? '',
+          groupYearHours:row.thisYearTotalDuration ?? '',
+        }))};
+      },
+      label(read,total,resumed) {
+        status((resumed?'继续读取正式成员名单：':'读取正式成员名单：')+read+' / '+total);
+      },
+    });
+    const ids = new Set(members.map(member=>member.uid));
+    if (ids.has('') || ids.size!==members.length) {
+      await clearCheckpoint(prefix);
+      throw Error('正式成员名单出现缺失或重复编号，请重新读取名单。');
     }
     return members;
   }
 
-  async function readDetail(site, uid, size) {
-    const records = [];
-    let total = null;
-    for (let page = 1; total === null || records.length < total; page += 1) {
-      const data = await request(site, 'details', {uid, pageNo: page, pageSize: size});
-      const result = validatePage(data, 'userActivityList', 'activityCount', page, size);
-      total ??= result.total;
-      if (result.total !== total) throw Error('该成员明细总数发生变化。');
-      for (const row of result.items) {
-        const hours = row.duration_hour;
-        if (hours == null || String(hours).trim() === '' || !Number.isFinite(Number(hours))) {
-          throw Error('该成员有无法核对的时长值。');
-        }
-        records.push({
-          name: row.activity_name ?? '',
-          date: row.time ?? '',
-          hours: Number(hours),
-          notes: row.notes ?? '',
-        });
-      }
-    }
-    return records;
+  function readDetail(site,uid,size,prefix) {
+    return readPages({
+      prefix,size,
+      async load(page) {
+        const data = await request(site,'details',{uid,pageNo:page,pageSize:size});
+        const result = validatePage(data,'userActivityList','activityCount',page,size);
+        return {...result,items:result.items.map(row=>{
+          const value = row.duration_hour;
+          if (value == null || String(value).trim()==='' || !Number.isFinite(Number(value))) {
+            throw Error('该成员有无法核对的时长值。');
+          }
+          return {name:row.activity_name ?? '',date:row.time ?? '',hours:Number(value),notes:row.notes ?? ''};
+        })};
+      },
+    });
   }
 
-  function readMember(site, uid) {
-    return retry(async () => {
+  async function readMember(site,uid,run) {
+    const prefix = run && memberCheckpoint(run,uid);
+    const meta = prefix && await getState(prefix+'meta');
+    const hasPageSize = meta?.at>=Date.now()-checkpointLimit && [rosterSize,detailSize].includes(meta.size);
+    const size = hasPageSize ? meta.size : site.detailSize;
+    return retry(async ()=>{
       try {
-        return await readDetail(site, uid, detailSize);
+        return await readDetail(site,uid,size,prefix);
       } catch (error) {
-        if (stop) throw error;
-        if (error.code !== '50001' && !error.message.includes('分页条数')) throw error;
-        return readDetail(site, uid, rosterSize);
+        if (stop || size===rosterSize || (error.code!=='50001' && !error.message.includes('分页条数'))) throw error;
+        const records = await readDetail(site,uid,rosterSize,prefix);
+        site.smallPageMatches.add(uid);
+        if (site.smallPageMatches.size>=2 && site.detailSize!==rosterSize) {
+          site.detailSize = rosterSize;
+          await putState('detail-page-size:'+site.groupId,{size:rosterSize,at:Date.now()});
+        }
+        return records;
       }
     });
   }
@@ -236,18 +342,42 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
   const message = field('status');
   const buttons = Object.fromEntries([...panel.querySelectorAll('[data-action]')].map(button => [button.dataset.action,button]));
   const currentScope = () => field('mode').value;
+  const targetDraftKey = 'capture-target-draft';
+  const manualResumeKey = 'capture-manual-pending';
+  const scopeSessionKey = 'buaa-detail-scope-v1';
+  const publishSessionKey = 'buaa-detail-queued-publish-v1';
+  function readSession(key) {
+    try { return JSON.parse(sessionStorage.getItem(key)); } catch { return null; }
+  }
+  function writeSession(key,value) {
+    try {
+      if (value) sessionStorage.setItem(key,JSON.stringify(value));
+      else sessionStorage.removeItem(key);
+    } catch {}
+  }
+  if (readSession(scopeSessionKey)==='group') field('mode').value = 'group';
   let selectedFile = null;
   let targetFileChanged = false;
   let targetReadId = 0;
   let queuedPublish = null;
+  const priorPublish = readSession(publishSessionKey);
+  if (validMonitorTransfer(priorPublish?.id) && monitorTransferExpiry(monitorTransferKey(priorPublish.id))>Date.now()) {
+    queuedPublish = {...priorPublish,ready:Promise.resolve()};
+    field('publish-next').querySelector('a').href = monitorPublishPage+'#auto-'+queuedPublish.id;
+    field('publish-next').hidden = false;
+  }
+  function rememberPublish() {
+    writeSession(publishSessionKey,queuedPublish && {id:queuedPublish.id,runId:queuedPublish.runId});
+  }
   function status(text) { message.textContent = text; }
-  function controls(run, done) {
+  function controls(run, done, draft) {
     const pageReady = onRoster();
     const target = currentScope() === 'target';
-    const matchRequired = target && targetFileChanged;
+    const matchRequired = target && (targetFileChanged || draft);
     buttons.go.hidden = pageReady;
     buttons.pause.disabled = !active || stop;
-    buttons.match.disabled = active || !pageReady || !selectedFile;
+    buttons.match.disabled = active || !pageReady || (!selectedFile && !draft);
+    buttons.match.textContent = draft && !selectedFile ? '继续匹配名单' : '读取并匹配名单';
     buttons.start.disabled = active || !pageReady || (target && (!run?.members.length || matchRequired)) ||
       (run != null && done === run.members.length && !queuedPublish);
     buttons.start.textContent = queuedPublish && done > 0 && done===run?.members.length
@@ -266,12 +396,16 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
   }
   async function info() {
     const scope = currentScope();
-    const run = await loadRun(scope);
+    const [run,draft] = await Promise.all([loadRun(scope),scope==='target' && getState(targetDraftKey)]);
     const done = run ? (await completed(run)).length : 0;
     if (scope !== currentScope()) return null;
-    controls(run,done);
-    const issues = scope === 'target' && !targetFileChanged ? run?.issues || [] : [];
-    field('progress').textContent = run && run.members.length && !(scope === 'target' && targetFileChanged)
+    controls(run,done,draft);
+    const issues = scope === 'target' && !targetFileChanged && !draft ? run?.issues || [] : [];
+    const source = field('saved-target');
+    source.textContent = draft ? '已保留待匹配名单《'+draft.inputName+'》。' :
+      run?.inputName ? '当前已匹配名单《'+run.inputName+'》。' : '';
+    source.hidden = !source.textContent;
+    field('progress').textContent = run && run.members.length && !(scope==='target' && (targetFileChanged || draft))
       ? '明细采集 ' + done + ' / ' + run.members.length + ' 人'
       : '';
     field('unmatched').hidden = !issues.length;
@@ -286,20 +420,31 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
   }
 
   async function prepareTarget(site) {
-    if (!selectedFile) throw Error('请先上传目标名单。');
-    const sheet = selectedFile.sheets[Number(field('sheet').value)];
-    const targets = sheet.read();
+    let draft = await getState(targetDraftKey);
+    if (selectedFile) {
+      const sheet = selectedFile.sheets[Number(field('sheet').value)];
+      draft = {groupId:site.groupId,inputName:selectedFile.name,sheet:sheet.name,targets:sheet.read()};
+      await putState(targetDraftKey,draft);
+    }
+    if (!draft || draft.groupId!==site.groupId) throw Error('请先上传当前团体的目标名单。');
+    await putState(manualResumeKey,{at:Date.now()});
     const previous = await loadRun('target');
     const members = await listMembers(site);
     status('正在读取官网正式成员表并核对姓名。');
     const {entries,warning} = await preferredOfficialWorkbook(site,members);
-    const {matches,issues} = matchDetailTargets(targets,members,entries);
-    const same = previous?.groupId === site.groupId && previous.members.length===matches.length &&
-      previous.members.every((member,i)=>member.uid===matches[i].uid && member.verifiedName===matches[i].verifiedName);
-    await saveRun({
-      id:same ? previous.id : crypto.randomUUID(), groupId:site.groupId, scope:'target',
-      startedAt:same ? previous.startedAt : new Date().toISOString(),
-      inputName:selectedFile.name, sheet:sheet.name, members:matches, issues, listed:targets.length,
+    const {matches,issues} = matchDetailTargets(draft.targets,members,entries);
+    const previousIds = new Set(previous?.groupId===site.groupId ? previous.members.map(member=>member.uid) : []);
+    const overlap = matches.filter(member=>previousIds.has(member.uid)).length;
+    const same = overlap===previousIds.size && overlap===matches.length;
+    const reuse = overlap>0 && (same || (await completed(previous)).length<previous.members.length);
+    const run = {id:reuse ? previous.id : crypto.randomUUID(),groupId:site.groupId,scope:'target',
+      startedAt:reuse ? previous.startedAt : new Date().toISOString(),
+      inputName:draft.inputName,sheet:draft.sheet,members:matches,issues,listed:draft.targets.length};
+    await writeStores(['state'],tx=>{
+      const store = tx.objectStore('state');
+      store.put(run,runKey('target'));
+      store.delete(targetDraftKey);
+      store.delete(checkpointRange(rosterCheckpoint(site)));
     });
     targetFileChanged = false;
     status('匹配完成。已匹配 ' + matches.length + ' 人，待核对 ' + issues.length + ' 条。' +
@@ -311,6 +456,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     let run = await loadRun(scope);
     if (scope === 'target' && !run?.members.length) throw Error('请先匹配目标名单。');
     if (run && run.groupId !== site.groupId) throw Error('本地进度所属团体与当前团体不一致。');
+    await putState(manualResumeKey,{at:Date.now()});
     if (!run || refresh) {
       if (refresh && run && (await completed(run)).length !== run.members.length) {
         throw Error('请先完成当前同步。');
@@ -318,9 +464,13 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
       const members = await listMembers(site);
       run = {id: crypto.randomUUID(), groupId: site.groupId, startedAt: new Date().toISOString(), members};
       await saveRun(run);
+      await clearCheckpoint(rosterCheckpoint(site));
     }
     if (queuedPublish?.runId && queuedPublish.runId!==run.id) await cancelQueuedPublish();
-    if (queuedPublish) queuedPublish.runId = run.id;
+    if (queuedPublish) {
+      queuedPublish.runId = run.id;
+      rememberPublish();
+    }
     const existing = new Set(await completed(run));
     const jobs = run.members.filter(member => !existing.has(member.uid));
     const failures = [];
@@ -333,7 +483,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
       while (!stop && next < jobs.length) {
         const member = jobs[next++];
         try {
-          const records = await readMember(site, member.uid);
+          const records = await readMember(site,member.uid,run);
           if (stop) return;
           await saveDetail({uid: member.uid, runId: run.id, records, checkedAt: new Date().toISOString()},run);
           done += 1;
@@ -356,7 +506,10 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     else if (stop) status(pauseReason + ' 已保存 ' + done + ' / ' + run.members.length + ' 人。');
     else status('已保存 ' + done + ' / ' + run.members.length + ' 人。' +
       (failures.length ? '有 '+failures.length+' 人读取失败，可继续补采。'+firstFailure : '可以导出。'));
-    if (!stop && done===run.members.length && queuedPublish) await handOffQueuedBatch(site,run);
+    if (!stop && done===run.members.length) {
+      await removeState(manualResumeKey);
+      if (queuedPublish) await handOffQueuedBatch(site,run);
+    }
   }
 
   function csvValue(value) {
@@ -678,6 +831,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     stop = false;
     pauseReason = '';
     nextStart = 0;
+    startQueue = Promise.resolve();
     controls(null, 0);
     buttons.pause.disabled = !collect;
     try {
@@ -712,6 +866,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     const job = queuedPublish;
     if (!job || job.staging) return;
     queuedPublish = null;
+    rememberPublish();
     field('publish-next').hidden = true;
     await job.ready.catch(()=>{});
     await GM.deleteValue(monitorTransferKey(job.id));
@@ -740,6 +895,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
       status('明细已保存。自动同步准备失败：'+error.message);
     } finally {
       queuedPublish = null;
+      rememberPublish();
     }
   }
 
@@ -750,10 +906,14 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     const id = (Date.now()+8*60*60000)+'-'+crypto.randomUUID();
     const job = {id,ready:initializePublishDraft(id,'waiting')};
     queuedPublish = job;
+    rememberPublish();
     showPublishPage(id,true);
     status('请先在发布页授权，再回到这里开始或继续采集。');
     void job.ready.catch(error=>{
-      if (queuedPublish===job) queuedPublish = null;
+      if (queuedPublish===job) {
+        queuedPublish = null;
+        rememberPublish();
+      }
       status(error.message);
     }).finally(()=>info().catch(error=>status(error.message)));
   });
@@ -768,6 +928,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
   });
 
   field('mode').addEventListener('change',()=>{
+    writeSession(scopeSessionKey,currentScope());
     field('publish-next').hidden = true;
     status('');
     void cancelQueuedPublish().then(info).catch(error=>status(error.message));
@@ -962,6 +1123,8 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
 
   async function automaticSync() {
     if (!onRoster() || active || queuedPublish || !canAutoSync()) return;
+    const [enabled,pendingManual] = await Promise.all([GM.getValue(monitorKeys.scope),getState(manualResumeKey)]);
+    if (!enabled?.enabled || pendingManual?.at>=Date.now()-checkpointLimit || active || !canAutoSync()) return;
     const heartbeat = async (state, description = '') => GM.setValue(monitorKeys.progress, {
       time: new Date().toISOString(), state, description,
     });
@@ -969,25 +1132,13 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     stop = false;
     pauseReason = '';
     nextStart = 0;
+    startQueue = Promise.resolve();
     controls(null, 0);
     buttons.pause.disabled = false;
     try {
       await navigator.locks.request('buaa-volunteer-detail-sync', {ifAvailable: true}, async lock => {
         if (!lock) {
-          const run = await loadRun();
-          if (run) {
-            const site = await siteApi();
-            if (run.groupId !== site.groupId) throw Error('本机同步状态与当前团体不同。');
-            const revision = await announceRoster(run, site);
-            const scope = await monitorScope(run, revision, await GM.getValue(monitorKeys.scope));
-            if (scope?.enabled && scope.revision === revision) {
-              const currentMembers = new Set(run.members.map(member => member.uid));
-              const snapshots = await dbRequest('details', store => store.index('runId').getAll(sameRun(run.id)));
-              await autoReport(revision, {...scope, uids: scope.uids.filter(uid => currentMembers.has(uid))},
-                new Map(snapshots.map(result => [result.uid, result])));
-            }
-          }
-          await heartbeat('syncing', '正在读取另一标签页已保存的采集结果。');
+          await heartbeat('syncing','另一标签页正在处理采集。');
           return;
         }
         let run = await loadRun();
@@ -1007,6 +1158,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
           const now = new Date().toISOString();
           run = {...(run || {id: crypto.randomUUID(), groupId: site.groupId, startedAt: now}), rosterAt: now, members};
           await saveRun(run);
+          await clearCheckpoint(rosterCheckpoint(site));
         }
         const revision = await announceRoster(run, site);
         const scope = await monitorScope(run, revision, previousScope);
@@ -1084,8 +1236,11 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
   return {
     element:panel,
     busy:()=>manual,
-    isTarget:()=>currentScope()==='target',
     refresh() {
+      if (active && !manual) {
+        stop = true;
+        pauseReason = '已暂停旧版后台巡检，优先处理手动采集。';
+      }
       if (!active) void info().catch(error=>status(error.message));
     },
   };

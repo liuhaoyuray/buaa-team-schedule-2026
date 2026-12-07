@@ -61,7 +61,7 @@ export async function readDetailTargetSheets(buffer, ExcelJS) {
 export function matchDetailTargets(targets, members, officialRows) {
   const names = new Map();
   const numbers = new Map();
-  const masked = [];
+  const masked = new Map();
   for (const member of members) {
     const official = officialRows.get(member.number);
     const person = {...member,verifiedName:fullDetailName(member,official),
@@ -77,11 +77,26 @@ export function matchDetailTargets(targets, members, officialRows) {
       names.get(name).push(person);
     } else {
       const raw = detailNameKey(official?.name || member.name);
-      if (detailMask.test(raw) && raw.replace(/[*＊✱×•●]/gu,'')) {
-        const pattern = [...raw].map(char=>detailMask.test(char)?'.':char.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('');
-        masked.push(new RegExp('^'+pattern+'$','u'));
+      const characters = [...raw];
+      const known = characters.flatMap((char,index)=>detailMask.test(char) ? [] : [index]);
+      if (known.length && known.length!==characters.length) {
+        const forms = masked.get(characters.length) || new Map();
+        const pattern = known.join(',');
+        const group = forms.get(pattern) || {known,values:new Set()};
+        group.values.add(known.map(index=>characters[index]).join(''));
+        forms.set(pattern,group);
+        masked.set(characters.length,forms);
       }
     }
+  }
+  function couldMatchMasked(name) {
+    const characters = [...name];
+    const forms = masked.get(characters.length);
+    if (!forms) return false;
+    for (const {known,values} of forms.values()) {
+      if (values.has(known.map(index=>characters[index]).join(''))) return true;
+    }
+    return false;
   }
   const selected = new Set();
   const matches = [];
@@ -92,7 +107,7 @@ export function matchDetailTargets(targets, members, officialRows) {
     let found = listed || [];
     let reason = target.issue;
     if (!reason && target.id && name) found = found.filter(member=>detailNameKey(member.verifiedName)===name || !member.verifiedName);
-    const possibleMasked = !target.id && masked.some(pattern=>pattern.test(name));
+    const possibleMasked = !target.id && couldMatchMasked(name);
     const mustVerifyPhone = !target.id && target.phone && (found.length > 1 || possibleMasked || found[0]?.phones.length);
     if (!reason && mustVerifyPhone) found = found.filter(member=>member.phones.includes(target.phone));
     if (!reason && (!found.length && !listed?.length && possibleMasked ||

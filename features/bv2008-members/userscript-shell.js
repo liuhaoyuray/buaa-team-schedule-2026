@@ -43,7 +43,7 @@
   let currentMode = null;
   const preventSwitch = () => Boolean(panes.get(currentMode)?.busy);
   const detailSync = createVolunteerDetailSync(JSZip, () =>
-    !preventSwitch() && (panel.hidden || currentMode !== 'detail' || !detailSync.isTarget()));
+    !preventSwitch() && (panel.hidden || currentMode !== 'detail'));
   document.body.append(host);
 
   const modeForPage = () => location.hash.startsWith('#/projectActivityManage/myProject/durationInput')
