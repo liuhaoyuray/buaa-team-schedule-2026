@@ -1,5 +1,6 @@
 import { readMonitorData } from './access.mjs';
 import { monitorGitHubRequest, publishMonitorBatch } from './publish-api.mjs';
+import { clearDeviceToken, readDeviceToken, rememberDeviceToken, unlockDeviceToken } from './device-publish-token.mjs';
 import { publishGroup } from './publish-model.mjs';
 
 const field = id => document.getElementById(id);
@@ -8,6 +9,9 @@ const sleep = ms => new Promise(resolve=>setTimeout(resolve,ms));
 const tokenField = field('token');
 const passwordField = field('password');
 const submit = field('publish');
+const remember = field('remember-token');
+const forget = field('clear-token');
+const deviceNotice = field('device-token-status');
 const id = location.hash.slice(1);
 
 function transfer(type) {
@@ -72,8 +76,40 @@ async function checkDeployment(capturedAt,key,summary) {
   notice('已提交 '+summary+'。GitHub Pages 正在发布，稍后刷新监控平台。');
 }
 
+function showDeviceToken(saved, message = '') {
+  field('new-token').hidden = saved;
+  forget.hidden = !saved;
+  field('device-token-settings').hidden = !saved && !message;
+  deviceNotice.textContent = message || '已在此浏览器加密记住令牌。同步时只需输入看板密码。';
+}
+
 async function openPublisher() {
-  if (window.top!==window.self || !/^\d{13}-[0-9a-f-]{36}$/.test(id)) {
+  if (window.top!==window.self) return;
+  let saved = false;
+  try {
+    saved = Boolean(await readDeviceToken());
+  } catch {
+    field('remember-option').hidden = true;
+    showDeviceToken(false,'浏览器暂时无法保存令牌。本次仍可手动输入。');
+  }
+  if (saved) showDeviceToken(true);
+  forget.addEventListener('click',async ()=>{
+    forget.disabled = true;
+    submit.disabled = true;
+    try {
+      await clearDeviceToken();
+      saved = false;
+      tokenField.value = '';
+      remember.checked = false;
+      showDeviceToken(false,'已清除本机令牌。');
+    } catch {
+      deviceNotice.textContent = '未能清除本机令牌，请重试。';
+    } finally {
+      forget.disabled = false;
+      submit.disabled = false;
+    }
+  });
+  if (!/^\d{13}-[0-9a-f-]{36}$/.test(id)) {
     notice('请在志愿北京工作台采集完成后，点击「同步到监控平台」。');
     return;
   }
@@ -81,34 +117,59 @@ async function openPublisher() {
   field('batch-summary').textContent = '本轮采集批次共有 '+batch.members.length+' 人。';
   field('batch-summary').hidden = false;
   field('credentials').hidden = false;
-  notice('填写凭据后即可发布。');
+  notice(saved ? '输入看板密码即可同步。' : '填写看板密码和令牌后即可同步。');
   submit.addEventListener('click',async ()=>{
-    if (!passwordField.reportValidity() || !tokenField.reportValidity()) return;
+    if (!passwordField.reportValidity() || (!saved && !tokenField.reportValidity())) return;
     const password = passwordField.value;
-    const token = tokenField.value.trim();
-    if (!token || /\s/.test(token)) {
+    let token = tokenField.value.trim();
+    const shouldRemember = !saved && !field('remember-option').hidden && remember.checked;
+    if (!saved && (!token || /\s/.test(token))) {
       notice('请输入完整的 GitHub 仓库写入令牌。');
       return;
     }
-    submit.disabled = passwordField.disabled = tokenField.disabled = true;
+    submit.disabled = passwordField.disabled = tokenField.disabled = remember.disabled = forget.disabled = true;
     try {
+      if (saved) {
+        const stored = await readDeviceToken();
+        if (!stored) {
+          saved = false;
+          showDeviceToken(false,'本机令牌已清除，请重新输入。');
+          return;
+        }
+        try {
+          token = await unlockDeviceToken(password,stored);
+        } catch {
+          throw Error('无法解锁本机令牌，请核对看板密码。若看板密码已更改，可清除旧令牌后重新保存。');
+        }
+      }
       const result = await publishMonitorBatch({batch,password,github:monitorGitHubRequest(token),progress:notice});
       const details = publishSummary(result.stats);
       if (!result.capturedAt) {
         notice('本次没有需要发布的记录'+details+'。');
         return;
       }
+      if (shouldRemember) {
+        try {
+          await rememberDeviceToken(password,token);
+          saved = true;
+          showDeviceToken(true);
+        } catch {
+          showDeviceToken(false,'本次同步已提交，浏览器未能记住令牌。');
+        }
+      }
       field('credentials').hidden = true;
       field('monitor-link').hidden = false;
       passwordField.value = tokenField.value = '';
+      token = '';
       const summary = result.stats.updated+' 人'+details;
       notice('已提交 '+summary+'，正在等待监控平台发布…');
       void transfer('clear');
       await checkDeployment(result.capturedAt,result.key,summary);
     } catch (error) {
-      notice(error.message || '同步失败，采集数据仍可重新提交。');
+      const message = error.message || '同步失败，采集数据仍可重新提交。';
+      notice(saved && error.status===401 ? message+' 请清除本机令牌，再输入有效令牌。' : message);
     } finally {
-      submit.disabled = passwordField.disabled = tokenField.disabled = false;
+      submit.disabled = passwordField.disabled = tokenField.disabled = remember.disabled = forget.disabled = false;
     }
   });
 }

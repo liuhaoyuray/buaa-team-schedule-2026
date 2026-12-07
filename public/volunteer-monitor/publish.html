@@ -6,8 +6,8 @@
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://api.github.com; form-action 'none'; base-uri 'none'">
   <title>同步到学生志愿时长监控</title>
-  <link rel="stylesheet" href="publish.css">
-  <script type="module" src="publish.mjs"></script>
+  <link rel="stylesheet" href="publish.css?v=2">
+  <script type="module" src="publish.mjs?v=2"></script>
 </head>
 <body>
   <main>
@@ -22,10 +22,17 @@
         <p>本次只更新已经确认在校身份的学生，保留其他人员和已发布的身份匹配。发布内容包括活动名称、参与日期和时长。</p>
         <label for="password">监控平台访问密码</label>
         <input id="password" type="password" autocomplete="off" required>
-        <label for="token">GitHub 仓库写入令牌</label>
-        <input id="token" type="password" autocomplete="off" spellcheck="false" required>
-        <p class="hint"><a href="https://github.com/settings/personal-access-tokens/new?name=%E5%BF%97%E6%84%BF%E6%97%B6%E9%95%BF%E5%90%8C%E6%AD%A5&amp;contents=write" target="_blank" rel="noopener noreferrer">创建细粒度令牌</a>时选择仓库 <code>buaa-team-schedule-2026</code>，将 <code>Contents</code> 设为读写。令牌和密码仅用于本次操作。</p>
+        <div id="new-token">
+          <label for="token">GitHub 仓库写入令牌</label>
+          <input id="token" type="password" autocomplete="off" spellcheck="false" required>
+          <p class="hint"><a href="https://github.com/settings/personal-access-tokens/new?name=%E5%BF%97%E6%84%BF%E6%97%B6%E9%95%BF%E5%90%8C%E6%AD%A5&amp;contents=write" target="_blank" rel="noopener noreferrer">创建细粒度令牌</a>时选择仓库 <code>buaa-team-schedule-2026</code>，将 <code>Contents</code> 设为读写。</p>
+          <label id="remember-option"><input id="remember-token" type="checkbox"> 同步成功后在此浏览器记住令牌</label>
+        </div>
         <button id="publish" type="button">确认同步</button>
+      </div>
+      <div id="device-token-settings" hidden>
+        <p id="device-token-status" class="hint" role="status"></p>
+        <button type="button" id="clear-token" class="secondary" hidden>清除本机令牌</button>
       </div>
       <p id="monitor-link" hidden><a href="../#volunteer-monitor">打开监控平台</a></p>
     </section>
