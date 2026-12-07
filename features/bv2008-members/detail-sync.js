@@ -2,6 +2,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
   const hostName = 'www.bv2008.cn';
   const groupName = '北京航空航天大学志愿者联合会';
   const rosterSize = 50;
+  const rosterPageLimit = 300;
   const detailSize = 200;
   const concurrency = 4;
   const minInterval = 250;
@@ -68,12 +69,16 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
 
   const checkpointLimit = 12*60*60000;
   const rosterCheckpoint = site => 'capture:roster:'+encodeURIComponent(site.groupId)+':';
+  const filteredRosterCheckpoint = site => 'capture:roster-filtered:'+encodeURIComponent(site.groupId)+':';
   const memberCheckpoint = (run,uid) => 'capture:member:'+run.id+':'+encodeURIComponent(uid)+':';
   const checkpointRange = prefix => IDBKeyRange.bound(prefix,prefix+'\uffff');
   const getState = key => dbRequest('state',store=>store.get(key));
   const putState = (key,value) => dbRequest('state',store=>store.put(value,key),'readwrite');
   const removeState = key => dbRequest('state',store=>store.delete(key),'readwrite');
   const clearCheckpoint = prefix => removeState(checkpointRange(prefix));
+  const clearRosterCheckpoints = site => Promise.all([
+    clearCheckpoint(rosterCheckpoint(site)),clearCheckpoint(filteredRosterCheckpoint(site)),
+  ]);
   const pageKey = (prefix,page) => prefix+'page:'+String(page).padStart(8,'0');
 
   async function writeStores(names,update) {
@@ -279,9 +284,8 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     });
   }
 
-  async function formalMemberPage(site,page,userNumber) {
-    const params = {pageNo:page,pageSize:rosterSize};
-    if (userNumber) params.userNumber = userNumber;
+  async function formalMemberPage(site,page,filters) {
+    const params = {...filters,pageNo:page,pageSize:rosterSize};
     const result = await retry(async ()=>validatePage(
       await request(site,'roster',params),'dataList','totalCount',page,rosterSize,
     ));
@@ -299,13 +303,131 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     }))};
   }
 
-  async function listMembers(site,{first,wanted} = {}) {
+  const formalMemberSignature = items => JSON.stringify(items.map(member=>member.uid));
+  const exceedsRosterLimit = total => total>rosterSize*rosterPageLimit;
+
+  async function savedUnfilteredMembers(site,first) {
+    const prefix = rosterCheckpoint(site);
+    const meta = await getState(prefix+'meta');
+    if (!meta || meta.at<Date.now()-checkpointLimit || meta.total!==first.total ||
+        meta.size!==rosterSize || !Number.isInteger(meta.page) || meta.page<1 || meta.page>rosterPageLimit) return [];
+    const saved = await dbRequest('state',store=>store.getAll(checkpointRange(prefix+'page:')));
+    if (saved.length!==meta.page || formalMemberSignature(saved[0])!==formalMemberSignature(first.items)) return [];
+    const tail = meta.page===1 ? first : await formalMemberPage(site,meta.page);
+    if (tail.total!==first.total || formalMemberSignature(saved.at(-1))!==formalMemberSignature(tail.items)) return [];
+    return saved.flat();
+  }
+
+  const memberAge = value => {
+    const text = String(value ?? '').trim();
+    const match = text.match(/^(\d{1,3})(?:岁)?$/);
+    return match ? Number(match[1]) : null;
+  };
+
+  async function largeFormalRoster(site,first,{wanted,ages} = {}) {
+    const members = new Map();
+    const remaining = new Set(wanted);
+    function accept(items) {
+      for (const member of items) {
+        if (!member.uid) throw Error('正式成员页返回了缺少内部 ID 的记录。');
+        members.set(member.uid,member);
+        remaining.delete(member.number);
+      }
+    }
+    const saved = await savedUnfilteredMembers(site,first);
+    accept(saved);
+    accept(first.items);
+    status('团体有 '+first.total+' 人，正在按官网条件分段读取。已保留 '+saved.length+' 人的名单进度。');
+
+    function needed(minAge,maxAge) {
+      if (!wanted) return true;
+      if (!remaining.size) return false;
+      if (!ages?.size) return true;
+      for (const number of remaining) {
+        const age = ages.get(number);
+        if (age==null || (age>=minAge && age<=maxAge)) return true;
+      }
+      return false;
+    }
+
+    function inRange(member,minAge,maxAge,gender) {
+      const age = memberAge(member.age);
+      return age!==null && age>=minAge && age<=maxAge &&
+        (!gender || String(member.gender)===gender);
+    }
+
+    async function collect(minAge,maxAge,gender) {
+      if (!needed(minAge,maxAge)) return;
+      const filters = {minAge,maxAge,...(gender ? {gender} : {})};
+      async function load(page) {
+        const result = await formalMemberPage(site,page,filters);
+        if (result.items.some(member=>!inRange(member,minAge,maxAge,gender))) {
+          throw Error('官网条件查询返回了范围外的记录，已保留此前进度。');
+        }
+        return result;
+      }
+      const start = await load(1);
+      if (!start.total) return;
+      if (exceedsRosterLimit(start.total)) {
+        if (minAge<maxAge) {
+          const middle = Math.floor((minAge+maxAge)/2);
+          await collect(minAge,middle,gender);
+          await collect(middle+1,maxAge,gender);
+          return;
+        }
+        if (!gender) {
+          for (const code of ['1','2','3']) await collect(minAge,maxAge,code);
+          return;
+        }
+        if (wanted) return;
+        throw Error('官网一个查询分段仍超过分页上限，请下载最新正式成员表后重试。');
+      }
+      // A verified unfiltered checkpoint can already cover an entire filtered segment.
+      const found = [...members.values()].filter(member=>inRange(member,minAge,maxAge,gender)).length;
+      if (found===start.total && start.items.every(member=>members.has(member.uid))) return;
+      const prefix = filteredRosterCheckpoint(site)+minAge+':'+maxAge+':'+(gender || 'all')+':';
+      await readPages({
+        prefix,size:rosterSize,signature:formalMemberSignature,
+        load:page=>page===1 ? start : load(page),
+        accept,done:()=>!needed(minAge,maxAge),
+        label:() => {
+          const progress = wanted
+            ? (wanted.size-remaining.size)+' / '+wanted.size+' 人'
+            : members.size+' / '+first.total+' 人';
+          status('按年龄分段读取正式成员（'+minAge+'–'+maxAge+' 岁）。已找到 '+progress+'。');
+        },
+      });
+    }
+
+    // Registration ages cover the roster; outliers in the download can be looked up by number.
+    const ranges = [[0,17],[18,19],[20,21],[22,23],[24,26],[27,34],[35,49],[50,79],[80,150]];
+    for (const [minAge,maxAge] of ranges) await collect(minAge,maxAge);
+    if (wanted && remaining.size) {
+      for (const number of [...remaining]) {
+        const result = await formalMemberPage(site,1,{userNumber:number});
+        accept(result.items.filter(member=>member.number===number));
+      }
+    }
+    if (!wanted) {
+      const latest = await formalMemberPage(site,1);
+      if (members.size!==first.total || latest.total!==first.total ||
+          formalMemberSignature(latest.items)!==formalMemberSignature(first.items)) {
+        throw Error('已按条件读取 '+members.size+' 人，官网当前显示 '+latest.total+
+          ' 人。数据尚未覆盖全团，请在官网生成最新正式成员表后继续。');
+      }
+    }
+    return [...members.values()];
+  }
+
+  async function listMembers(site,{first,wanted,ages} = {}) {
+    first ||= await formalMemberPage(site,1);
+    if (exceedsRosterLimit(first.total)) return largeFormalRoster(site,first,{wanted,ages});
     const prefix = rosterCheckpoint(site);
     const remaining = new Set(wanted);
     const members = await readPages({
       prefix,size:rosterSize,
-      signature:items=>JSON.stringify(items.map(member=>member.uid)),
-      load:page=>page===1 && first ? first : formalMemberPage(site,page),
+      signature:formalMemberSignature,
+      load:page=>page===1 ? first : formalMemberPage(site,page),
       accept:items=>{
         for (const member of items) if (member.uid) remaining.delete(member.number);
       },
@@ -360,7 +482,8 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
   async function supplementFormalIds(site,official,first,numbers) {
     const index = await savedFormalMembers(site);
     const wanted = new Set(numbers);
-    for (const member of indexFormalMembers(first.items).values()) index.set(member.number,member);
+    const previousPages = exceedsRosterLimit(first.total) ? await savedUnfilteredMembers(site,first) : [];
+    for (const member of indexFormalMembers([...previousPages,...first.items]).values()) index.set(member.number,member);
     const missing = new Set([...wanted].filter(number=>{
       const member = index.get(number);
       const entry = official.get(number);
@@ -374,7 +497,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
         for (const number of [...missing]) {
           try {
             // This is the exact search field used by the site's formal-member page.
-            const result = await formalMemberPage(site,1,number);
+            const result = await formalMemberPage(site,1,{userNumber:number});
             const member = indexFormalMembers(result.items).get(number);
             if (!member) break;
             index.set(number,member);
@@ -387,7 +510,8 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
         }
       }
       if (missing.size) {
-        const discovered = await listMembers(site,{first,wanted:missing});
+        const ages = new Map([...missing].map(number=>[number,memberAge(official.get(number)?.age)]));
+        const discovered = await listMembers(site,{first,wanted:missing,ages});
         for (const member of indexFormalMembers(discovered).values()) {
           index.set(member.number,member);
           missing.delete(member.number);
@@ -402,11 +526,17 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
 
   async function prepareRoster(site,targets) {
     status('正在使用官网下载正式成员表…');
-    const downloaded = await preferredOfficialWorkbook(site);
+    let downloaded = await preferredOfficialWorkbook(site);
+    const first = await formalMemberPage(site,1);
+    const coversCurrent = workbook => workbook.entries.size===first.total &&
+      first.items.every(member=>member.number && workbook.entries.has(member.number));
+    if (downloaded.entries.size && exceedsRosterLimit(first.total) && !coversCurrent(downloaded)) {
+      status('官网上次下载的名单范围较小，正在申请新版正式成员表…');
+      const refreshed = await refreshOfficialRoster(site,downloaded.taskId);
+      if (refreshed) downloaded = refreshed;
+    }
     const {entries,warning} = downloaded;
-    const first = entries.size ? await formalMemberPage(site,1) : null;
-    const current = first && entries.size===first.total &&
-      first.items.every(member=>member.number && entries.has(member.number));
+    const current = entries.size && coversCurrent(downloaded);
     if (current) {
       // A downloaded volunteer number is only a matching key. The detail call always uses a verified internal UID.
       const catalog = [...entries].map(([number,entry])=>({uid:number,number,name:entry.name}));
@@ -580,6 +710,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
       store.put(run,runKey('target'));
       store.delete(targetDraftKey);
       store.delete(checkpointRange(rosterCheckpoint(site)));
+      store.delete(checkpointRange(filteredRosterCheckpoint(site)));
     });
     targetFileChanged = false;
     status('匹配完成。已匹配 ' + matches.length + ' 人，待核对 ' + issues.length + ' 条。' +
@@ -599,7 +730,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
       const {members} = await prepareRoster(site);
       run = {id: crypto.randomUUID(), groupId: site.groupId, startedAt: new Date().toISOString(), members};
       await saveRun(run);
-      await clearCheckpoint(rosterCheckpoint(site));
+      await clearRosterCheckpoints(site);
     }
     if (queuedPublish?.runId && queuedPublish.runId!==run.id) await cancelQueuedPublish();
     if (queuedPublish) {
@@ -748,26 +879,46 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
 
   let requestedRoster = null;
   let recentWorkbook;
-  async function requestNewOfficialRoster(site,taskId) {
+  async function queueOfficialRoster(site,taskId) {
     const recent = requestedRoster?.groupId === site.groupId && requestedRoster.taskId === taskId &&
       Date.now()-requestedRoster.at < 90000;
     if (!recent) {
       await request(site,'rosterExport',{ids:[]});
       requestedRoster = {groupId:site.groupId,taskId,at:Date.now()};
     }
+  }
+
+  async function requestNewOfficialRoster(site,taskId) {
+    await queueOfficialRoster(site,taskId);
     throw Error('已申请生成最新正式成员表。文件就绪后，请再次点击当前操作。');
   }
 
-  async function officialWorkbook(site, expected = []) {
+  async function refreshOfficialRoster(site,previousId) {
+    try {
+      await queueOfficialRoster(site,previousId);
+      for (let attempt=0;attempt<3;attempt++) {
+        await new Promise(resolve=>setTimeout(resolve,1800));
+        const task = await request(site,'rosterStatus',{});
+        if (task?.taskId && String(task.taskId)!==String(previousId) && String(task.status)==='2') {
+          return await officialWorkbook(site,[],task);
+        }
+      }
+    } catch (error) {
+      if (stop) throw error;
+    }
+    return null;
+  }
+
+  async function officialWorkbook(site, expected = [], readyTask) {
     if (!site.rosterStatus || !site.rosterDownload || !site.rosterExport) throw Error('官网的正式成员导出入口有变化。');
     const missingNames = entries => expected.some(member=>
       member.number && !entries.has(member.number) && !cleanDetailField(member.name));
-    if (recentWorkbook?.groupId===site.groupId && Date.now()-recentWorkbook.at<300000 &&
+    if (!readyTask && recentWorkbook?.groupId===site.groupId && Date.now()-recentWorkbook.at<300000 &&
         !missingNames(recentWorkbook.entries)) {
       site.check();
-      return {entries:recentWorkbook.entries};
+      return recentWorkbook;
     }
-    const task = await request(site,'rosterStatus',{});
+    const task = readyTask || await request(site,'rosterStatus',{});
     if (!task?.taskId) return requestNewOfficialRoster(site,'');
     if (String(task.status) !== '2') throw Error('官网正式成员表正在生成，文件就绪后请重试。');
     const blob = await request(site,'rosterDownload',{});
@@ -796,9 +947,9 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
         hours:field(row,'用户总时长'),inGroup:field(row,'本团体时长'),
       });
     });
-    recentWorkbook = {entries, groupId:site.groupId, at:Date.now()};
-    if (missingNames(entries)) return requestNewOfficialRoster(site,String(task.taskId));
-    return {entries};
+    recentWorkbook = {entries,taskId:String(task.taskId),groupId:site.groupId,at:Date.now()};
+    if (missingNames(entries)) return requestNewOfficialRoster(site,recentWorkbook.taskId);
+    return recentWorkbook;
   }
 
   async function preferredOfficialWorkbook(site,expected) {
@@ -807,7 +958,8 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     } catch (error) {
       if (stop) throw error;
       const cached = recentWorkbook?.groupId===site.groupId && Date.now()-recentWorkbook.at<300000;
-      return {entries:cached ? recentWorkbook.entries : new Map(), warning:error.message};
+      return {entries:cached ? recentWorkbook.entries : new Map(),
+        taskId:cached ? recentWorkbook.taskId : undefined,warning:error.message};
     }
   }
 
@@ -1293,7 +1445,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
           const now = new Date().toISOString();
           run = {...(run || {id: crypto.randomUUID(), groupId: site.groupId, startedAt: now}), rosterAt: now, members};
           await saveRun(run);
-          await clearCheckpoint(rosterCheckpoint(site));
+          await clearRosterCheckpoints(site);
         }
         const revision = await announceRoster(run, site);
         const scope = await monitorScope(run, revision, previousScope);
