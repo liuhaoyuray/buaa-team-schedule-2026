@@ -3,7 +3,7 @@ import path from 'node:path';
 import {createCipheriv,createDecipheriv,pbkdf2Sync,randomBytes} from 'node:crypto';
 import {gzipSync,gunzipSync} from 'node:zlib';
 import {monitorKeyIterations} from '../features/volunteer-monitor/access.mjs';
-import {buildVolunteerCampusScope} from './volunteer-campus-scope.mjs';
+import {buildVolunteerCampusScope} from '../features/volunteer-monitor/campus-scope.mjs';
 import {writeVolunteerMonitorView} from './volunteer-monitor-view.mjs';
 
 export function createMonitorProtection(password, salt) {

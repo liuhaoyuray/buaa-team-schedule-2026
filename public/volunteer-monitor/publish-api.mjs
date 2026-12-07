@@ -1,0 +1,137 @@
+import { decryptMonitorData, monitorDataKey } from './access.mjs';
+import { buildVolunteerCampusScope } from './campus-scope.mjs';
+import { mergeMonitorBatch } from './publish-model.mjs';
+import { planVolunteerMonitorView } from './view-model.mjs';
+
+const repository = 'https://api.github.com/repos/liuhaoyuray/buaa-team-schedule-2026';
+const archivePath = '.sync/volunteer-monitor-snapshot.bin';
+const publicDirectory = 'public/volunteer-monitor/';
+const encoder = new TextEncoder();
+const chunkName = /^[0-9a-f]-[0-9a-f]{16}\.bin$/;
+const sha = /^[0-9a-f]{40}$/;
+
+export async function monitorDigest(text) {
+  const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256',encoder.encode(text)));
+  return Array.from(bytes, byte=>byte.toString(16).padStart(2,'0')).join('');
+}
+
+export async function encodeMonitorBytes(name, value, salt, key) {
+  const json = new Blob([JSON.stringify(value)+'\n']).stream();
+  const gzip = await new Response(json.pipeThrough(new CompressionStream('gzip'))).arrayBuffer();
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const cipher = new Uint8Array(await crypto.subtle.encrypt({
+    name:'AES-GCM',iv,additionalData:encoder.encode(name),
+  }, key, gzip));
+  const bytes = new Uint8Array(salt.length+iv.length+cipher.length);
+  bytes.set(salt);
+  bytes.set(iv,salt.length);
+  bytes.set(cipher,salt.length+iv.length);
+  return bytes;
+}
+
+function toBase64(bytes) {
+  if (typeof bytes.toBase64 === 'function') return bytes.toBase64();
+  const chunks = [];
+  for (let start=0;start<bytes.length;start+=16384) {
+    chunks.push(String.fromCharCode(...bytes.subarray(start,start+16384)));
+  }
+  return btoa(chunks.join(''));
+}
+
+export function monitorGitHubRequest(token, request = fetch) {
+  return async function github(endpoint, {method='GET',data,raw=false} = {}) {
+    const response = await request(repository+endpoint,{
+      method,headers:{
+        Accept:raw?'application/vnd.github.raw+json':'application/vnd.github+json',
+        Authorization:'Bearer '+token,'X-GitHub-Api-Version':'2022-11-28',
+        ...(data?{'Content-Type':'application/json'}:{}),
+      },body:data?JSON.stringify(data):undefined,cache:'no-store',credentials:'omit',redirect:'error',
+      signal:AbortSignal.timeout(60000),
+    });
+    if (!response.ok) {
+      const messages = {
+        401:'GitHub 写入令牌无效或已过期。',
+        403:'GitHub 拒绝访问。请核对令牌对该仓库的 Contents 读写权限。',
+        404:'GitHub 上的文件不可读，请核对仓库权限。',
+        429:'GitHub 暂时限制了请求频率，请稍后重试。',
+      };
+      if (response.status===403 && response.headers.get('x-ratelimit-remaining')==='0') {
+        throw Error(messages[429]);
+      }
+      const error = Error(messages[response.status] || 'GitHub 提交失败（'+response.status+'）。');
+      error.status = response.status;
+      throw error;
+    }
+    return raw ? new Uint8Array(await response.arrayBuffer()) : response.json();
+  };
+}
+
+export async function publishMonitorBatch({batch,password,github,progress=()=>{}}) {
+  let passwordKey;
+  let passwordSalt;
+  for (let attempt=0;attempt<3;attempt++) {
+    progress(attempt ? '仓库已有新提交，正在合并到最新版本…' : '正在读取线上数据并核对已确认的在校生…');
+    const {object:{sha:head}} = await github('/git/ref/heads/main');
+    if (!sha.test(head)) throw Error('无法读取 GitHub 主分支。');
+    const file = path => github('/contents/'+path+'?ref='+head,{raw:true});
+    const [base,archive,directory,rosterBytes] = await Promise.all([
+      github('/git/commits/'+head),file(archivePath),file(publicDirectory+'directory.bin'),
+      file('features/students/roster.json'),
+    ]);
+    if (archive.length<45 || directory.length<45) throw Error('线上监控文件格式异常。');
+    const salt = archive.subarray(0,16);
+    if (!passwordKey || !salt.every((value,index)=>value===passwordSalt[index])) {
+      passwordKey = await monitorDataKey(password,salt,['encrypt','decrypt']);
+      passwordSalt = salt;
+    }
+    let previous, index;
+    try {
+      [previous,index] = await Promise.all([
+        decryptMonitorData('snapshot.bin',archive,passwordKey),
+        decryptMonitorData('directory.bin',directory,passwordKey),
+      ]);
+    } catch (error) {
+      if (error.name==='OperationError') throw Error('监控平台访问密码不正确，或线上数据正在切换。');
+      throw error;
+    }
+    const roster = JSON.parse(new TextDecoder().decode(rosterBytes));
+    const {snapshot,stats} = await mergeMonitorBatch(previous,roster,batch,monitorDigest);
+    if (!stats.updated) return {stats};
+    const scope = buildVolunteerCampusScope(snapshot,roster);
+    const prepared = await planVolunteerMonitorView(snapshot,scope,index,monitorDigest);
+    const oldNames = new Set([...Object.values(index.chunks),...(index.previousFiles || [])]);
+    const retained = new Set([...prepared.records.keys(),...prepared.index.previousFiles]);
+    const writes = [[archivePath,'snapshot.bin',snapshot],
+      [publicDirectory+'directory.bin','directory.bin',prepared.index],
+      [publicDirectory+'campus-scope.bin','campus-scope.bin',scope]];
+    for (const [name,rows] of prepared.records) {
+      if (!oldNames.has(name)) writes.push([publicDirectory+'records/'+name,'records/'+name,rows]);
+    }
+    progress('正在加密并提交 '+stats.updated+' 人的时长明细…');
+    const tree = [];
+    for (const [path,name,value] of writes) {
+      const bytes = await encodeMonitorBytes(name,value,salt,passwordKey);
+      const {sha:blobSha} = await github('/git/blobs',{method:'POST',data:{content:toBase64(bytes),encoding:'base64'}});
+      if (!sha.test(blobSha)) throw Error('GitHub 未返回有效的文件版本。');
+      tree.push({path,mode:'100644',type:'blob',sha:blobSha});
+    }
+    for (const name of oldNames) {
+      if (chunkName.test(name) && !retained.has(name)) {
+        tree.push({path:publicDirectory+'records/'+name,mode:'100644',type:'blob',sha:null});
+      }
+    }
+    const newTree = await github('/git/trees',{method:'POST',data:{base_tree:base.tree.sha,tree}});
+    const commit = await github('/git/commits',{method:'POST',data:{
+      message:'同步学生志愿时长监控',tree:newTree.sha,parents:[head],
+    }});
+    try {
+      await github('/git/refs/heads/main',{method:'PATCH',data:{sha:commit.sha,force:false}});
+      return {stats,capturedAt:snapshot.capturedAt,key:passwordKey};
+    } catch (error) {
+      if (![409,422].includes(error.status) || attempt===2) throw error;
+      const {object} = await github('/git/ref/heads/main');
+      if (object.sha===commit.sha) return {stats,capturedAt:snapshot.capturedAt,key:passwordKey};
+      if (object.sha===head) throw error;
+    }
+  }
+}

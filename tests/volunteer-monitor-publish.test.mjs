@@ -1,0 +1,114 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createMonitorProtection } from '../scripts/volunteer-monitor-protection.mjs';
+import { buildVolunteerCampusScope } from '../features/volunteer-monitor/campus-scope.mjs';
+import { planVolunteerMonitorView } from '../features/volunteer-monitor/view-model.mjs';
+import { mergeMonitorBatch, publishGroup } from '../features/volunteer-monitor/publish-model.mjs';
+import { monitorDigest, publishMonitorBatch } from '../features/volunteer-monitor/publish-api.mjs';
+
+const first = '2026-11-11T00:00:00Z';
+const second = '2026-11-12T00:00:00Z';
+const next = '2026-11-13T00:00:00Z';
+const group = publishGroup;
+const protectedArchive = '.sync/volunteer-monitor-snapshot.bin';
+const directory = 'public/volunteer-monitor/directory.bin';
+const key = async id => (await monitorDigest('buaa-published-hours\u0000'+id)).slice(0,24);
+const commitId = n => n.toString(16).padStart(40,'0');
+
+async function fixture() {
+  const ids = await Promise.all(['one','two','unknown'].map(key));
+  const roster = {date:'2026-11-10',records:[
+    ['02600001','王一','第一学院',2026,'本科生','current'],
+    ['02600002','李二','第二学院',2026,'本科生','current'],
+    ['02600003','陈三','第二学院',2026,'本科生','current'],
+  ]};
+  const previous = {schema:1,group,capturedAt:first,latest:first,members:[
+    [ids[0],'王一',19,first,[['原活动','2026-11-10',3,'原录入团体','原活动ID','原发布单位']]],
+    [ids[1],'李二',20,first,[['其他活动','2026-11-10',7]]],
+    [ids[2],'陈三',20,first,[]],
+  ],links:[[ids[0],'02600001','cup-number'],[ids[1],'02600002','cup-number']],changes:[]};
+  const records = [['原活动','2026-11-10',3],['新活动','2026-11-11',20]];
+  const batch = {group,members:[
+    ['one','王一',second,records],
+    ['two','李二',first,[]],
+    ['unknown','陈三',second,[['不发布','2026-11-11',5]]],
+  ],unverified:1};
+  return {ids,roster,previous,batch};
+}
+
+test('publication merges only fresh confirmed students and retains earlier activity metadata',async ()=>{
+  const {ids,roster,previous,batch} = await fixture();
+  const {snapshot,stats} = await mergeMonitorBatch(previous,roster,batch,monitorDigest,new Date(next));
+  assert.deepEqual(stats,{updated:1,unlinked:1,stale:1,invalid:1});
+  assert.deepEqual(snapshot.members[0],[ids[0],'王一',19,second,[
+    ['原活动','2026-11-10',3,'原录入团体','原活动ID','原发布单位'],
+    ['新活动','2026-11-11',20,'','',''],
+  ]]);
+  assert.deepEqual(snapshot.members.slice(1),previous.members.slice(1));
+  assert.deepEqual(snapshot.links,previous.links);
+  assert.equal(snapshot.changes.length,1);
+  assert.equal(snapshot.changes[0][1],'新活动');
+  const behavior = await mergeMonitorBatch(previous,roster,{
+    group,members:[['one','王一',second,[['Bad','2026-02-30',1]]]],
+  },monitorDigest,new Date(next));
+  assert.equal(behavior.stats.invalid,1);
+  assert.equal(behavior.stats.updated,0);
+});
+
+test('publication remerges on a concurrent push and commits only encrypted monitor data',async ()=>{
+  const {roster,previous,batch,ids} = await fixture();
+  const protection = createMonitorProtection('fixture-password',Buffer.alloc(16,2));
+  const newPrevious = {...previous,members:[
+    previous.members[0],[ids[1],'李二',20,next,[['另一台电脑提交','2026-11-10',8]]],previous.members[2],
+  ]};
+  const buildFiles = async snapshot => {
+    const scope = buildVolunteerCampusScope(snapshot,roster);
+    const {index} = await planVolunteerMonitorView(snapshot,scope,null,monitorDigest);
+    return [protection.encode('snapshot.bin',snapshot),protection.encode('directory.bin',index)];
+  };
+  const versions = [await buildFiles(previous),await buildFiles(newPrevious)];
+  let head = 0;
+  let serial = 100;
+  const blobs = new Map();
+  const trees = [];
+  const commits = [];
+  const github = async (endpoint, options={}) => {
+    const {data} = options;
+    if (endpoint==='/git/ref/heads/main') return {object:{sha:commitId(head+1)}};
+    if (endpoint.startsWith('/git/commits/')) return {tree:{sha:commitId(60+head)}};
+    if (endpoint.startsWith('/contents/')) {
+      assert.ok(endpoint.endsWith('?ref='+commitId(head+1)));
+      if (endpoint.includes(protectedArchive)) return versions[head][0];
+      if (endpoint.includes(directory)) return versions[head][1];
+      return new TextEncoder().encode(JSON.stringify(roster));
+    }
+    if (endpoint==='/git/blobs') {
+      const id = commitId(++serial);
+      blobs.set(id,Buffer.from(data.content,'base64'));
+      return {sha:id};
+    }
+    if (endpoint==='/git/trees') {
+      trees.push(data);
+      return {sha:commitId(++serial)};
+    }
+    if (endpoint==='/git/commits') {
+      commits.push(data);
+      return {sha:commitId(++serial)};
+    }
+    assert.equal(endpoint,'/git/refs/heads/main');
+    assert.equal(data.force,false);
+    if (!head++) throw Object.assign(new Error('concurrent update'),{status:422});
+    return {};
+  };
+  const result = await publishMonitorBatch({batch,password:'fixture-password',github});
+  assert.equal(result.stats.updated,1);
+  assert.equal(commits.length,2);
+  assert.deepEqual(commits.map(commit=>commit.parents[0]),[commitId(1),commitId(2)]);
+  const staged = trees[1].tree;
+  const final = protection.decode('snapshot.bin',blobs.get(staged.find(file=>file.path===protectedArchive).sha));
+  assert.equal(final.members[0][4][1][0],'新活动');
+  assert.equal(final.members[1][4][0][0],'另一台电脑提交');
+  const view = protection.decode('directory.bin',blobs.get(staged.find(file=>file.path===directory).sha));
+  assert.equal(view.students.length,2);
+  for (const file of staged) assert.ok(file.path===protectedArchive || file.path.startsWith('public/volunteer-monitor/'));
+});

@@ -9,7 +9,7 @@ async function monitorDataBytes(base, name, options) {
   return bytes;
 }
 
-async function decryptMonitorData(name, bytes, key) {
+export async function decryptMonitorData(name, bytes, key) {
   const compressed = await crypto.subtle.decrypt({
     name:'AES-GCM', iv:bytes.subarray(16,28), additionalData:monitorEncoding.encode(name),
   },key,bytes.subarray(28));
@@ -17,12 +17,16 @@ async function decryptMonitorData(name, bytes, key) {
   return new Response(json).json();
 }
 
+export async function monitorDataKey(password, salt, usages) {
+  const material = await crypto.subtle.importKey('raw',monitorEncoding.encode(password),'PBKDF2',false,['deriveKey']);
+  return crypto.subtle.deriveKey({
+    name:'PBKDF2',salt,iterations:monitorKeyIterations,hash:'SHA-256',
+  }, material, {name:'AES-GCM',length:256},false,usages);
+}
+
 export async function unlockMonitorData(base, name, password) {
   const bytes = await monitorDataBytes(base,name,{cache:'no-cache'});
-  const material = await crypto.subtle.importKey('raw',monitorEncoding.encode(password),'PBKDF2',false,['deriveKey']);
-  const key = await crypto.subtle.deriveKey({
-    name:'PBKDF2',salt:bytes.subarray(0,16),iterations:monitorKeyIterations,hash:'SHA-256',
-  }, material, {name:'AES-GCM',length:256},false,['decrypt']);
+  const key = await monitorDataKey(password,bytes.subarray(0,16),['decrypt']);
   return {key,value:await decryptMonitorData(name,bytes,key)};
 }
 

@@ -237,6 +237,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     buttons.start.disabled = active || !pageReady || (target && (!run?.members.length || matchRequired)) ||
       (run != null && done === run.members.length);
     buttons.export.disabled = active || !pageReady || !run || matchRequired;
+    buttons.publish.disabled = active || !pageReady || !done || matchRequired;
     buttons.review.disabled = active || !pageReady || !run?.members.length || matchRequired;
     buttons.new.disabled = active || !pageReady || !run || done !== run.members.length;
     field('file').disabled = field('sheet').disabled = field('mode').disabled = active;
@@ -484,6 +485,46 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
   };
   const numberOrBlank = value => cleanDetailField(value) !== '' && Number.isFinite(Number(value)) ? Number(value) : '';
 
+  function verifiedNameForExport(member,official) {
+    const priorName = !cleanDetailField(official?.name) && !cleanDetailField(member.name)
+      ? cleanDetailField(member.verifiedName) : '';
+    return fullDetailName(member,official) || priorName;
+  }
+
+  async function stageMonitorBatch(id) {
+    const run = await loadRun(currentScope());
+    const site = await siteApi();
+    if (!run || run.groupId !== site.groupId) throw Error('请先完成本团体的明细采集。');
+    const snapshots = await dbRequest(storeFor(run),store=>store.index('runId').getAll(sameRun(run.id)));
+    const results = new Map(snapshots.map(snapshot=>[snapshot.uid,snapshot]));
+    if (!results.size) throw Error('本轮还没有已采集的明细。');
+    const {entries} = await officialWorkbook(site);
+    const members = [];
+    let unverified = 0;
+    for (const member of run.members) {
+      const result = results.get(member.uid);
+      if (!result) continue;
+      const name = verifiedNameForExport(member,entries.get(member.number));
+      if (!name) {
+        unverified++;
+        continue;
+      }
+      members.push([member.uid,name,result.checkedAt,result.records.map(row=>[row.name,row.date,row.hours])]);
+    }
+    site.check();
+    if (!members.length) throw Error('本轮已采集人员的完整姓名均未核实。');
+    const json = new Blob([JSON.stringify({group:groupName,members,unverified})]);
+    const compressed = new Uint8Array(await new Response(
+      json.stream().pipeThrough(new CompressionStream('gzip')),
+    ).arrayBuffer());
+    const parts = [];
+    for (let offset=0;offset<compressed.length;offset+=16384) {
+      parts.push(String.fromCharCode(...compressed.subarray(offset,offset+16384)));
+    }
+    await GM.setValue(monitorTransferKey(id),{state:'ready',payload:btoa(parts.join(''))});
+    status('已准备 '+members.length+' 人的时长明细。请在监控发布页确认同步。');
+  }
+
   async function exportDetails() {
     const run = await loadRun(currentScope());
     if (!run) throw Error('请先读取本团体名单。');
@@ -505,10 +546,9 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     let completedCount = 0;
     for (const member of run.members) {
       const official = entries.get(member.number);
-      const priorName = !cleanDetailField(official?.name) && !cleanDetailField(member.name)
-        ? cleanDetailField(member.verifiedName) : '';
-      const name = fullDetailName(member,official) || priorName;
-      const nameSource = cleanDetailField(official?.name) ? '官网正式成员表' : priorName ? '此前已核验' : '官网成员页';
+      const name = verifiedNameForExport(member,official);
+      const nameSource = cleanDetailField(official?.name) ? '官网正式成员表' :
+        cleanDetailField(member.name) ? '官网成员页' : '此前已核验';
       if (!name) {
         issues.push([member.targetRow || '','',member.number,'官网完整姓名无法核实，未纳入导出明细']);
         continue;
@@ -604,9 +644,14 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     }
   }
 
-  field('mode').addEventListener('change',()=>{status('');void info().catch(error=>status(error.message));});
+  field('mode').addEventListener('change',()=>{
+    field('publish-next').hidden = true;
+    status('');
+    void info().catch(error=>status(error.message));
+  });
   field('file').addEventListener('change',async ()=>{
     const readId = ++targetReadId;
+    field('publish-next').hidden = true;
     selectedFile = null;
     field('sheet-label').hidden = true;
     targetFileChanged = Boolean(field('file').files[0]);
@@ -638,6 +683,28 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     status('正在保存已完成的记录并暂停。');
   });
   buttons.export.addEventListener('click',()=>locked(exportDetails));
+  buttons.publish.addEventListener('click',()=>{
+    const id = (Date.now()+1800000)+'-'+crypto.randomUUID();
+    const url = monitorPublishPage+'#'+id;
+    const next = field('publish-next');
+    next.querySelector('a').href = url;
+    next.hidden = false;
+    window.open(url,'_blank','noopener,noreferrer');
+    void locked(async ()=>{
+      status('正在核验姓名并准备同步批次…');
+      try {
+        const keys = await GM.listValues();
+        await Promise.all(keys.filter(key=>key.startsWith(monitorTransferPrefix) &&
+          monitorTransferExpiry(key)<Date.now()).map(key=>GM.deleteValue(key)));
+        await GM.setValue(monitorTransferKey(id),{state:'pending'});
+        await stageMonitorBatch(id);
+      } catch (error) {
+        await GM.setValue(monitorTransferKey(id),{state:'error',message:error.message});
+        throw error;
+      }
+    });
+  });
+
   buttons.review.addEventListener('click',()=>locked(async ()=>captureReview(await siteApi()),true));
 
   const autoInterval = 3 * 60 * 1000;

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         志愿北京 · 批量录入助手
 // @namespace    buaa-volunteer-tools
-// @version      0.11.0
+// @version      0.12.0
 // @description  在一个工作台中添加团体和活动志愿者、录入时长，按目标名单采集个人志愿服务明细。
 // @match        https://www.bv2008.cn/*
 // @match        https://bv2008.cn/*
@@ -14,6 +14,8 @@
 // @grant        unsafeWindow
 // @grant        GM.getValue
 // @grant        GM.setValue
+// @grant        GM.deleteValue
+// @grant        GM.listValues
 // @grant        GM_registerMenuCommand
 // ==/UserScript==
 // The MIT License (MIT)
@@ -837,12 +839,16 @@ async function decryptMonitorData(name, bytes, key) {
   return new Response(json).json();
 }
 
+async function monitorDataKey(password, salt, usages) {
+  const material = await crypto.subtle.importKey('raw',monitorEncoding.encode(password),'PBKDF2',false,['deriveKey']);
+  return crypto.subtle.deriveKey({
+    name:'PBKDF2',salt,iterations:monitorKeyIterations,hash:'SHA-256',
+  }, material, {name:'AES-GCM',length:256},false,usages);
+}
+
 async function unlockMonitorData(base, name, password) {
   const bytes = await monitorDataBytes(base,name,{cache:'no-cache'});
-  const material = await crypto.subtle.importKey('raw',monitorEncoding.encode(password),'PBKDF2',false,['deriveKey']);
-  const key = await crypto.subtle.deriveKey({
-    name:'PBKDF2',salt:bytes.subarray(0,16),iterations:monitorKeyIterations,hash:'SHA-256',
-  }, material, {name:'AES-GCM',length:256},false,['decrypt']);
+  const key = await monitorDataKey(password,bytes.subarray(0,16),['decrypt']);
   return {key,value:await decryptMonitorData(name,bytes,key)};
 }
 
@@ -895,7 +901,35 @@ function findStudents(records, {query, year, stage, source}) {
 
 return validateRoster;
 })();
+const monitorTransferPrefix = 'buaa-monitor-publish-draft-v1:';
+const monitorTransferKey = id => monitorTransferPrefix+id;
+const monitorTransferExpiry = key => Number(key.slice(monitorTransferPrefix.length).split('-')[0]);
+const validMonitorTransfer = id => /^\d{13}-[0-9a-f-]{36}$/.test(id || '');
+const monitorPublishPage = 'https://liuhaoyuray.github.io/buaa-team-schedule-2026/volunteer-monitor/publish.html';
+
 function openVolunteerMonitorBridge() {
+  if (location.href.split(/[?#]/)[0] === monitorPublishPage && window.top === window.self) {
+    document.addEventListener('buaa-monitor-publish-request', async event => {
+      let message;
+      try { message = JSON.parse(event.detail); } catch { return; }
+      const {id,type} = message || {};
+      if (!validMonitorTransfer(id) || !['read','clear'].includes(type)) return;
+      const reply = data => document.dispatchEvent(new CustomEvent('buaa-monitor-publish-result',{
+        detail:JSON.stringify({id,type,...data}),
+      }));
+      try {
+        const key = monitorTransferKey(id);
+        if (monitorTransferExpiry(key) < Date.now() || type==='clear') {
+          await GM.deleteValue(key);
+          return reply({state:'cleared'});
+        }
+        return reply(await GM.getValue(key) || {state:'missing'});
+      } catch {
+        reply({state:'error',message:'无法读取篡改猴中的采集批次。'});
+      }
+    });
+    return;
+  }
   document.addEventListener('buaa-volunteer-monitor-request', async event => {
     let message;
     try { message = JSON.parse(event.detail); } catch { return; }
@@ -4390,7 +4424,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
   }
 
   const panel = document.createElement('section');
-  panel.innerHTML = "<main class=\"detail-workspace\">\n  <header class=\"tool-intro\"><h2>志愿服务明细</h2><p class=\"hint\">核对本团体成员，采集个人志愿时长，并导出明细和核对记录。</p></header>\n  <section class=\"card\">\n    <h3>采集范围</h3>\n    <div class=\"actions\">\n      <label for=\"detail-mode\">范围</label>\n      <select id=\"detail-mode\"><option value=\"target\">匹配目标名单</option><option value=\"group\">全团正式成员</option></select>\n      <button type=\"button\" data-action=\"go\">前往正式成员页</button>\n    </div>\n    <div data-target-only>\n      <label for=\"detail-file\">目标名单 Excel</label>\n      <input id=\"detail-file\" type=\"file\" accept=\".xlsx\">\n      <label id=\"detail-sheet-label\" hidden>工作表 <select id=\"detail-sheet\"></select></label>\n      <p class=\"hint\">按志愿者编号或完整姓名匹配。重名可补充志愿者编号或手机号，原表中的学号和学院会随结果保留。</p>\n      <div class=\"actions\"><button type=\"button\" data-action=\"match\">读取并匹配名单</button></div>\n    </div>\n  </section>\n  <section class=\"card\">\n    <h3>采集与导出</h3>\n    <p id=\"detail-progress\" class=\"detail-progress\"></p>\n    <p id=\"detail-status\" role=\"status\" aria-live=\"polite\"></p>\n    <div class=\"actions\">\n      <button type=\"button\" class=\"primary\" data-action=\"start\">开始或继续采集</button>\n      <button type=\"button\" data-action=\"pause\">暂停</button>\n      <button type=\"button\" data-action=\"export\">导出明细</button>\n      <button type=\"button\" data-action=\"review\">补采个人资料</button>\n      <button type=\"button\" data-action=\"new\" data-group-only>新一轮全团采集</button>\n    </div>\n  </section>\n  <section class=\"card\" id=\"detail-unmatched\" hidden>\n    <h3>匹配待核对</h3>\n    <p class=\"hint\" id=\"detail-unmatched-note\"></p>\n    <div class=\"table-wrap\"><table><thead><tr><th>原表行号</th><th>姓名</th><th>志愿者编号</th><th>原因</th></tr></thead><tbody id=\"detail-unmatched-rows\"></tbody></table></div>\n  </section>\n</main>";
+  panel.innerHTML = "<main class=\"detail-workspace\">\n  <header class=\"tool-intro\"><h2>志愿服务明细</h2><p class=\"hint\">核对本团体成员，采集个人志愿时长，并导出明细和核对记录。</p></header>\n  <section class=\"card\">\n    <h3>采集范围</h3>\n    <div class=\"actions\">\n      <label for=\"detail-mode\">范围</label>\n      <select id=\"detail-mode\"><option value=\"target\">匹配目标名单</option><option value=\"group\">全团正式成员</option></select>\n      <button type=\"button\" data-action=\"go\">前往正式成员页</button>\n    </div>\n    <div data-target-only>\n      <label for=\"detail-file\">目标名单 Excel</label>\n      <input id=\"detail-file\" type=\"file\" accept=\".xlsx\">\n      <label id=\"detail-sheet-label\" hidden>工作表 <select id=\"detail-sheet\"></select></label>\n      <p class=\"hint\">按志愿者编号或完整姓名匹配。重名可补充志愿者编号或手机号，原表中的学号和学院会随结果保留。</p>\n      <div class=\"actions\"><button type=\"button\" data-action=\"match\">读取并匹配名单</button></div>\n    </div>\n  </section>\n  <section class=\"card\">\n    <h3>采集、导出与同步</h3>\n    <p id=\"detail-progress\" class=\"detail-progress\"></p>\n    <p id=\"detail-status\" role=\"status\" aria-live=\"polite\"></p>\n    <div class=\"actions\">\n      <button type=\"button\" class=\"primary\" data-action=\"start\">开始或继续采集</button>\n      <button type=\"button\" data-action=\"pause\">暂停</button>\n      <button type=\"button\" data-action=\"export\">导出明细</button>\n      <button type=\"button\" data-action=\"publish\" disabled>同步到监控平台</button>\n      <button type=\"button\" data-action=\"review\">补采个人资料</button>\n      <button type=\"button\" data-action=\"new\" data-group-only>新一轮全团采集</button>\n    </div>\n    <p id=\"detail-publish-next\" hidden><a target=\"_blank\" rel=\"noopener noreferrer\">打开监控发布页</a></p>\n  </section>\n  <section class=\"card\" id=\"detail-unmatched\" hidden>\n    <h3>匹配待核对</h3>\n    <p class=\"hint\" id=\"detail-unmatched-note\"></p>\n    <div class=\"table-wrap\"><table><thead><tr><th>原表行号</th><th>姓名</th><th>志愿者编号</th><th>原因</th></tr></thead><tbody id=\"detail-unmatched-rows\"></tbody></table></div>\n  </section>\n</main>";
   const field = id => panel.querySelector('#detail-'+id);
   const message = field('status');
   const buttons = Object.fromEntries([...panel.querySelectorAll('[data-action]')].map(button => [button.dataset.action,button]));
@@ -4409,6 +4443,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     buttons.start.disabled = active || !pageReady || (target && (!run?.members.length || matchRequired)) ||
       (run != null && done === run.members.length);
     buttons.export.disabled = active || !pageReady || !run || matchRequired;
+    buttons.publish.disabled = active || !pageReady || !done || matchRequired;
     buttons.review.disabled = active || !pageReady || !run?.members.length || matchRequired;
     buttons.new.disabled = active || !pageReady || !run || done !== run.members.length;
     field('file').disabled = field('sheet').disabled = field('mode').disabled = active;
@@ -4656,6 +4691,46 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
   };
   const numberOrBlank = value => cleanDetailField(value) !== '' && Number.isFinite(Number(value)) ? Number(value) : '';
 
+  function verifiedNameForExport(member,official) {
+    const priorName = !cleanDetailField(official?.name) && !cleanDetailField(member.name)
+      ? cleanDetailField(member.verifiedName) : '';
+    return fullDetailName(member,official) || priorName;
+  }
+
+  async function stageMonitorBatch(id) {
+    const run = await loadRun(currentScope());
+    const site = await siteApi();
+    if (!run || run.groupId !== site.groupId) throw Error('请先完成本团体的明细采集。');
+    const snapshots = await dbRequest(storeFor(run),store=>store.index('runId').getAll(sameRun(run.id)));
+    const results = new Map(snapshots.map(snapshot=>[snapshot.uid,snapshot]));
+    if (!results.size) throw Error('本轮还没有已采集的明细。');
+    const {entries} = await officialWorkbook(site);
+    const members = [];
+    let unverified = 0;
+    for (const member of run.members) {
+      const result = results.get(member.uid);
+      if (!result) continue;
+      const name = verifiedNameForExport(member,entries.get(member.number));
+      if (!name) {
+        unverified++;
+        continue;
+      }
+      members.push([member.uid,name,result.checkedAt,result.records.map(row=>[row.name,row.date,row.hours])]);
+    }
+    site.check();
+    if (!members.length) throw Error('本轮已采集人员的完整姓名均未核实。');
+    const json = new Blob([JSON.stringify({group:groupName,members,unverified})]);
+    const compressed = new Uint8Array(await new Response(
+      json.stream().pipeThrough(new CompressionStream('gzip')),
+    ).arrayBuffer());
+    const parts = [];
+    for (let offset=0;offset<compressed.length;offset+=16384) {
+      parts.push(String.fromCharCode(...compressed.subarray(offset,offset+16384)));
+    }
+    await GM.setValue(monitorTransferKey(id),{state:'ready',payload:btoa(parts.join(''))});
+    status('已准备 '+members.length+' 人的时长明细。请在监控发布页确认同步。');
+  }
+
   async function exportDetails() {
     const run = await loadRun(currentScope());
     if (!run) throw Error('请先读取本团体名单。');
@@ -4677,10 +4752,9 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     let completedCount = 0;
     for (const member of run.members) {
       const official = entries.get(member.number);
-      const priorName = !cleanDetailField(official?.name) && !cleanDetailField(member.name)
-        ? cleanDetailField(member.verifiedName) : '';
-      const name = fullDetailName(member,official) || priorName;
-      const nameSource = cleanDetailField(official?.name) ? '官网正式成员表' : priorName ? '此前已核验' : '官网成员页';
+      const name = verifiedNameForExport(member,official);
+      const nameSource = cleanDetailField(official?.name) ? '官网正式成员表' :
+        cleanDetailField(member.name) ? '官网成员页' : '此前已核验';
       if (!name) {
         issues.push([member.targetRow || '','',member.number,'官网完整姓名无法核实，未纳入导出明细']);
         continue;
@@ -4776,9 +4850,14 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     }
   }
 
-  field('mode').addEventListener('change',()=>{status('');void info().catch(error=>status(error.message));});
+  field('mode').addEventListener('change',()=>{
+    field('publish-next').hidden = true;
+    status('');
+    void info().catch(error=>status(error.message));
+  });
   field('file').addEventListener('change',async ()=>{
     const readId = ++targetReadId;
+    field('publish-next').hidden = true;
     selectedFile = null;
     field('sheet-label').hidden = true;
     targetFileChanged = Boolean(field('file').files[0]);
@@ -4810,6 +4889,28 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     status('正在保存已完成的记录并暂停。');
   });
   buttons.export.addEventListener('click',()=>locked(exportDetails));
+  buttons.publish.addEventListener('click',()=>{
+    const id = (Date.now()+1800000)+'-'+crypto.randomUUID();
+    const url = monitorPublishPage+'#'+id;
+    const next = field('publish-next');
+    next.querySelector('a').href = url;
+    next.hidden = false;
+    window.open(url,'_blank','noopener,noreferrer');
+    void locked(async ()=>{
+      status('正在核验姓名并准备同步批次…');
+      try {
+        const keys = await GM.listValues();
+        await Promise.all(keys.filter(key=>key.startsWith(monitorTransferPrefix) &&
+          monitorTransferExpiry(key)<Date.now()).map(key=>GM.deleteValue(key)));
+        await GM.setValue(monitorTransferKey(id),{state:'pending'});
+        await stageMonitorBatch(id);
+      } catch (error) {
+        await GM.setValue(monitorTransferKey(id),{state:'error',message:error.message});
+        throw error;
+      }
+    });
+  });
+
   buttons.review.addEventListener('click',()=>locked(async ()=>captureReview(await siteApi()),true));
 
   const autoInterval = 3 * 60 * 1000;
@@ -5079,7 +5180,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
 
 (() => {
   if (document.getElementById('buaa-volunteer-batch-panel')) return;
-  const version = "0.11.0";
+  const version = "0.12.0";
   const host = document.createElement('div');
   host.id = 'buaa-volunteer-batch-panel';
   host.style.cssText = 'position:fixed;right:14px;top:68px;z-index:2147483000;max-width:calc(100vw - 28px)';
