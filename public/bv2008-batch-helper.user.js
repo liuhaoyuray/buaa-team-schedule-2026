@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         志愿北京 · 批量录入助手
 // @namespace    buaa-volunteer-tools
-// @version      0.13.0
+// @version      0.13.1
 // @description  在一个工作台中添加团体和活动志愿者、录入时长，按目标名单采集个人志愿服务明细。
 // @match        https://www.bv2008.cn/*
 // @match        https://bv2008.cn/*
@@ -4204,6 +4204,59 @@ function matchDetailTargets(targets, members, officialRows) {
   return {matches,issues};
 }
 
+const detailOperations = {
+  roster:'读取正式成员名单',
+  details:'读取个人时长明细',
+  rosterStatus:'查询正式成员表导出状态',
+  rosterExport:'申请生成正式成员表',
+  rosterDownload:'下载正式成员表',
+  memberProfile:'读取个人档案',
+  memberService:'读取志愿服务汇总',
+};
+
+function detailApiEnvelope(response) {
+  if (response && typeof response==='object' && !Object.hasOwn(response,'success') &&
+      response.data && typeof response.data==='object' && Object.hasOwn(response.data,'success')) {
+    return response.data;
+  }
+  return response;
+}
+
+function detailErrorText(value) {
+  if (typeof value!=='string' || /<\/?(?:html|body|head|script)\b/i.test(value)) return '';
+  return value.replace(/https?:\/\/\S+/gi,'[链接]')
+    .replace(/\bBearer\s+\S+/gi,'[凭据]')
+    .replace(/\b[A-Za-z0-9_-]{16,}\b/g,'[已隐藏]')
+    .replace(/\b\d{11}[0-9Xx]*\b/g,'[已隐藏]')
+    .replace(/\s+/g,' ').trim().slice(0,140);
+}
+
+function detailErrorCode(value) {
+  const candidate = String(value ?? '');
+  return /^[0-9a-z_-]{1,18}$/i.test(candidate) ? candidate : '';
+}
+
+function detailApiError(method,params,response,exception) {
+  const body = detailApiEnvelope(exception?.response?.data ?? response);
+  const result = body?.data;
+  const http = detailErrorCode(exception?.response?.status ?? (body !== response ? response?.status : ''));
+  const codes = [result?.resultCode,body?.resultCode,result?.code,body?.code,response?.code,exception?.code,http,body?.status]
+    .map(detailErrorCode).filter(code=>code && !['0','200','SUCCESS'].includes(code.toUpperCase()));
+  const code = codes[0] || '';
+  const text = [result?.resultMsg,result?.resultMessage,result?.message,result?.msg,body?.resultMsg,body?.resultMessage,
+    body?.message,body?.msg,result?.errorMessage,body?.errorMessage,typeof body==='string'?body:'',exception?.message].map(detailErrorText).find(Boolean) || '';
+  const operation = detailOperations[method] || '请求志愿北京';
+  const page = Number(params?.pageNo);
+  const place = Number.isSafeInteger(page) && page>0 ? '（第 '+page+' 页）' : '';
+  const explanation = text || (response == null && !exception ? '官网没有返回数据' : '官网未说明失败原因');
+  const error = Error(operation+place+'失败。'+explanation+(code ? '（代码 '+code+'）' : ''));
+  error.code = code;
+  error.limited = http==='429' || codes.includes('429');
+  error.authorization = ['401','403'].includes(http) || codes.some(value=>['401','403'].includes(value)) ||
+    /(?:请先登录|未登录|登录(?:状态|信息)?(?:已)?(?:过期|失效)|请重新登录)/.test(text);
+  return error;
+}
+
 function createVolunteerDetailSync(JSZip, canAutoSync) {
   const hostName = 'www.bv2008.cn';
   const groupName = '北京航空航天大学志愿者联合会';
@@ -4319,6 +4372,14 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     return {items, total};
   }
 
+  function rejectSite(method,params,response,exception) {
+    if (stop) throw Error(pauseReason);
+    const error = detailApiError(method,params,response,exception);
+    if (error.limited) pause('志愿北京限制了请求频率。进度已保留，请稍后继续。');
+    if (error.authorization) pause('志愿北京登录或团体权限有变化。进度已保留，重新进入团体后台后可继续。');
+    throw error;
+  }
+
   async function request(site, method, params) {
     if (stop) throw Error(pauseReason);
     const now = performance.now();
@@ -4327,21 +4388,26 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     if (slot > now) await new Promise(resolve => setTimeout(resolve, slot - now));
     if (stop) throw Error(pauseReason);
     site.check();
+    let response;
     try {
-      const response = await site[method](params);
-      site.check();
-      if (!response?.success) {
-        const error = Error('官网未返回成功。');
-        error.code = String(response?.code ?? response?.data?.resultCode ?? response?.status ?? '');
-        throw error;
-      }
-      return response.data?.resultData ?? (method === 'memberService' ? response.data : undefined);
+      response = await site[method](params);
     } catch (error) {
-      const code = String(error.response?.status ?? error.code ?? '');
-      if (code === '429') pause('官网限制了请求频率。已保存进度，请稍后继续。');
-      if (code === '401' || code === '403') pause('登录或团体权限有变化。重新进入团体后台后可继续。');
-      throw error;
+      rejectSite(method,params,null,error);
     }
+    site.check();
+    if (method==='rosterDownload') {
+      const file = typeof response?.arrayBuffer==='function' ? response : response?.data;
+      if (typeof file?.arrayBuffer!=='function') rejectSite(method,params,response);
+      if (/json/i.test(file.type)) {
+        const body = await file.text().then(text=>JSON.parse(text)).catch(()=>null);
+        rejectSite(method,params,body);
+      }
+      if (!file.size || /text\/html/i.test(file.type)) throw Error('下载正式成员表失败。官网没有返回 Excel 文件。');
+      return file;
+    }
+    const result = detailApiEnvelope(response);
+    if (result?.success!==true && result?.success!=='true') rejectSite(method,params,response);
+    return result.data?.resultData ?? (method==='memberService' ? result.data : undefined);
   }
 
   async function retry(action) {
@@ -4485,7 +4551,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     const previous = await loadRun('target');
     const members = await listMembers(site);
     status('正在读取官网正式成员表并核对姓名。');
-    const {entries} = await officialWorkbook(site,members);
+    const {entries,warning} = await preferredOfficialWorkbook(site,members);
     const {matches,issues} = matchDetailTargets(targets,members,entries);
     const same = previous?.groupId === site.groupId && previous.members.length===matches.length &&
       previous.members.every((member,i)=>member.uid===matches[i].uid && member.verifiedName===matches[i].verifiedName);
@@ -4495,7 +4561,8 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
       inputName:selectedFile.name, sheet:sheet.name, members:matches, issues, listed:targets.length,
     });
     targetFileChanged = false;
-    status('匹配完成。已匹配 ' + matches.length + ' 人，待核对 ' + issues.length + ' 条。');
+    status('匹配完成。已匹配 ' + matches.length + ' 人，待核对 ' + issues.length + ' 条。' +
+      (warning ? ' '+warning+' 本次仅使用可核实的信息。' : ''));
   }
 
   async function sync(site, refresh) {
@@ -4518,6 +4585,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     const failures = [];
     let done = existing.size;
     let next = 0;
+    let firstFailure;
     let fatal;
     status('正在同步个人时长：' + done + ' / ' + run.members.length);
     async function worker() {
@@ -4531,6 +4599,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
         } catch (error) {
           if (!stop) {
             failures.push(member.uid);
+            firstFailure ||= error.message;
             if (failures.length >= 12) {
               stop = true;
               pauseReason = '本轮多次读取失败，已暂停并保存成功记录。';
@@ -4542,10 +4611,10 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
       }
     }
     await Promise.all(Array.from({length: concurrency}, () => worker()));
-    if (fatal) status(pauseReason + ' ' + fatal.message);
+    if (fatal) status(pauseReason + ' ' + firstFailure);
     else if (stop) status(pauseReason + ' 已保存 ' + done + ' / ' + run.members.length + ' 人。');
     else status('已保存 ' + done + ' / ' + run.members.length + ' 人。' +
-      (failures.length ? '再次点击「开始或继续采集」可补采。' : '可以导出。'));
+      (failures.length ? '有 '+failures.length+' 人读取失败，可继续补采。'+firstFailure : '可以导出。'));
     if (!stop && done===run.members.length && queuedPublish) await handOffQueuedBatch(site,run);
   }
 
@@ -4649,6 +4718,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
   }
 
   let requestedRoster = null;
+  let recentWorkbook;
   async function requestNewOfficialRoster(site,taskId) {
     const recent = requestedRoster?.groupId === site.groupId && requestedRoster.taskId === taskId &&
       Date.now()-requestedRoster.at < 90000;
@@ -4661,16 +4731,26 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
 
   async function officialWorkbook(site, expected = []) {
     if (!site.rosterStatus || !site.rosterDownload || !site.rosterExport) throw Error('官网的正式成员导出入口有变化。');
+    const missingNames = entries => expected.some(member=>
+      member.number && !entries.has(member.number) && !cleanDetailField(member.name));
+    if (recentWorkbook?.groupId===site.groupId && Date.now()-recentWorkbook.at<300000 &&
+        !missingNames(recentWorkbook.entries)) {
+      site.check();
+      return {entries:recentWorkbook.entries};
+    }
     const task = await request(site,'rosterStatus',{});
     if (!task?.taskId) return requestNewOfficialRoster(site,'');
     if (String(task.status) !== '2') throw Error('官网正式成员表正在生成，文件就绪后请重试。');
-    site.check();
-    const blob = await site.rosterDownload({});
-    if (!blob?.arrayBuffer || blob.size > 20*1024*1024) throw Error('官网正式成员表格式异常。');
-    const data = await blob.arrayBuffer();
+    const blob = await request(site,'rosterDownload',{});
+    if (blob.size > 20*1024*1024) throw Error('官网正式成员表超过 20 MB。');
     const workbook = new ExcelJS.Workbook();
-    await workbook.xlsx.load(data);
+    try {
+      await workbook.xlsx.load(await blob.arrayBuffer());
+    } catch {
+      throw Error('官网返回的正式成员表无法打开。');
+    }
     const sheet = workbook.worksheets[0];
+    if (!sheet) throw Error('官网返回的正式成员表为空。');
     const header = new Map();
     sheet.getRow(1).eachCell((cell,column)=>header.set(cell.text.trim(),column));
     if (!header.has('姓名') || !header.has('志愿者编号')) throw Error('官网正式成员表缺少志愿者编号或姓名。');
@@ -4687,10 +4767,19 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
         hours:field(row,'用户总时长'),inGroup:field(row,'本团体时长'),
       });
     });
-    if (expected.some(member=>member.number && !entries.has(member.number) && !cleanDetailField(member.name))) {
-      return requestNewOfficialRoster(site,String(task.taskId));
-    }
+    recentWorkbook = {entries, groupId:site.groupId, at:Date.now()};
+    if (missingNames(entries)) return requestNewOfficialRoster(site,String(task.taskId));
     return {entries};
+  }
+
+  async function preferredOfficialWorkbook(site,expected) {
+    try {
+      return await officialWorkbook(site,expected);
+    } catch (error) {
+      if (stop) throw error;
+      const cached = recentWorkbook?.groupId===site.groupId && Date.now()-recentWorkbook.at<300000;
+      return {entries:cached ? recentWorkbook.entries : new Map(), warning:error.message};
+    }
   }
 
 
@@ -4712,7 +4801,8 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     const snapshots = await dbRequest(storeFor(run),store=>store.index('runId').getAll(sameRun(run.id)));
     const results = new Map(snapshots.map(snapshot=>[snapshot.uid,snapshot]));
     if (!results.size) throw Error('本轮还没有已采集的明细。');
-    const {entries} = await officialWorkbook(site);
+    const unresolved = run.members.some(member=>results.has(member.uid) && !verifiedNameForExport(member));
+    const {entries,warning} = unresolved ? await preferredOfficialWorkbook(site) : {entries:new Map()};
     const members = [];
     let unverified = 0;
     for (const member of run.members) {
@@ -4726,7 +4816,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
       members.push([member.uid,name,result.checkedAt,result.records.map(row=>[row.name,row.date,row.hours])]);
     }
     site.check();
-    if (!members.length) throw Error('本轮已采集人员的完整姓名均未核实。');
+    if (!members.length) throw Error('已采集人员的完整姓名尚未核实。'+(warning ? ' '+warning : ''));
     const json = new Blob([JSON.stringify({group:groupName,members,unverified})]);
     const compressed = new Uint8Array(await new Response(
       json.stream().pipeThrough(new CompressionStream('gzip')),
@@ -4747,8 +4837,8 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     const site = await siteApi();
     if (run.groupId !== site.groupId) throw Error('本地名单与当前团体不同。');
     status('正在核验姓名并整理导出文件。');
-    const [{entries},snapshots,review] = await Promise.all([
-      run.members.length ? officialWorkbook(site) : {entries:new Map()},
+    const [{entries,warning},snapshots,review] = await Promise.all([
+      run.members.length ? preferredOfficialWorkbook(site) : {entries:new Map()},
       dbRequest(storeFor(run),store=>store.index('runId').getAll(sameRun(run.id))),
       reviewEntries(run.groupId),
     ]);
@@ -4798,6 +4888,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
       ['时长记录数',details.length-1],['待核对条数',issues.length-1],
       ['日期含义','明细中的参与日期由志愿北京提供。'],
     ];
+    if (warning) overview.push(['官网正式成员表',warning+' 仅使用已核实的成员资料。']);
     const tables = [['采集概况',overview],['成员名单',members],['个人时长明细',details]];
     if (supplement.length>1) tables.push(['补采个人资料',supplement]);
     if (issues.length>1) tables.push(['待核对',issues]);
@@ -4836,7 +4927,8 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     link.click();
     link.remove();
     setTimeout(()=>URL.revokeObjectURL(url),30000);
-    status('已导出 '+(members.length-1)+' 人，'+(details.length-1)+' 条时长明细，'+(issues.length-1)+' 条待核对。');
+    status('已导出 '+(members.length-1)+' 人，'+(details.length-1)+' 条时长明细，'+(issues.length-1)+' 条待核对。' +
+      (warning ? ' '+warning+' 已在「采集概况」中注明。' : ''));
   }
 
   async function locked(task, collect = false) {
@@ -5022,7 +5114,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
         const expected = new Set(run.members.map(member => member.number).filter(Boolean));
         if (task?.status === '2' && taskId && taskId !== state.taskId) {
           site.check();
-          const blob = await site.rosterDownload({});
+          const blob = await request(site,'rosterDownload',{});
           if (!blob?.arrayBuffer || blob.size > 20 * 1024 * 1024) throw Error('正式成员导出格式异常。');
           const workbook = new ExcelJS.Workbook();
           await workbook.xlsx.load(await blob.arrayBuffer());
@@ -5261,7 +5353,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
 
 (() => {
   if (document.getElementById('buaa-volunteer-batch-panel')) return;
-  const version = "0.13.0";
+  const version = "0.13.1";
   const host = document.createElement('div');
   host.id = 'buaa-volunteer-batch-panel';
   host.style.cssText = 'position:fixed;right:14px;top:68px;z-index:2147483000;max-width:calc(100vw - 28px)';
