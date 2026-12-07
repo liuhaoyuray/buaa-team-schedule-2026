@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         志愿北京 · 批量录入助手
 // @namespace    buaa-volunteer-tools
-// @version      0.16.0
+// @version      0.17.0
 // @description  在一个工作台中添加团体和活动志愿者、录入时长，按目标名单采集个人志愿服务明细。
 // @match        https://www.bv2008.cn/*
 // @match        https://bv2008.cn/*
@@ -4119,8 +4119,8 @@ async function makeHourProof({
 
 const detailMask = /[*＊✱×•●]/u;
 const detailNameKey = value => String(value ?? '').normalize('NFKC').replace(/[\s\u200b-\u200d\ufeff]+/g,'').replace(/[・‧]/g,'·');
-const detailIdKey = value => String(value ?? '').normalize('NFKC').trim().toUpperCase();
-const detailPhoneKey = value => detailIdKey(value).replace(/[\s()-]+/g,'').replace(/^\+86(?=1\d{10}$)/,'');
+const formalNumber = value => String(value ?? '').normalize('NFKC').trim().toUpperCase();
+const detailPhoneKey = value => formalNumber(cleanDetailField(value)).replace(/[\s()-]+/g,'').replace(/^\+86(?=1\d{10}$)/,'');
 const detailBlank = /^(?:[-—]+|(?:姓名)?未(?:提供|公开|填写|显示)|匿名|保密|NULL|N\/A)$/i;
 
 function cleanDetailField(value) {
@@ -4128,63 +4128,142 @@ function cleanDetailField(value) {
   return typeof value === 'string' ? value.trim() : value;
 }
 
+const sameDetailName = (left,right) => detailNameKey(left)===detailNameKey(right);
+
 function fullDetailName(member,official) {
-  const live = cleanDetailField(member?.name);
+  const raw = member?.name;
+  const live = cleanDetailField(raw);
   const filed = cleanDetailField(official?.name);
-  return live && filed && detailNameKey(live)!==detailNameKey(filed) ? '' : (filed || live || '');
+  return live || (filed && (!detailMask.test(raw || '') || matchesMaskedName(raw,filed)) ? filed : '');
 }
 
-async function readDetailTargetSheets(buffer, ExcelJS) {
-  const workbook = await loadWorkbook(buffer,ExcelJS);
+function matchesMaskedName(raw, name) {
+  return detailMaskPattern(detailNameKey(raw)).test(detailNameKey(name));
+}
+
+function detailMaskPattern(raw) {
+  const pattern = raw.split(/[*＊✱×•●]+/u).map(part=>part.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
+  return new RegExp('^'+pattern.join('.+')+'$','u');
+}
+
+function detailTargetQuery(target) {
+  if (target.issue) return null;
+  if (target.id) return {key:'number:'+target.id,params:{userNumber:target.id}};
+  const name = detailNameKey(cleanDetailField(target.name));
+  return name ? {key:'name:'+name,params:{name}} : null;
+}
+
+function detailSpreadsheetId(cell) {
+  if (!cell) return '';
+  const value = scalar(cell.value);
+  return Number.isSafeInteger(value) && /^0{2,30}$/.test(cell.numFmt || '')
+    ? String(value).padStart(cell.numFmt.length,'0') : value;
+}
+
+const spreadsheetNamespace = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+
+// ExcelJS expects unprefixed spreadsheet elements. Some valid Excel files use
+// a namespace prefix throughout the workbook, styles and worksheets.
+function normalizeDetailXml(xml) {
+  const root = xml.match(/<([\w.-]+):(?:workbook|worksheet|styleSheet|sst)\b[^>]*>/u);
+  const declarations = root && [...root[0].matchAll(/\bxmlns:([\w.-]+)\s*=\s*(["'])([^"']+)\2/g)];
+  const prefix = declarations?.find(([,name,,uri])=>name===root[1] && uri===spreadsheetNamespace)?.[1];
+  if (!prefix) return xml;
+  const defaultNamespace = root[0].match(/\bxmlns\s*=\s*(["'])([^"']+)\1/)?.[2];
+  if (defaultNamespace && defaultNamespace!==spreadsheetNamespace) return xml;
+  const normalized = xml.replace(/<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<\/?[\w.-]+:(?=[\w.-]+[\s/>])/g,
+    token => token === '<'+prefix+':' ? '<' : token === '</'+prefix+':' ? '</' : token);
+  return defaultNamespace ? normalized :
+    normalized.replace(/<(workbook|worksheet|styleSheet|sst)\b/, '$& xmlns="'+spreadsheetNamespace+'"');
+}
+
+async function loadDetailWorkbook(buffer,ExcelJS,Zip) {
+  try {
+    return await loadWorkbook(buffer,ExcelJS);
+  } catch (error) {
+    if (!Zip || error.message.includes('最多10万行')) throw error;
+    const zip = await Zip.loadAsync(buffer);
+    const parts = zip.file(/^xl\/(?:workbook|styles|sharedStrings|worksheets\/[^/]+)\.xml$/);
+    let changed = false;
+    for (const part of parts) {
+      const xml = await part.async('string');
+      const normalized = normalizeDetailXml(xml);
+      if (normalized===xml) continue;
+      zip.file(part.name,normalized);
+      changed = true;
+    }
+    if (!changed) throw error;
+    return loadWorkbook(await zip.generateAsync({type:'uint8array'}),ExcelJS);
+  }
+}
+
+async function readDetailTargetSheets(buffer, ExcelJS, Zip) {
+  let workbook;
+  try {
+    workbook = await loadDetailWorkbook(buffer,ExcelJS,Zip);
+  } catch (error) {
+    if (error.message.includes('最多10万行')) throw error;
+    throw Error('无法读取这份目标名单。请确认文件为可打开的 Excel 工作簿。');
+  }
   const result = [];
   for (const sheet of workbook.worksheets) {
     if (sheet.state !== 'visible') continue;
+    let best;
     for (let header=1; header<=Math.min(30,sheet.rowCount); header++) {
       const columns = columnsAt(sheet,header);
       if (!columns.name && !columns.volunteerId) continue;
       const schoolColumn = Array.from({length:sheet.getRow(header).cellCount},(_,index)=>index+1)
-        .find(column=>/^(?:学院|所在学院|院系|院系名称)$/.test(String(scalar(sheet.getCell(header,column).value)).trim()));
-      result.push({name:sheet.name,read(){
+        .find(column=>/^(?:学院|所在学院|学院名称|院系|院系名称|系别)$/.test(detailNameKey(scalar(sheet.getCell(header,column).value))));
+      const score = (columns.name ? 2 : 0) + (columns.volunteerId ? 2 : 0) +
+        Number(Boolean(columns.student)) + Number(Boolean(columns.phone)) + Number(Boolean(schoolColumn));
+      if (!best || best.score<score) best = {header,columns,schoolColumn,score};
+    }
+    if (best) {
+      const {header,columns,schoolColumn} = best;
+      result.push({name:sheet.name,read() {
         const rows = [];
         for (let row=header+1; row<=sheet.rowCount; row++) {
-          const get = key => columns[key] ? scalar(sheet.getCell(row,columns[key]).value) : '';
+          const cell = key => columns[key] && sheet.getCell(row,columns[key]);
+          const get = key => scalar(cell(key)?.value);
           const name = String(get('name')).trim();
-          const rawId = get('volunteerId');
-          const id = detailIdKey(rawId);
-          const rawStudent = get('student');
+          const rawId = detailSpreadsheetId(cell('volunteerId'));
+          const id = formalNumber(rawId);
+          const rawStudent = detailSpreadsheetId(cell('student'));
           const studentId = typeof rawStudent === 'number' && !Number.isSafeInteger(rawStudent)
             ? '' : String(cleanDetailField(rawStudent));
           const school = schoolColumn ? cleanDetailField(scalar(sheet.getCell(row,schoolColumn).value)) : '';
           const phone = detailPhoneKey(get('phone'));
           if (!name && !id && !studentId && !phone && !school) continue;
           let issue = '';
-          if ((typeof rawId==='number' && !Number.isSafeInteger(rawId)) || (id && !/^[0-9A-Z-]{1,30}$/.test(id))) {
+          if ((typeof rawId==='number' && (!Number.isSafeInteger(rawId) || rawId<0)) || (id && !/^[0-9A-Z-]{1,30}$/.test(id))) {
             issue = '志愿者编号无法准确读取，请以文本保存完整编号';
           } else if (!id && !detailNameKey(cleanDetailField(name))) {
             issue = '需要完整姓名或志愿者编号';
+          } else if (detailNameKey(name).length>40) {
+            issue = '姓名格式异常，请核对名单';
           }
           rows.push({row,name,id:cleanDetailField(id),studentId,school,phone,issue});
         }
         if (!rows.length) throw Error('所选工作表没有名单记录。');
         return rows;
       }});
-      break;
     }
   }
   if (!result.length) throw Error('未找到「姓名」或「志愿者编号」列。');
   return result;
 }
 
-function matchDetailTargets(targets, members, officialRows) {
+function indexDetailMembers(members, officialRows) {
   const names = new Map();
   const numbers = new Map();
   const masked = new Map();
+  let unknownName = false;
   for (const member of members) {
     const official = officialRows.get(member.number);
     const person = {...member,verifiedName:fullDetailName(member,official),
       phones:[official?.phone,official?.mobile].map(detailPhoneKey).filter(Boolean)};
     if (member.number) {
-      const id = detailIdKey(member.number);
+      const id = formalNumber(member.number);
       if (!numbers.has(id)) numbers.set(id,[]);
       numbers.get(id).push(person);
     }
@@ -4193,47 +4272,71 @@ function matchDetailTargets(targets, members, officialRows) {
       if (!names.has(name)) names.set(name,[]);
       names.get(name).push(person);
     } else {
-      const raw = detailNameKey(official?.name || member.name);
-      const characters = [...raw];
-      const known = characters.flatMap((char,index)=>detailMask.test(char) ? [] : [index]);
-      if (known.length && known.length!==characters.length) {
-        const forms = masked.get(characters.length) || new Map();
-        const pattern = known.join(',');
-        const group = forms.get(pattern) || {known,values:new Set()};
-        group.values.add(known.map(index=>characters[index]).join(''));
-        forms.set(pattern,group);
-        masked.set(characters.length,forms);
-      }
+      const raw = detailNameKey(member.name);
+      if (detailMask.test(raw)) {
+        const first = [...raw][0];
+        const key = detailMask.test(first) ? '' : first;
+        const forms = masked.get(key) || new Map();
+        if (!forms.has(raw)) forms.set(raw,detailMaskPattern(raw));
+        masked.set(key,forms);
+      } else unknownName = true;
     }
   }
   function couldMatchMasked(name) {
-    const characters = [...name];
-    const forms = masked.get(characters.length);
-    if (!forms) return false;
-    for (const {known,values} of forms.values()) {
-      if (values.has(known.map(index=>characters[index]).join(''))) return true;
+    const first = [...name][0];
+    for (const forms of [masked.get(first),masked.get('')]) {
+      for (const pattern of forms?.values() || []) if (pattern.test(name)) return true;
     }
     return false;
   }
+  return {names,numbers,couldMatchMasked,unknownName};
+}
+
+function matchDetailTargets(targets, members, officialRows, lookups) {
+  const fullIndex = lookups ? null : indexDetailMembers(members,officialRows);
+  const indexes = new Map();
   const selected = new Set();
   const matches = [];
   const issues = [];
   for (const target of targets) {
     const name = detailNameKey(cleanDetailField(target.name));
-    const listed = target.id ? numbers.get(target.id) : names.get(name);
-    let found = listed || [];
     let reason = target.issue;
-    if (!reason && target.id && name) found = found.filter(member=>detailNameKey(member.verifiedName)===name || !member.verifiedName);
-    const possibleMasked = !target.id && couldMatchMasked(name);
-    const mustVerifyPhone = !target.id && target.phone && (found.length > 1 || possibleMasked || found[0]?.phones.length);
-    if (!reason && mustVerifyPhone) found = found.filter(member=>member.phones.includes(target.phone));
-    if (!reason && (!found.length && !listed?.length && possibleMasked ||
-        found.length > 1 || (found.length === 1 && possibleMasked && !mustVerifyPhone))) {
-      reason = '存在同名或姓名脱敏，请补充志愿者编号';
+    let index = fullIndex;
+    if (!reason && lookups) {
+      const key = detailTargetQuery(target)?.key;
+      const lookup = lookups.get(key);
+      reason = lookup?.reason || (!lookup && '官网查询尚未完成，请继续匹配');
+      if (!reason) {
+        if (!indexes.has(key)) indexes.set(key,indexDetailMembers(lookup.members,officialRows));
+        index = indexes.get(key);
+      }
     }
-    if (!reason && !found.length) reason = listed?.length ? '姓名或手机号与正式成员资料不一致' : '正式成员名单中未匹配到此人';
-    const member = found[0];
-    if (!reason && !member.verifiedName) reason = '官网姓名未能核实，暂不采集';
+    let member;
+    if (!reason && target.id) {
+      const found = index.numbers.get(target.id) || [];
+      if (found.length>1) reason = '官网返回多个相同志愿者编号，请核对官网记录';
+      else if (!found.length) reason = '当前团体未找到此志愿者编号';
+      else {
+        member = found[0];
+        if (name && (member.verifiedName ? detailNameKey(member.verifiedName)!==name
+          : detailMask.test(member.name) && !matchesMaskedName(member.name,name))) {
+          reason = '姓名与该编号对应的官网成员不一致';
+        }
+      }
+    } else if (!reason) {
+      const listed = index.names.get(name) || [];
+      const possibleMasked = index.couldMatchMasked(name) || (lookups && index.unknownName);
+      const phone = detailPhoneKey(target.phone);
+      const verifyPhone = phone && (listed.length>1 || possibleMasked || listed[0]?.phones.length);
+      const found = verifyPhone ? listed.filter(person=>person.phones.includes(phone)) : listed;
+      if (found.length>1 || (possibleMasked && (!found.length || !verifyPhone))) {
+        reason = '存在同名或姓名脱敏，请补充志愿者编号';
+      } else if (!found.length) {
+        reason = listed.length ? '手机号与正式成员资料不一致' : '正式成员名单中未匹配到此人';
+      } else {
+        member = found[0];
+      }
+    }
     if (!reason && selected.has(member.uid)) reason = '同一人已在名单前面的行匹配';
     if (reason) {
       issues.push({row:target.row,name:cleanDetailField(target.name),id:target.id,reason});
@@ -4241,7 +4344,8 @@ function matchDetailTargets(targets, members, officialRows) {
     }
     selected.add(member.uid);
     const {phones:unused,...record} = member;
-    matches.push({...record,targetRow:target.row,studentId:target.studentId,school:target.school});
+    matches.push({...record,targetRow:target.row,
+      studentId:member.verifiedName ? target.studentId : '',school:member.verifiedName ? target.school : ''});
   }
   return {matches,issues};
 }
@@ -4314,7 +4418,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
   let nextStart = 0;
   let startQueue = Promise.resolve();
 
-  const onRoster = () => location.hostname === hostName &&
+  const onRoster = () => [hostName,'bv2008.cn','test1.bv2008.cn'].includes(location.hostname) &&
     location.hash.split('?')[0] === '#/volunteerManage/myMembers';
   const sameRun = (runId) => IDBKeyRange.only(runId);
 
@@ -4371,6 +4475,8 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
   const rosterCheckpoint = site => 'capture:roster:'+encodeURIComponent(site.groupId)+':';
   const filteredRosterCheckpoint = site => 'capture:roster-filtered:'+encodeURIComponent(site.groupId)+':';
   const memberCheckpoint = (run,uid) => 'capture:member:'+run.id+':'+encodeURIComponent(uid)+':';
+  const failurePrefix = run => 'capture:failure:'+run.id+':';
+  const failureKey = (run,uid) => failurePrefix(run)+encodeURIComponent(uid);
   const checkpointRange = prefix => IDBKeyRange.bound(prefix,prefix+'\uffff');
   const getState = key => dbRequest('state',store=>store.get(key));
   const putState = (key,value) => dbRequest('state',store=>store.put(value,key),'readwrite');
@@ -4410,10 +4516,11 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     return writeStores([name,'state'],tx=>{
       tx.objectStore(name).put(result);
       tx.objectStore('state').delete(checkpointRange(memberCheckpoint(run,result.uid)));
+      tx.objectStore('state').delete(failureKey(run,result.uid));
     });
   }
 
-  async function readPages({prefix,size,load,label,signature=JSON.stringify,accept,done}) {
+  async function readPages({prefix,size,load,label,signature=JSON.stringify,accept}) {
     const first = await load(1);
     const meta = prefix && await getState(prefix+'meta');
     let pages = [];
@@ -4435,7 +4542,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
       for (const items of pages) accept?.(items);
       label?.(read,first.total,true);
     }
-    for (let page=pages.length+1;page<=count && !done?.();page++) {
+    for (let page=pages.length+1;page<=count;page++) {
       const result = page===1 ? first : await load(page);
       if (result.total!==first.total) {
         if (prefix) await clearCheckpoint(prefix);
@@ -4571,18 +4678,6 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     }
   }
 
-  const formalNumber = value => String(value ?? '').normalize('NFKC').trim().toUpperCase();
-  const memberIndexKey = site => 'formal-member-index:'+site.groupId;
-  const memberLookupPrefix = site => memberIndexKey(site)+':lookup:';
-
-  function saveFormalIndex(site,members) {
-    return writeStores(['state'],tx=>{
-      const store = tx.objectStore('state');
-      store.put({members},memberIndexKey(site));
-      store.delete(checkpointRange(memberLookupPrefix(site)));
-    });
-  }
-
   async function formalMemberPage(site,page,filters) {
     const params = {...filters,pageNo:page,pageSize:rosterSize};
     const result = await retry(async ()=>validatePage(
@@ -4619,35 +4714,22 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
 
   const memberAge = value => {
     const text = String(value ?? '').trim();
-    const match = text.match(/^(\d{1,3})(?:岁)?$/);
+    const match = text.match(/^(\d{1,3})(?:\.0+)?(?:岁)?$/);
     return match ? Number(match[1]) : null;
   };
 
-  async function largeFormalRoster(site,first,{wanted,ages} = {}) {
+  async function largeFormalRoster(site,first,official) {
     const members = new Map();
-    const remaining = new Set(wanted);
     function accept(items) {
       for (const member of items) {
         if (!member.uid) throw Error('正式成员页返回了缺少内部 ID 的记录。');
         members.set(member.uid,member);
-        remaining.delete(member.number);
       }
     }
     const saved = await savedUnfilteredMembers(site,first);
     accept(saved);
     accept(first.items);
     status('团体有 '+first.total+' 人，正在按官网条件分段读取。已保留 '+saved.length+' 人的名单进度。');
-
-    function needed(minAge,maxAge) {
-      if (!wanted) return true;
-      if (!remaining.size) return false;
-      if (!ages?.size) return true;
-      for (const number of remaining) {
-        const age = ages.get(number);
-        if (age==null || (age>=minAge && age<=maxAge)) return true;
-      }
-      return false;
-    }
 
     function inRange(member,minAge,maxAge,gender) {
       const age = memberAge(member.age);
@@ -4656,7 +4738,6 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     }
 
     async function collect(minAge,maxAge,gender) {
-      if (!needed(minAge,maxAge)) return;
       const filters = {minAge,maxAge,...(gender ? {gender} : {})};
       async function load(page) {
         const result = await formalMemberPage(site,page,filters);
@@ -4674,197 +4755,136 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
           await collect(middle+1,maxAge,gender);
           return;
         }
-        if (!gender) {
-          for (const code of ['1','2','3']) await collect(minAge,maxAge,code);
-          return;
-        }
-        if (wanted) return;
-        throw Error('官网一个查询分段仍超过分页上限，请下载最新正式成员表后重试。');
+        if (gender) throw Error('官网现有筛选仍超过分页上限，无法确认这部分成员的完整名单。');
+        for (const code of ['1','2','3']) await collect(minAge,maxAge,code);
+        return;
       }
-      // A verified unfiltered checkpoint can already cover an entire filtered segment.
       const found = [...members.values()].filter(member=>inRange(member,minAge,maxAge,gender)).length;
       if (found===start.total && start.items.every(member=>members.has(member.uid))) return;
       const prefix = filteredRosterCheckpoint(site)+minAge+':'+maxAge+':'+(gender || 'all')+':';
       await readPages({
         prefix,size:rosterSize,signature:formalMemberSignature,
         load:page=>page===1 ? start : load(page),
-        accept,done:()=>!needed(minAge,maxAge),
-        label:() => {
-          const progress = wanted
-            ? (wanted.size-remaining.size)+' / '+wanted.size+' 人'
-            : members.size+' / '+first.total+' 人';
-          status('按年龄分段读取正式成员（'+minAge+'–'+maxAge+' 岁）。已找到 '+progress+'。');
-        },
+        accept,
+        label:(read,total) => status('按年龄分段读取正式成员（'+minAge+'–'+maxAge+' 岁） · 本段 '+read+' / '+total+
+          ' 人 · 全团已找到 '+members.size+' / '+first.total+' 人。'),
       });
     }
 
-    // Registration ages cover the roster; outliers in the download can be looked up by number.
     const ranges = [[0,17],[18,19],[20,21],[22,23],[24,26],[27,34],[35,49],[50,79],[80,150]];
     for (const [minAge,maxAge] of ranges) await collect(minAge,maxAge);
-    if (wanted && remaining.size) {
-      for (const number of [...remaining]) {
-        const result = await formalMemberPage(site,1,{userNumber:number});
-        accept(result.items.filter(member=>member.number===number));
+    if (members.size<first.total && official?.size) {
+      const present = new Set([...members.values()].map(member=>member.number));
+      const remaining = [...official.keys()].filter(number=>!present.has(number));
+      if (remaining.length<=160) {
+        for (const number of remaining) {
+          status('正在按编号核对年龄分段之外的成员 · 已找到 '+members.size+' / '+first.total+' 人。');
+          const result = await formalMemberPage(site,1,{userNumber:number});
+          if (result.total<=rosterSize) accept(result.items.filter(member=>member.number===number));
+          if (members.size===first.total) break;
+        }
       }
     }
-    if (!wanted) {
-      const latest = await formalMemberPage(site,1);
-      if (members.size!==first.total || latest.total!==first.total ||
-          formalMemberSignature(latest.items)!==formalMemberSignature(first.items)) {
-        throw Error('已按条件读取 '+members.size+' 人，官网当前显示 '+latest.total+
-          ' 人。数据尚未覆盖全团，请在官网生成最新正式成员表后继续。');
-      }
+    const latest = await formalMemberPage(site,1);
+    if (members.size!==first.total || latest.total!==first.total ||
+        formalMemberSignature(latest.items)!==formalMemberSignature(first.items)) {
+      throw Error('按条件共找到 '+members.size+' 人，官网当前显示 '+latest.total+
+        ' 人。正式成员名单尚未读全，已保存已读取的名单页。');
     }
     return [...members.values()];
   }
 
-  async function listMembers(site,{first,wanted,ages} = {}) {
-    first ||= await formalMemberPage(site,1);
-    if (exceedsRosterLimit(first.total)) return largeFormalRoster(site,first,{wanted,ages});
-    const prefix = rosterCheckpoint(site);
-    const remaining = new Set(wanted);
-    const members = await readPages({
-      prefix,size:rosterSize,
-      signature:formalMemberSignature,
-      load:page=>page===1 ? first : formalMemberPage(site,page),
-      accept:items=>{
-        for (const member of items) if (member.uid) remaining.delete(member.number);
-      },
-      done:()=>Boolean(wanted) && !remaining.size,
-      label(read,total,resumed) {
-        if (wanted) {
-          status('正在从正式成员页补查 ID，找到 '+(wanted.size-remaining.size)+' / '+wanted.size+' 人。');
-        } else {
-          status((resumed?'继续读取正式成员名单：':'读取正式成员名单：')+read+' / '+total);
-        }
-      },
-    });
+  function checkMemberIds(members) {
     const ids = new Set(members.map(member=>member.uid));
     if (ids.has('') || ids.size!==members.length) {
+      throw Error('官网结果存在缺失或重复的内部成员 ID。');
+    }
+  }
+
+  async function listMembers(site,first,official) {
+    first ||= await formalMemberPage(site,1);
+    if (exceedsRosterLimit(first.total)) return largeFormalRoster(site,first,official);
+    const prefix = rosterCheckpoint(site);
+    const members = await readPages({
+      prefix,size:rosterSize,signature:formalMemberSignature,
+      load:page=>page===1 ? first : formalMemberPage(site,page),
+      label:(read,total,resumed)=>status((resumed?'继续读取正式成员名单 · ':'读取正式成员名单 · ')+read+' / '+total),
+    });
+    try {
+      checkMemberIds(members);
+    } catch (error) {
       await clearCheckpoint(prefix);
-      throw Error('正式成员名单出现缺失或重复编号，请重新读取名单。');
+      throw error;
     }
     return members;
   }
 
-  function indexFormalMembers(rows) {
-    const index = new Map();
-    const ambiguous = new Set();
-    for (const member of rows) {
-      const number = formalNumber(member.number);
-      if (!number || !member.uid || ambiguous.has(number)) continue;
-      const known = index.get(number);
-      if (known && known.uid!==member.uid) {
-        index.delete(number);
-        ambiguous.add(number);
-      } else {
-        const {uid,name,gender,age,role,region,joinedAt,groupHours,groupYearHours} = member;
-        index.set(number,{uid,number,name,gender,age,role,region,joinedAt,groupHours,groupYearHours});
-      }
-    }
-    return index;
-  }
+  const lookupCheckpoint = draft => 'capture:target-lookup:'+draft.id+':';
 
-  async function savedFormalMembers(site) {
-    const [stored,group,target,lookups] = await Promise.all([
-      getState(memberIndexKey(site)),loadRun('group'),loadRun('target'),
-      dbRequest('state',store=>store.getAll(checkpointRange(memberLookupPrefix(site)))),
-    ]);
-    return indexFormalMembers([
-      ...(stored?.members || []),
-      ...(group?.groupId===site.groupId ? group.members : []),
-      ...(target?.groupId===site.groupId ? target.members : []),
-      ...lookups,
-    ]);
-  }
+  async function lookupTargets(site, first, draft, queries) {
+    const prefix = lookupCheckpoint(draft);
+    const stamp = first.total+':'+formalMemberSignature(first.items);
+    const previous = await getState(prefix+'meta');
+    if (previous?.stamp!==stamp || previous.at<Date.now()-checkpointLimit) await clearCheckpoint(prefix);
+    const saved = await dbRequest('state',store=>store.getAll(checkpointRange(prefix+'search:')));
+    const results = new Map(saved.map(lookup=>[lookup.key,lookup]));
+    await putState(prefix+'meta',{stamp,at:Date.now()});
 
-  async function supplementFormalIds(site,official,first,numbers) {
-    const index = await savedFormalMembers(site);
-    const wanted = new Set(numbers);
-    const previousPages = exceedsRosterLimit(first.total) ? await savedUnfilteredMembers(site,first) : [];
-    for (const member of indexFormalMembers([...previousPages,...first.items]).values()) index.set(member.number,member);
-    const missing = new Set([...wanted].filter(number=>{
-      const member = index.get(number);
-      const entry = official.get(number);
-      return !member || (cleanDetailField(entry.name) && cleanDetailField(member.name) && !fullDetailName(member,entry));
-    }));
-    const reused = wanted.size-missing.size;
-    if (missing.size) {
-      status('已下载官网正式成员表，找到 '+reused+' 人的内部 ID，补查 '+missing.size+' 人。');
-      const pageTotal = Math.ceil(first.total/rosterSize);
-      if (missing.size<pageTotal) {
-        for (const number of [...missing]) {
-          try {
-            // This is the exact search field used by the site's formal-member page.
-            const result = await formalMemberPage(site,1,{userNumber:number});
-            const member = indexFormalMembers(result.items).get(number);
-            if (!member) break;
-            index.set(number,member);
-            missing.delete(number);
-            await putState(memberLookupPrefix(site)+encodeURIComponent(number),member);
-          } catch (error) {
-            if (stop) throw error;
-            break;
+    let done = 0;
+    for (const {key,params} of queries.values()) {
+      if (stop) throw Error(pauseReason);
+      status('查找目标名单中的人 · '+done+' / '+queries.size+' 项。');
+      if (!results.has(key)) {
+        let lookup;
+        try {
+          const initial = await formalMemberPage(site,1,params);
+          if (initial.total>rosterSize*4) {
+            results.set(key,{reason:'官网查询返回过多候选，请用完整志愿者编号核对'});
+          } else {
+            const members = await readPages({
+              size:rosterSize,load:page=>page===1 ? initial : formalMemberPage(site,page,params),
+            });
+            checkMemberIds(members);
+            lookup = {key,members};
           }
+        } catch (error) {
+          if (stop) throw error;
+          results.set(key,{reason:'官网查询失败，可重新匹配。'+error.message,retry:true});
+        }
+        if (lookup) {
+          await putState(prefix+'search:'+encodeURIComponent(key),lookup);
+          results.set(key,lookup);
         }
       }
-      if (missing.size) {
-        const ages = new Map([...missing].map(number=>[number,memberAge(official.get(number)?.age)]));
-        const discovered = await listMembers(site,{first,wanted:missing,ages});
-        for (const member of indexFormalMembers(discovered).values()) {
-          index.set(member.number,member);
-          missing.delete(member.number);
-        }
-      }
+      done++;
     }
-    const current = [...index.values()].filter(member=>official.has(member.number));
-    await saveFormalIndex(site,current);
-    for (const number of missing) index.delete(number);
-    return {index,reused};
+    if (results.size && [...results.values()].every(lookup=>lookup.retry)) {
+      throw Error('本轮官网查询未成功，已保存目标名单。'+results.values().next().value.reason);
+    }
+    return results;
   }
 
-  async function prepareRoster(site,targets) {
-    const downloaded = await localOfficialWorkbook(site.groupId);
-    status('正在读取正式成员页首页，核对名单范围…');
+  async function prepareRoster(site, draft) {
+    const {entries} = await localOfficialWorkbook(site.groupId);
+    status('正在核对官网正式成员范围…');
     const first = await formalMemberPage(site,1);
-    const {entries,warning} = downloaded;
-    const missingOnFirst = first.items.filter(member=>!entries.has(member.number)).length;
-    const current = entries.size > 0 && entries.size===first.total && !missingOnFirst;
-    if (!entries.size) {
-      rosterStatus(warning);
-    } else if (entries.size!==first.total) {
-      rosterStatus('已载入 '+entries.size+' 个志愿者编号，官网正式成员有 '+first.total+' 人。将通过成员页核对范围。');
-    } else if (missingOnFirst) {
-      rosterStatus('官网首页有 '+missingOnFirst+' 个成员编号未在下载表中找到。将通过成员页核对范围。');
-    } else {
-      rosterStatus('成员表范围已核对，共 '+entries.size+' 人。采集时会补查所需的内部成员 ID。');
+    rosterStatus(entries.size
+      ? '已载入 '+entries.size+' 个志愿者编号，官网当前有 '+first.total+' 人。成员资格以官网查询结果为准。'
+      : '官网当前有 '+first.total+' 名正式成员。姓名脱敏时，可载入官网成员表补充完整姓名。');
+    if (!draft) {
+      const members = await listMembers(site,first,entries);
+      return {members,issues:[]};
     }
-    if (current) {
-      // A downloaded volunteer number is only a matching key. The detail call always uses a verified internal UID.
-      const catalog = [...entries].map(([number,entry])=>({uid:number,number,name:entry.name}));
-      const result = targets ? matchDetailTargets(targets,catalog,entries) : {matches:catalog,issues:[]};
-      const {index,reused} = await supplementFormalIds(site,entries,first,result.matches.map(member=>member.number));
-      const matches = [];
-      for (const record of result.matches) {
-        const member = index.get(record.number);
-        const official = entries.get(record.number);
-        if (!member || (cleanDetailField(member.name) && cleanDetailField(official.name) && !fullDetailName(member,official))) {
-          result.issues.push({row:record.targetRow,name:record.name,id:record.number,
-            reason:'官网下载表与正式成员页的身份未能核实'});
-          continue;
-        }
-        matches.push({...record,...member,verifiedName:record.verifiedName || fullDetailName(member,official)});
-      }
-      if (targets || matches.length===catalog.length) {
-        return {members:matches,issues:result.issues,note:'已使用官网正式成员下载表，直接找到 '+reused+' 人的内部 ID。'};
-      }
+    const queries = new Map();
+    for (const target of draft.targets) {
+      const query = detailTargetQuery(target);
+      if (query) queries.set(query.key,query);
     }
-    status('正在读取官网正式成员页…');
-    const members = await listMembers(site,{first});
-    await saveFormalIndex(site,[...indexFormalMembers(members).values()]);
-    if (!targets) return {members,issues:[],note:warning || ''};
-    const matched = matchDetailTargets(targets,members,entries);
-    return {members:matched.matches,issues:matched.issues,note:warning || ''};
+    const individual = queries.size<=160 && queries.size<Math.ceil(first.total/rosterSize);
+    const lookups = individual ? await lookupTargets(site,first,draft,queries) : null;
+    const members = lookups || !queries.size ? [] : await listMembers(site,first,entries);
+    const result = matchDetailTargets(draft.targets,members,entries,lookups);
+    return {members:result.matches,issues:result.issues};
   }
 
   function readDetail(site,uid,size,prefix) {
@@ -4906,12 +4926,13 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
   }
 
   const panel = document.createElement('section');
-  panel.innerHTML = "<main class=\"detail-workspace\">\n  <header class=\"tool-intro\"><h2>志愿服务明细</h2><p class=\"hint\">核对本团体成员，采集个人志愿时长，并导出明细和核对记录。</p></header>\n  <section class=\"card\">\n    <h3>成员名单</h3>\n    <div class=\"actions\">\n      <button type=\"button\" data-action=\"download-roster\">下载官网成员表</button>\n      <button type=\"button\" data-action=\"import-roster\">载入已下载的成员表</button>\n      <input id=\"detail-roster-file\" type=\"file\" accept=\".xlsx\" hidden>\n    </div>\n    <p id=\"detail-roster-status\" class=\"hint\" role=\"status\">可先在官网「正式成员」点「批量导出」。成员表包含姓名和时长汇总。</p>\n    <div class=\"actions\">\n      <label for=\"detail-mode\">范围</label>\n      <select id=\"detail-mode\"><option value=\"target\">匹配目标名单</option><option value=\"group\">全团正式成员</option></select>\n      <button type=\"button\" data-action=\"go\">前往正式成员页</button>\n    </div>\n    <div data-target-only>\n      <label for=\"detail-file\">目标名单 Excel</label>\n      <input id=\"detail-file\" type=\"file\" accept=\".xlsx\">\n      <label id=\"detail-sheet-label\" hidden>工作表 <select id=\"detail-sheet\"></select></label>\n      <p class=\"hint\">按志愿者编号或完整姓名匹配。重名可补充志愿者编号或手机号，原表中的学号和学院会随结果保留。</p>\n      <p id=\"detail-saved-target\" class=\"hint\" hidden></p>\n      <div class=\"actions\"><button type=\"button\" data-action=\"match\">读取并匹配名单</button></div>\n    </div>\n  </section>\n  <section class=\"card\">\n    <h3>采集明细</h3>\n    <p id=\"detail-progress\" class=\"detail-progress\"></p>\n    <p id=\"detail-status\" role=\"status\" aria-live=\"polite\"></p>\n    <div class=\"actions\">\n      <button type=\"button\" class=\"primary\" data-action=\"start\">开始或继续采集</button>\n      <button type=\"button\" data-action=\"pause\">暂停</button>\n      <button type=\"button\" data-action=\"new\" data-group-only>新一轮全团采集</button>\n    </div>\n    <details>\n      <summary>补充资料</summary>\n      <button type=\"button\" data-action=\"review\">采集官网个人资料与时长汇总</button>\n    </details>\n  </section>\n  <section class=\"card\">\n    <h3>保存结果</h3>\n    <div class=\"actions\">\n      <button type=\"button\" data-action=\"export\">下载明细文件</button>\n      <button type=\"button\" data-action=\"publish\" disabled>同步到监控平台</button>\n    </div>\n    <p id=\"detail-output-status\" role=\"status\" aria-live=\"polite\"></p>\n    <p id=\"detail-publish-next\" hidden><a target=\"_blank\" rel=\"noopener noreferrer\">打开监控发布页</a></p>\n  </section>\n  <section class=\"card\" id=\"detail-unmatched\" hidden>\n    <h3>匹配待核对</h3>\n    <p class=\"hint\" id=\"detail-unmatched-note\"></p>\n    <div class=\"table-wrap\"><table><thead><tr><th>原表行号</th><th>姓名</th><th>志愿者编号</th><th>原因</th></tr></thead><tbody id=\"detail-unmatched-rows\"></tbody></table></div>\n  </section>\n</main>\n";
+  panel.innerHTML = "<main class=\"detail-workspace\">\n  <header class=\"tool-intro\"><h2>志愿服务明细</h2><p class=\"hint\">核对本团体成员，采集个人志愿时长，并导出明细和核对记录。</p></header>\n  <section class=\"card\">\n    <h3>成员名单</h3>\n    <div class=\"actions\">\n      <label for=\"detail-mode\">范围</label>\n      <select id=\"detail-mode\"><option value=\"target\">匹配目标名单</option><option value=\"group\">全团正式成员</option></select>\n      <button type=\"button\" data-action=\"go\">前往正式成员页</button>\n    </div>\n    <div data-target-only>\n      <label for=\"detail-file\">目标名单 Excel</label>\n      <input id=\"detail-file\" type=\"file\" accept=\".xlsx\">\n      <label id=\"detail-sheet-label\" hidden>工作表 <select id=\"detail-sheet\"></select></label>\n      <p class=\"hint\">可上传在校生名单。优先按志愿者编号匹配，只有姓名时按官网完整姓名匹配。重名可补充编号或手机号。</p>\n      <p id=\"detail-saved-target\" class=\"hint\" hidden></p>\n      <div class=\"actions\"><button type=\"button\" data-action=\"match\">读取并匹配名单</button></div>\n    </div>\n    <details>\n      <summary>补充官网成员表</summary>\n      <p class=\"hint\">官网不显示完整姓名时，可在「正式成员」生成并下载成员表，或载入现有 Excel。</p>\n      <div class=\"actions\">\n        <button type=\"button\" data-action=\"download-roster\">下载官网成员表</button>\n        <button type=\"button\" data-action=\"import-roster\">载入已下载的成员表</button>\n        <input id=\"detail-roster-file\" type=\"file\" accept=\".xlsx\" hidden>\n      </div>\n    </details>\n    <p id=\"detail-roster-status\" class=\"hint\" role=\"status\"></p>\n  </section>\n  <section class=\"card\">\n    <h3>采集明细</h3>\n    <p id=\"detail-progress\" class=\"detail-progress\"></p>\n    <p id=\"detail-status\" role=\"status\" aria-live=\"polite\"></p>\n    <div class=\"actions\">\n      <button type=\"button\" class=\"primary\" data-action=\"start\">开始或继续采集</button>\n      <button type=\"button\" data-action=\"pause\">暂停</button>\n      <button type=\"button\" data-action=\"new\">重新采集这份名单</button>\n    </div>\n    <details id=\"detail-failed\" hidden>\n      <summary id=\"detail-failed-count\"></summary>\n      <p class=\"hint\">继续采集会补读失败及尚未采集的人员。下载文件包含完整失败记录。</p>\n      <ul id=\"detail-failed-rows\"></ul>\n    </details>\n    <details>\n      <summary>补充资料</summary>\n      <button type=\"button\" data-action=\"review\">采集官网个人资料与时长汇总</button>\n    </details>\n  </section>\n  <section class=\"card\">\n    <h3>保存结果</h3>\n    <div class=\"actions\">\n      <button type=\"button\" data-action=\"export\">下载明细文件</button>\n      <button type=\"button\" data-action=\"publish\" disabled>同步到监控平台</button>\n    </div>\n    <p id=\"detail-output-status\" role=\"status\" aria-live=\"polite\"></p>\n    <p id=\"detail-publish-next\" hidden><a target=\"_blank\" rel=\"noopener noreferrer\">打开监控发布页</a></p>\n  </section>\n  <section class=\"card\" id=\"detail-unmatched\" hidden>\n    <h3>匹配待核对</h3>\n    <p class=\"hint\" id=\"detail-unmatched-note\"></p>\n    <div class=\"table-wrap\"><table><thead><tr><th>原表行号</th><th>姓名</th><th>志愿者编号</th><th>原因</th></tr></thead><tbody id=\"detail-unmatched-rows\"></tbody></table></div>\n  </section>\n</main>\n";
   const field = id => panel.querySelector('#detail-'+id);
   const message = field('status');
   const buttons = Object.fromEntries([...panel.querySelectorAll('[data-action]')].map(button => [button.dataset.action,button]));
   const currentScope = () => field('mode').value;
   const targetDraftKey = 'capture-target-draft';
+  const targetSourceKey = 'capture-target-source';
   const manualResumeKey = 'capture-manual-pending';
   const scopeSessionKey = 'buaa-detail-scope-v1';
   function readSession(key) {
@@ -4930,35 +4951,41 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
   function status(text) { message.textContent = text; }
   function rosterStatus(text) { field('roster-status').textContent = text; }
   function outputStatus(text) { field('output-status').textContent = text; }
-  function controls(run, done, draft) {
+  function controls(run, done, draft, savedSource) {
     const pageReady = onRoster();
     const target = currentScope() === 'target';
     const matchRequired = target && (targetFileChanged || draft);
     buttons.go.hidden = pageReady;
     buttons['download-roster'].disabled = buttons['import-roster'].disabled = active || !pageReady;
     buttons.pause.disabled = !active || stop;
-    buttons.match.disabled = active || !pageReady || (!selectedFile && !draft);
-    buttons.match.textContent = draft && !selectedFile ? '继续匹配名单' : '读取并匹配名单';
+    buttons.match.disabled = active || !pageReady || (!selectedFile && !draft && !savedSource);
+    buttons.match.textContent = draft && !targetFileChanged ? '继续匹配名单' :
+      savedSource && !targetFileChanged ? '重新匹配名单' : '读取并匹配名单';
     buttons.start.disabled = active || !pageReady || (target && (!run?.members.length || matchRequired)) ||
       (run != null && done === run.members.length);
-    buttons.export.disabled = active || !pageReady || !run || matchRequired;
-    buttons.publish.disabled = active || !pageReady || !done || matchRequired;
+    buttons.export.disabled = active || !run || matchRequired;
+    buttons.publish.disabled = active || !done || matchRequired;
     buttons.review.disabled = active || !pageReady || !run?.members.length || matchRequired;
-    buttons.new.disabled = active || !pageReady || !run || done !== run.members.length;
+    buttons.new.disabled = active || !pageReady || !run?.members.length || matchRequired || done !== run.members.length;
     field('file').disabled = field('sheet').disabled = field('mode').disabled = active;
     for (const el of panel.querySelectorAll('[data-target-only]')) el.hidden = !target;
-    for (const el of panel.querySelectorAll('[data-group-only]')) el.hidden = target;
+    buttons.new.textContent = target ? '重新采集这份名单' : '新一轮全团采集';
   }
   async function info() {
     const scope = currentScope();
-    const [run,draft] = await Promise.all([loadRun(scope),scope==='target' && getState(targetDraftKey)]);
-    const done = run ? (await completed(run)).length : 0;
+    const [run,draft,savedSource] = await Promise.all([
+      loadRun(scope),scope==='target' && getState(targetDraftKey),scope==='target' && getState(targetSourceKey),
+    ]);
+    const [finished,failures] = run ? await Promise.all([
+      completed(run),dbRequest('state',store=>store.getAll(checkpointRange(failurePrefix(run)))),
+    ]) : [[],[]];
+    const done = finished.length;
     if (scope !== currentScope()) return null;
-    controls(run,done,draft);
+    controls(run,done,draft,savedSource);
     const issues = scope === 'target' && !targetFileChanged && !draft ? run?.issues || [] : [];
     const source = field('saved-target');
     source.textContent = draft ? '已保留待匹配名单《'+draft.inputName+'》。' :
-      run?.inputName ? '当前已匹配名单《'+run.inputName+'》。' : '';
+      run?.inputName ? '《'+run.inputName+'》 · 已匹配 '+run.members.length+' / '+(run.listed ?? run.members.length)+' 行' : '';
     source.hidden = !source.textContent;
     field('progress').textContent = run && run.members.length && !(scope==='target' && (targetFileChanged || draft))
       ? '明细采集 ' + done + ' / ' + run.members.length + ' 人'
@@ -4971,37 +4998,54 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
       for (const value of [item.row,item.name,item.id,item.reason]) row.insertCell().textContent = value || '—';
       return row;
     }));
+    const incomplete = field('failed');
+    const members = new Map(run?.members.map(member=>[member.uid,member]) || []);
+    const currentFailures = failures.filter(failure=>members.has(failure.uid));
+    incomplete.hidden = !currentFailures.length || (scope==='target' && Boolean(targetFileChanged || draft));
+    field('failed-count').textContent = '有 '+currentFailures.length+' 人的明细读取失败';
+    field('failed-rows').replaceChildren(...currentFailures.slice(0,12).map(({uid,reason})=>{
+      const member = members.get(uid);
+      const item = document.createElement('li');
+      const label = cleanDetailField(member.verifiedName || member.name) || cleanDetailField(member.number) || '成员';
+      item.textContent = label+' · '+reason;
+      return item;
+    }));
     return {run,done};
   }
 
   async function prepareTarget(site) {
     let draft = await getState(targetDraftKey);
-    if (selectedFile) {
+    if (selectedFile && (targetFileChanged || !draft && !(await getState(targetSourceKey)))) {
       const sheet = selectedFile.sheets[Number(field('sheet').value)];
-      draft = {groupId:site.groupId,inputName:selectedFile.name,sheet:sheet.name,targets:sheet.read()};
-      await putState(targetDraftKey,draft);
+      const targets = sheet.read();
+      if (draft?.id) await clearCheckpoint(lookupCheckpoint(draft));
+      draft = {groupId:site.groupId,inputName:selectedFile.name,sheet:sheet.name,targets};
+      targetFileChanged = false;
     }
+    draft ||= await getState(targetSourceKey);
     if (!draft || draft.groupId!==site.groupId) throw Error('请先上传当前团体的目标名单。');
+    draft = {...draft,id:draft.id || crypto.randomUUID()};
+    await putState(targetDraftKey,draft);
     await putState(manualResumeKey,{at:Date.now()});
     const previous = await loadRun('target');
-    const {members:matches,issues,note} = await prepareRoster(site,draft.targets);
+    const {members:matches,issues} = await prepareRoster(site,draft);
     const previousIds = new Set(previous?.groupId===site.groupId ? previous.members.map(member=>member.uid) : []);
     const overlap = matches.filter(member=>previousIds.has(member.uid)).length;
-    const same = overlap===previousIds.size && overlap===matches.length;
-    const reuse = overlap>0 && (same || (await completed(previous)).length<previous.members.length);
+    const reuse = overlap>0;
     const run = {id:reuse ? previous.id : crypto.randomUUID(),groupId:site.groupId,scope:'target',
       startedAt:reuse ? previous.startedAt : new Date().toISOString(),
       inputName:draft.inputName,sheet:draft.sheet,members:matches,issues,listed:draft.targets.length};
     await writeStores(['state'],tx=>{
       const store = tx.objectStore('state');
       store.put(run,runKey('target'));
+      store.put(draft,targetSourceKey);
       store.delete(targetDraftKey);
-      store.delete(checkpointRange(rosterCheckpoint(site)));
-      store.delete(checkpointRange(filteredRosterCheckpoint(site)));
+      store.delete(checkpointRange(lookupCheckpoint(draft)));
     });
     targetFileChanged = false;
+    const pendingNames = matches.filter(member=>!member.verifiedName).length;
     status('匹配完成。已匹配 ' + matches.length + ' 人，待核对 ' + issues.length + ' 条。' +
-      (note ? ' '+note : ''));
+      (pendingNames ? ' 有 '+pendingNames+' 人已核准编号，可采集明细，完整姓名待补。' : ''));
   }
 
   async function sync(site, refresh) {
@@ -5014,18 +5058,19 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
       if (refresh && run && (await completed(run)).length !== run.members.length) {
         throw Error('请先完成当前采集。');
       }
-      const {members} = await prepareRoster(site);
-      run = {id: crypto.randomUUID(), groupId: site.groupId, startedAt: new Date().toISOString(), members};
+      if (scope==='group') run = {groupId:site.groupId,...(await prepareRoster(site))};
+      run = {...run,id:crypto.randomUUID(),startedAt:new Date().toISOString()};
       await saveRun(run);
       await clearRosterCheckpoints(site);
     }
     const existing = new Set(await completed(run));
     const jobs = run.members.filter(member => !existing.has(member.uid));
-    const failures = [];
+    let failures = 0;
+    let consecutiveFailures = 0;
     let done = existing.size;
     let next = 0;
     let firstFailure;
-    let fatal;
+    let fatal = '';
     status('正在采集个人时长 · ' + done + ' / ' + run.members.length);
     async function worker() {
       while (!stop && next < jobs.length) {
@@ -5035,25 +5080,32 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
           if (stop) return;
           await saveDetail({uid: member.uid, runId: run.id, records, checkedAt: new Date().toISOString()},run);
           done += 1;
+          consecutiveFailures = 0;
         } catch (error) {
           if (!stop) {
-            failures.push(member.uid);
+            failures += 1;
             firstFailure ||= error.message;
-            if (failures.length >= 12) {
+            consecutiveFailures += 1;
+            try {
+              await putState(failureKey(run,member.uid),{uid:member.uid,reason:error.message || '官网未返回所需的明细'});
+            } catch (storageError) {
               stop = true;
-              pauseReason = '本轮多次读取失败，已暂停并保存成功记录。';
-              fatal = error;
+              fatal = '本地进度写入失败，已暂停。'+storageError.message;
+            }
+            if (!stop && consecutiveFailures >= 12) {
+              stop = true;
+              fatal = '官网连续读取失败，已保存成功记录。'+firstFailure;
             }
           }
         }
-        status('已保存 ' + done + ' / ' + run.members.length + ' 人；本轮失败 ' + failures.length + ' 人');
+        status('已保存 ' + done + ' / ' + run.members.length + ' 人 · 本轮失败 ' + failures + ' 人');
       }
     }
     await Promise.all(Array.from({length: concurrency}, () => worker()));
-    if (fatal) status(pauseReason + ' ' + firstFailure);
+    if (fatal) status(fatal);
     else if (stop) status(pauseReason + ' 已保存 ' + done + ' / ' + run.members.length + ' 人。');
     else status('已保存 ' + done + ' / ' + run.members.length + ' 人。' +
-      (failures.length ? '有 '+failures.length+' 人读取失败，可继续补采。'+firstFailure : '可以导出。'));
+      (failures ? '有 '+failures+' 人读取失败，可继续补采。'+firstFailure : '可以导出。'));
     if (!stop && done===run.members.length) await removeState(manualResumeKey);
   }
 
@@ -5167,9 +5219,9 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
 
   async function saveOfficialWorkbook(site, blob, label) {
     if (blob.size > 20*1024*1024) throw Error('官网正式成员表超过 20 MB。');
-    const workbook = new ExcelJS.Workbook();
+    let workbook;
     try {
-      await workbook.xlsx.load(await blob.arrayBuffer());
+      workbook = await loadDetailWorkbook(await blob.arrayBuffer(),ExcelJS,JSZip);
     } catch {
       throw Error('官网返回的正式成员表无法打开。');
     }
@@ -5180,11 +5232,16 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     if (!header.has('姓名') || !header.has('志愿者编号')) throw Error('官网正式成员表缺少志愿者编号或姓名。');
     const field = (row,name) => header.has(name) ? row.getCell(header.get(name)).text.trim() : '';
     const entries = new Map();
+    const duplicates = new Set();
     sheet.eachRow((row,index)=>{
       if (index === 1) return;
       const number = formalNumber(field(row,'志愿者编号'));
-      if (!number) return;
-      if (entries.has(number)) throw Error('官网成员表出现重复编号。');
+      if (!number || duplicates.has(number)) return;
+      if (entries.has(number)) {
+        entries.delete(number);
+        duplicates.add(number);
+        return;
+      }
       entries.set(number,{
         name:field(row,'姓名'),login:field(row,'用户名'),sex:field(row,'性别'),age:field(row,'年龄'),
         phone:field(row,'电话'),mobile:field(row,'手机'),email:field(row,'邮件'),
@@ -5193,7 +5250,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     });
     if (!entries.size) throw Error('官网正式成员表没有可读取的志愿者编号。');
     site.check();
-    const saved = {entries, label, revision: crypto.randomUUID()};
+    const saved = {entries,label,duplicates:duplicates.size,revision:crypto.randomUUID()};
     await putState(officialRosterKey(site.groupId),saved);
     return saved;
   }
@@ -5214,7 +5271,12 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     const filename = '志愿北京-官网正式成员表.xlsx';
     const saved = await saveOfficialWorkbook(site,blob,filename);
     downloadFile(blob,filename);
-    rosterStatus('已下载并载入官网成员表，共 '+saved.entries.size+' 个志愿者编号。');
+    showLoadedRoster(saved,'已下载并载入官网成员表');
+  }
+
+  function showLoadedRoster(saved, label) {
+    rosterStatus(label+'，共 '+saved.entries.size+' 个志愿者编号。'+
+      (saved.duplicates ? ' 有 '+saved.duplicates+' 个重复编号，匹配时以官网查询核对。' : ''));
   }
 
   const exportHeaders = {
@@ -5225,18 +5287,19 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
   const numberOrBlank = value => cleanDetailField(value) !== '' && Number.isFinite(Number(value)) ? Number(value) : '';
 
   function verifiedNameForExport(member,official) {
-    const priorName = !cleanDetailField(official?.name) && !cleanDetailField(member.name)
-      ? cleanDetailField(member.verifiedName) : '';
-    return fullDetailName(member,official) || priorName;
+    const live = cleanDetailField(member.name);
+    const prior = cleanDetailField(member.verifiedName);
+    const current = fullDetailName(member,official);
+    if (live) return live;
+    return prior && current && !sameDetailName(prior,current) ? '' : current || prior;
   }
 
-  async function stageMonitorBatch(id,run,site,expectedState) {
-    if (!run || run.groupId !== site.groupId) throw Error('请先完成本团体的明细采集。');
+  async function stageMonitorBatch(id,run,expectedState) {
+    if (!run) throw Error('请先完成本团体的明细采集。');
     const snapshots = await dbRequest(storeFor(run),store=>store.index('runId').getAll(sameRun(run.id)));
     const results = new Map(snapshots.map(snapshot=>[snapshot.uid,snapshot]));
     if (!results.size) throw Error('本轮还没有已采集的明细。');
-    const unresolved = run.members.some(member=>results.has(member.uid) && !verifiedNameForExport(member));
-    const {entries,warning} = unresolved ? await localOfficialWorkbook(site.groupId) : {entries:new Map()};
+    const {entries,warning} = await localOfficialWorkbook(run.groupId);
     const members = [];
     let unverified = 0;
     for (const member of run.members) {
@@ -5249,7 +5312,6 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
       }
       members.push([member.uid,name,result.checkedAt,result.records.map(row=>[row.name,row.date,row.hours])]);
     }
-    site.check();
     if (!members.length) throw Error('已采集人员的完整姓名尚未核实。'+(warning ? ' '+warning : ''));
     const json = new Blob([JSON.stringify({group:groupName,members,unverified})]);
     const compressed = new Uint8Array(await new Response(
@@ -5268,16 +5330,16 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
   async function exportDetails() {
     const run = await loadRun(currentScope());
     if (!run) throw Error('请先读取本团体名单。');
-    const site = await siteApi();
-    if (run.groupId !== site.groupId) throw Error('本地名单与当前团体不同。');
     outputStatus('正在核验姓名并整理导出文件。');
-    const [{entries,warning},snapshots,review] = await Promise.all([
-      run.members.length ? localOfficialWorkbook(site.groupId) : {entries:new Map()},
+    const [{entries,warning},snapshots,review,failed] = await Promise.all([
+      localOfficialWorkbook(run.groupId),
       dbRequest(storeFor(run),store=>store.index('runId').getAll(sameRun(run.id))),
       reviewEntries(run.groupId),
+      dbRequest('state',store=>store.getAll(checkpointRange(failurePrefix(run)))),
     ]);
     const byId = new Map(snapshots.map(result=>[result.uid,result]));
     const profiles = new Map(review.map(result=>[result.uid,result]));
+    const failures = new Map(failed.map(result=>[result.uid,result.reason]));
     const members = [exportHeaders.members], details = [exportHeaders.details];
     const issues = [exportHeaders.issues,...(run.issues || []).map(({row,name,id,reason})=>[row,name,id,reason])];
     const extras = Object.entries(reviewColumns);
@@ -5287,22 +5349,23 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     for (const member of run.members) {
       const official = entries.get(member.number);
       const name = verifiedNameForExport(member,official);
-      const nameSource = cleanDetailField(official?.name) ? '官网正式成员表' :
-        cleanDetailField(member.name) ? '官网成员页' : '此前已核验';
+      const nameSource = !name ? '' : cleanDetailField(member.name) ? '官网成员页' :
+        cleanDetailField(official?.name) ? '官网正式成员表' : '此前已核验';
       if (!name) {
-        issues.push([member.targetRow || '','',member.number,'官网完整姓名无法核实，未纳入导出明细']);
-        continue;
+        issues.push([member.targetRow || '','',member.number,'完整姓名待核实，明细按志愿者编号保留']);
       }
+      const failure = failures.get(member.uid);
+      if (failure) issues.push([member.targetRow || '',name,member.number,'明细读取失败 · '+failure]);
       const snapshot = byId.get(member.uid);
       const rows = snapshot?.records ?? [];
       if (snapshot) completedCount++;
-      members.push([member.number,name,cleanDetailField(member.studentId),cleanDetailField(official?.sex || member.gender),
+      members.push([member.number,name,name ? cleanDetailField(member.studentId) : '',cleanDetailField(official?.sex || member.gender),
         numberOrBlank(official?.age || member.age),numberOrBlank(official?.inGroup || member.groupHours),
         numberOrBlank(member.groupYearHours),numberOrBlank(official?.hours),
         cleanDetailField(official?.mobile),cleanDetailField(official?.phone),cleanDetailField(official?.email),
-        member.joinedAt,snapshot?'已采集':'未完成',snapshot?rows.length:'',
+        member.joinedAt,snapshot?'已采集':failure?'读取失败':'未完成',snapshot?rows.length:'',
         snapshot?rows.reduce((total,row)=>total+row.hours,0):'',member.targetRow || '',
-        cleanDetailField(member.school),nameSource,cleanDetailField(member.role),cleanDetailField(member.region),
+        name ? cleanDetailField(member.school) : '',nameSource,cleanDetailField(member.role),cleanDetailField(member.region),
         cleanDetailField(official?.login),member.uid]);
       rows.forEach((row,i)=>details.push([member.number,name,row.name,row.date,row.hours,row.notes,i+1,snapshot.checkedAt,member.uid]));
       const result = profiles.get(member.uid);
@@ -5425,7 +5488,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
       await info();
       if (!file) return;
       if (!/\.xlsx$/i.test(file.name) || file.size > 8*1024*1024) throw Error('请选择不超过 8 MB 的 .xlsx 文件。');
-      const sheets = await readDetailTargetSheets(await file.arrayBuffer(),ExcelJS);
+      const sheets = await readDetailTargetSheets(await file.arrayBuffer(),ExcelJS,JSZip);
       if (readId !== targetReadId) return;
       selectedFile = {name:file.name,sheets};
       field('sheet').replaceChildren(...sheets.map((sheet,index)=>new Option(sheet.name,String(index))));
@@ -5433,7 +5496,11 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
       status('已读取目标名单，请点击「读取并匹配名单」。');
       await info();
     } catch (error) {
-      if (readId === targetReadId) status(error.message);
+      if (readId === targetReadId) {
+        targetFileChanged = false;
+        status(error.message);
+        await info();
+      }
     }
   });
   field('sheet').addEventListener('change',()=>{targetFileChanged=true;void info().catch(error=>status(error.message));});
@@ -5451,7 +5518,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
       if (!/\.xlsx$/i.test(file.name)) throw Error('请选择官网正式成员表（.xlsx）。');
       rosterStatus('正在载入官网成员表…');
       const saved = await saveOfficialWorkbook(await siteApi(),file,file.name);
-      rosterStatus('已载入《'+saved.label+'》，共 '+saved.entries.size+' 个志愿者编号。');
+      showLoadedRoster(saved,'已载入《'+saved.label+'》');
     },false,rosterStatus);
   });
   buttons.go.addEventListener('click',()=>{location.hash='/volunteerManage/myMembers';});
@@ -5473,9 +5540,8 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
       outputStatus('正在核验姓名并准备同步批次…');
       try {
         await initializePublishDraft(id);
-        const site = await siteApi();
         const run = await loadRun(currentScope());
-        const count = await stageMonitorBatch(id,run,site,'pending');
+        const count = await stageMonitorBatch(id,run,'pending');
         outputStatus(count ? '已准备 '+count+' 人的时长明细。请在监控发布页确认同步。' :
           '已取消本次同步。');
       } catch (error) {
@@ -5686,7 +5752,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
 
 (() => {
   if (document.getElementById('buaa-volunteer-batch-panel')) return;
-  const version = "0.16.0";
+  const version = "0.17.0";
   const host = document.createElement('div');
   host.id = 'buaa-volunteer-batch-panel';
   host.style.cssText = 'position:fixed;right:14px;top:68px;z-index:2147483000;max-width:calc(100vw - 28px)';

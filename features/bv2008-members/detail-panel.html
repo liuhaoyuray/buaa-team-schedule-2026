@@ -3,12 +3,6 @@
   <section class="card">
     <h3>成员名单</h3>
     <div class="actions">
-      <button type="button" data-action="download-roster">下载官网成员表</button>
-      <button type="button" data-action="import-roster">载入已下载的成员表</button>
-      <input id="detail-roster-file" type="file" accept=".xlsx" hidden>
-    </div>
-    <p id="detail-roster-status" class="hint" role="status">可先在官网「正式成员」点「批量导出」。成员表包含姓名和时长汇总。</p>
-    <div class="actions">
       <label for="detail-mode">范围</label>
       <select id="detail-mode"><option value="target">匹配目标名单</option><option value="group">全团正式成员</option></select>
       <button type="button" data-action="go">前往正式成员页</button>
@@ -17,10 +11,20 @@
       <label for="detail-file">目标名单 Excel</label>
       <input id="detail-file" type="file" accept=".xlsx">
       <label id="detail-sheet-label" hidden>工作表 <select id="detail-sheet"></select></label>
-      <p class="hint">按志愿者编号或完整姓名匹配。重名可补充志愿者编号或手机号，原表中的学号和学院会随结果保留。</p>
+      <p class="hint">可上传在校生名单。优先按志愿者编号匹配，只有姓名时按官网完整姓名匹配。重名可补充编号或手机号。</p>
       <p id="detail-saved-target" class="hint" hidden></p>
       <div class="actions"><button type="button" data-action="match">读取并匹配名单</button></div>
     </div>
+    <details>
+      <summary>补充官网成员表</summary>
+      <p class="hint">官网不显示完整姓名时，可在「正式成员」生成并下载成员表，或载入现有 Excel。</p>
+      <div class="actions">
+        <button type="button" data-action="download-roster">下载官网成员表</button>
+        <button type="button" data-action="import-roster">载入已下载的成员表</button>
+        <input id="detail-roster-file" type="file" accept=".xlsx" hidden>
+      </div>
+    </details>
+    <p id="detail-roster-status" class="hint" role="status"></p>
   </section>
   <section class="card">
     <h3>采集明细</h3>
@@ -29,8 +33,13 @@
     <div class="actions">
       <button type="button" class="primary" data-action="start">开始或继续采集</button>
       <button type="button" data-action="pause">暂停</button>
-      <button type="button" data-action="new" data-group-only>新一轮全团采集</button>
+      <button type="button" data-action="new">重新采集这份名单</button>
     </div>
+    <details id="detail-failed" hidden>
+      <summary id="detail-failed-count"></summary>
+      <p class="hint">继续采集会补读失败及尚未采集的人员。下载文件包含完整失败记录。</p>
+      <ul id="detail-failed-rows"></ul>
+    </details>
     <details>
       <summary>补充资料</summary>
       <button type="button" data-action="review">采集官网个人资料与时长汇总</button>
