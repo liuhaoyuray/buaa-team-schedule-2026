@@ -66,6 +66,14 @@ export function monitorGitHubRequest(token, request = fetch) {
   };
 }
 
+export async function checkMonitorWriteAccess(github) {
+  // Content-addressed and unreferenced. This checks Contents write without moving a branch.
+  const check = await github('/git/blobs',{method:'POST',data:{
+    content:'Volunteer monitor publish permission check\n',encoding:'utf-8',
+  }});
+  if (!sha.test(check.sha)) throw Error('GitHub 未能确认仓库写入权限。');
+}
+
 export async function publishMonitorBatch({batch,password,github,progress=()=>{}}) {
   let passwordKey;
   let passwordSalt;

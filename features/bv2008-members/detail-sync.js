@@ -226,6 +226,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
   let selectedFile = null;
   let targetFileChanged = false;
   let targetReadId = 0;
+  let queuedPublish = null;
   function status(text) { message.textContent = text; }
   function controls(run, done) {
     const pageReady = onRoster();
@@ -235,9 +236,15 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     buttons.pause.disabled = !active || stop;
     buttons.match.disabled = active || !pageReady || !selectedFile;
     buttons.start.disabled = active || !pageReady || (target && (!run?.members.length || matchRequired)) ||
-      (run != null && done === run.members.length);
+      (run != null && done === run.members.length && !queuedPublish);
+    buttons.start.textContent = queuedPublish && done > 0 && done===run?.members.length
+      ? '同步已采集明细' : '开始或继续采集';
     buttons.export.disabled = active || !pageReady || !run || matchRequired;
-    buttons.publish.disabled = active || !pageReady || !done || matchRequired;
+    buttons['prepare-publish'].hidden = Boolean(queuedPublish);
+    buttons['prepare-publish'].disabled = active || !pageReady;
+    buttons['cancel-publish'].hidden = !queuedPublish;
+    buttons['cancel-publish'].disabled = Boolean(queuedPublish?.staging);
+    buttons.publish.disabled = active || !pageReady || !done || matchRequired || Boolean(queuedPublish);
     buttons.review.disabled = active || !pageReady || !run?.members.length || matchRequired;
     buttons.new.disabled = active || !pageReady || !run || done !== run.members.length;
     field('file').disabled = field('sheet').disabled = field('mode').disabled = active;
@@ -298,6 +305,8 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
       run = {id: crypto.randomUUID(), groupId: site.groupId, startedAt: new Date().toISOString(), members};
       await saveRun(run);
     }
+    if (queuedPublish?.runId && queuedPublish.runId!==run.id) await cancelQueuedPublish();
+    if (queuedPublish) queuedPublish.runId = run.id;
     const existing = new Set(await completed(run));
     const jobs = run.members.filter(member => !existing.has(member.uid));
     const failures = [];
@@ -330,7 +339,8 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     if (fatal) status(pauseReason + ' ' + fatal.message);
     else if (stop) status(pauseReason + ' 已保存 ' + done + ' / ' + run.members.length + ' 人。');
     else status('已保存 ' + done + ' / ' + run.members.length + ' 人。' +
-      (failures.length ? '再次点击「开始或继续同步」可补采。' : '可以导出。'));
+      (failures.length ? '再次点击「开始或继续采集」可补采。' : '可以导出。'));
+    if (!stop && done===run.members.length && queuedPublish) await handOffQueuedBatch(site,run);
   }
 
   function csvValue(value) {
@@ -491,9 +501,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     return fullDetailName(member,official) || priorName;
   }
 
-  async function stageMonitorBatch(id) {
-    const run = await loadRun(currentScope());
-    const site = await siteApi();
+  async function stageMonitorBatch(id,run,site,expectedState) {
     if (!run || run.groupId !== site.groupId) throw Error('请先完成本团体的明细采集。');
     const snapshots = await dbRequest(storeFor(run),store=>store.index('runId').getAll(sameRun(run.id)));
     const results = new Map(snapshots.map(snapshot=>[snapshot.uid,snapshot]));
@@ -521,8 +529,10 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     for (let offset=0;offset<compressed.length;offset+=16384) {
       parts.push(String.fromCharCode(...compressed.subarray(offset,offset+16384)));
     }
-    await GM.setValue(monitorTransferKey(id),{state:'ready',payload:btoa(parts.join(''))});
-    status('已准备 '+members.length+' 人的时长明细。请在监控发布页确认同步。');
+    const key = monitorTransferKey(id);
+    if ((await GM.getValue(key))?.state!==expectedState) return 0;
+    await GM.setValue(key,{state:'ready',payload:btoa(parts.join(''))});
+    return members.length;
   }
 
   async function exportDetails() {
@@ -644,14 +654,88 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     }
   }
 
+  function showPublishPage(id,automatic) {
+    const url = monitorPublishPage+'#'+(automatic?'auto-':'')+id;
+    const next = field('publish-next');
+    next.querySelector('a').href = url;
+    next.hidden = false;
+    window.open(url,'_blank','noopener,noreferrer');
+  }
+
+  async function initializePublishDraft(id,state) {
+    const keys = await GM.listValues();
+    await Promise.all(keys.filter(key=>key.startsWith(monitorTransferPrefix) &&
+      monitorTransferExpiry(key)<Date.now()).map(key=>GM.deleteValue(key)));
+    await GM.setValue(monitorTransferKey(id),{state});
+  }
+
+  async function cancelQueuedPublish() {
+    const job = queuedPublish;
+    if (!job || job.staging) return;
+    queuedPublish = null;
+    field('publish-next').hidden = true;
+    await job.ready.catch(()=>{});
+    await GM.deleteValue(monitorTransferKey(job.id));
+  }
+
+  async function handOffQueuedBatch(site,run) {
+    const job = queuedPublish;
+    job.staging = true;
+    buttons.pause.disabled = buttons['cancel-publish'].disabled = true;
+    try {
+      await job.ready;
+      if (monitorTransferExpiry(monitorTransferKey(job.id))<Date.now() ||
+          (await GM.getValue(monitorTransferKey(job.id)))?.state!=='waiting') {
+        status('明细已保存。本次自动同步已取消或过期，可手动同步。');
+        return;
+      }
+      status('采集已完成，正在为自动同步准备明细…');
+      const count = await stageMonitorBatch(job.id,run,site,'waiting');
+      status(count ? '已把 '+count+' 人的明细交给发布页。可在发布页查看结果。' :
+        '明细已保存。本次自动同步已取消，可手动同步。');
+    } catch (error) {
+      const key = monitorTransferKey(job.id);
+      if ((await GM.getValue(key))?.state==='waiting') {
+        await GM.setValue(key,{state:'error',message:error.message});
+      }
+      status('明细已保存。自动同步准备失败：'+error.message);
+    } finally {
+      queuedPublish = null;
+    }
+  }
+
+  buttons['prepare-publish'].addEventListener('click',()=>{
+    if (queuedPublish) return;
+    buttons['prepare-publish'].hidden = true;
+    buttons['cancel-publish'].hidden = false;
+    const id = (Date.now()+8*60*60000)+'-'+crypto.randomUUID();
+    const job = {id,ready:initializePublishDraft(id,'waiting')};
+    queuedPublish = job;
+    showPublishPage(id,true);
+    status('请先在发布页授权，再回到这里开始或继续采集。');
+    void job.ready.catch(error=>{
+      if (queuedPublish===job) queuedPublish = null;
+      status(error.message);
+    }).finally(()=>info().catch(error=>status(error.message)));
+  });
+  buttons['cancel-publish'].addEventListener('click',async ()=>{
+    try {
+      await cancelQueuedPublish();
+      status('已取消自动同步。已采集的明细仍可导出或手动同步。');
+      await info();
+    } catch (error) {
+      status(error.message);
+    }
+  });
+
   field('mode').addEventListener('change',()=>{
     field('publish-next').hidden = true;
     status('');
-    void info().catch(error=>status(error.message));
+    void cancelQueuedPublish().then(info).catch(error=>status(error.message));
   });
   field('file').addEventListener('change',async ()=>{
     const readId = ++targetReadId;
-    field('publish-next').hidden = true;
+    if (!queuedPublish) field('publish-next').hidden = true;
     selectedFile = null;
     field('sheet-label').hidden = true;
     targetFileChanged = Boolean(field('file').files[0]);
@@ -685,19 +769,16 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
   buttons.export.addEventListener('click',()=>locked(exportDetails));
   buttons.publish.addEventListener('click',()=>{
     const id = (Date.now()+1800000)+'-'+crypto.randomUUID();
-    const url = monitorPublishPage+'#'+id;
-    const next = field('publish-next');
-    next.querySelector('a').href = url;
-    next.hidden = false;
-    window.open(url,'_blank','noopener,noreferrer');
+    showPublishPage(id,false);
     void locked(async ()=>{
       status('正在核验姓名并准备同步批次…');
       try {
-        const keys = await GM.listValues();
-        await Promise.all(keys.filter(key=>key.startsWith(monitorTransferPrefix) &&
-          monitorTransferExpiry(key)<Date.now()).map(key=>GM.deleteValue(key)));
-        await GM.setValue(monitorTransferKey(id),{state:'pending'});
-        await stageMonitorBatch(id);
+        await initializePublishDraft(id,'pending');
+        const site = await siteApi();
+        const run = await loadRun(currentScope());
+        const count = await stageMonitorBatch(id,run,site,'pending');
+        status(count ? '已准备 '+count+' 人的时长明细。请在监控发布页确认同步。' :
+          '已取消本次同步。');
       } catch (error) {
         await GM.setValue(monitorTransferKey(id),{state:'error',message:error.message});
         throw error;
@@ -841,7 +922,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
   }
 
   async function automaticSync() {
-    if (!onRoster() || active || !canAutoSync()) return;
+    if (!onRoster() || active || queuedPublish || !canAutoSync()) return;
     const heartbeat = async (state, description = '') => GM.setValue(monitorKeys.progress, {
       time: new Date().toISOString(), state, description,
     });

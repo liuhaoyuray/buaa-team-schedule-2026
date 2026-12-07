@@ -1,5 +1,5 @@
-import { readMonitorData } from './access.mjs';
-import { monitorGitHubRequest, publishMonitorBatch } from './publish-api.mjs';
+import { readMonitorData, unlockMonitorData } from './access.mjs';
+import { checkMonitorWriteAccess, monitorGitHubRequest, publishMonitorBatch } from './publish-api.mjs?v=2';
 import { clearDeviceToken, readDeviceToken, rememberDeviceToken, unlockDeviceToken } from './device-publish-token.mjs';
 import { publishGroup } from './publish-model.mjs';
 
@@ -12,7 +12,10 @@ const submit = field('publish');
 const remember = field('remember-token');
 const forget = field('clear-token');
 const deviceNotice = field('device-token-status');
-const id = location.hash.slice(1);
+const request = location.hash.slice(1);
+const automatic = request.startsWith('auto-');
+const id = automatic ? request.slice(5) : request;
+const cancelWait = field('cancel-wait');
 
 function transfer(type) {
   return new Promise(resolve=>{
@@ -35,23 +38,45 @@ function transfer(type) {
   });
 }
 
-async function selectedBatch() {
+async function waitForDraft({allowWaiting=false,signal} = {}) {
+  const expires = Number(id.slice(0,13));
+  const deadline = signal ? expires : Math.min(expires,Date.now()+35000);
   let unavailable = 0;
-  for (let attempt=0;attempt<90;attempt++) {
+  while (Date.now()<deadline && !signal?.aborted) {
     const draft = await transfer('read');
+    if (signal?.aborted) break;
     if (draft.state==='error') throw Error(draft.message || '插件未能准备采集批次。');
-    if (draft.state==='cleared' || (draft.state==='unavailable' && ++unavailable===6)) break;
-    if (draft.state!=='unavailable') unavailable = 0;
-    if (draft.state==='ready') {
-      const bytes = Uint8Array.from(atob(draft.payload),char=>char.charCodeAt(0));
-      const json = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
-      const batch = await new Response(json).json();
-      if (batch?.group!==publishGroup || !batch.members?.length) throw Error('采集批次格式异常。');
-      return batch;
+    if (draft.state==='cleared' || (signal && draft.state==='missing')) {
+      throw new DOMException('本次自动同步已取消或过期。','AbortError');
     }
-    await sleep(350);
+    if (draft.state==='unavailable' && ++unavailable===6) break;
+    if (draft.state!=='unavailable') unavailable = 0;
+    if (draft.state==='ready' || (allowWaiting && draft.state==='waiting')) return draft;
+    await sleep(signal ? 2500 : 350);
   }
+  if (signal?.aborted) throw new DOMException('已取消本次自动同步。','AbortError');
+  if (Date.now()>=expires) throw new DOMException('本次同步已过期，请在志愿北京工作台重新打开。','AbortError');
   throw Error('未能读取采集批次。请确认本浏览器的篡改猴已启用，并从志愿北京工作台重新打开。');
+}
+
+async function readBatch(draft) {
+  const bytes = Uint8Array.from(atob(draft.payload),char=>char.charCodeAt(0));
+  const json = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+  const batch = await new Response(json).json();
+  if (batch?.group!==publishGroup || !batch.members?.length) throw Error('采集批次格式异常。');
+  field('batch-summary').textContent = '本轮采集批次共有 '+batch.members.length+' 人。';
+  field('batch-summary').hidden = false;
+  return batch;
+}
+
+async function authorizeBeforeCollection(password,github) {
+  try {
+    await unlockMonitorData(import.meta.url,'directory.bin',password);
+  } catch (error) {
+    if (error.name==='OperationError') throw Error('监控平台访问密码不正确。');
+    throw error;
+  }
+  await checkMonitorWriteAccess(github);
 }
 
 function publishSummary(stats) {
@@ -113,11 +138,21 @@ async function openPublisher() {
     notice('请在志愿北京工作台采集完成后，点击「同步到监控平台」。');
     return;
   }
-  const batch = await selectedBatch();
-  field('batch-summary').textContent = '本轮采集批次共有 '+batch.members.length+' 人。';
-  field('batch-summary').hidden = false;
+  const draft = await waitForDraft({allowWaiting:automatic});
+  const batch = draft.state==='ready' ? await readBatch(draft) : null;
   field('credentials').hidden = false;
-  notice(saved ? '输入看板密码即可同步。' : '填写看板密码和令牌后即可同步。');
+  if (automatic) {
+    submit.textContent = '授权并等待采集';
+    notice('可先授权，采集完成后自动发布。');
+  } else {
+    notice(saved ? '输入看板密码即可同步。' : '填写看板密码和令牌后即可同步。');
+  }
+  let waiting;
+  cancelWait.addEventListener('click',()=>{
+    waiting?.abort();
+    cancelWait.hidden = true;
+    void transfer('clear');
+  });
   submit.addEventListener('click',async ()=>{
     if (!passwordField.reportValidity() || (!saved && !tokenField.reportValidity())) return;
     const password = passwordField.value;
@@ -142,10 +177,32 @@ async function openPublisher() {
           throw Error('无法解锁本机令牌，请核对看板密码。若看板密码已更改，可清除旧令牌后重新保存。');
         }
       }
-      const result = await publishMonitorBatch({batch,password,github:monitorGitHubRequest(token),progress:notice});
+      const github = monitorGitHubRequest(token);
+      let readyBatch = batch;
+      if (automatic) {
+        notice('正在验证看板密码和 GitHub 写入权限…');
+        await authorizeBeforeCollection(password,github);
+        if (!readyBatch) {
+          field('credentials').hidden = true;
+          passwordField.value = tokenField.value = '';
+          cancelWait.hidden = false;
+          waiting = new AbortController();
+          notice('授权完成。请回到志愿北京开始采集，保留本页，采集完成后会自动同步。');
+          readyBatch = await readBatch(await waitForDraft({signal:waiting.signal}));
+          if (waiting.signal.aborted) throw Error('已取消本次自动同步。');
+          waiting = null;
+          cancelWait.hidden = true;
+        }
+      }
+      const result = await publishMonitorBatch({batch:readyBatch,password,github,progress:notice});
       const details = publishSummary(result.stats);
       if (!result.capturedAt) {
         notice('本次没有需要发布的记录'+details+'。');
+        if (automatic) {
+          field('credentials').hidden = true;
+          passwordField.value = tokenField.value = '';
+          void transfer('clear');
+        }
         return;
       }
       if (shouldRemember) {
@@ -166,9 +223,13 @@ async function openPublisher() {
       void transfer('clear');
       await checkDeployment(result.capturedAt,result.key,summary);
     } catch (error) {
+      const cancelled = waiting?.signal.aborted || error.name==='AbortError';
+      field('credentials').hidden = Boolean(cancelled);
       const message = error.message || '同步失败，采集数据仍可重新提交。';
       notice(saved && error.status===401 ? message+' 请清除本机令牌，再输入有效令牌。' : message);
     } finally {
+      waiting = null;
+      cancelWait.hidden = true;
       submit.disabled = passwordField.disabled = tokenField.disabled = remember.disabled = forget.disabled = false;
     }
   });

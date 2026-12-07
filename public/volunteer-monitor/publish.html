@@ -7,7 +7,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://api.github.com; form-action 'none'; base-uri 'none'">
   <title>同步到学生志愿时长监控</title>
   <link rel="stylesheet" href="publish.css?v=2">
-  <script type="module" src="publish.mjs?v=2"></script>
+  <script type="module" src="publish.mjs?v=3"></script>
 </head>
 <body>
   <main>
@@ -30,6 +30,7 @@
         </div>
         <button id="publish" type="button">确认同步</button>
       </div>
+      <button type="button" id="cancel-wait" class="secondary" hidden>取消自动同步</button>
       <div id="device-token-settings" hidden>
         <p id="device-token-status" class="hint" role="status"></p>
         <button type="button" id="clear-token" class="secondary" hidden>清除本机令牌</button>
