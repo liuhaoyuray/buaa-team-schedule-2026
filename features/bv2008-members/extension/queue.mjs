@@ -131,8 +131,8 @@ export function recoverJob(saved) {
   return job;
 }
 
-export async function runQueue({job, rows, retry, save, submit, stopped, update}) {
-  if (rows.some(row => rowState(job, row).status === 'unknown')) return '请先核对「待核对」的记录。';
+export async function runQueue({job, rows, retry, save, submit, stopped, update, continueUnknown = false}) {
+  if (!continueUnknown && rows.some(row => rowState(job, row).status === 'unknown')) return '请先核对「待核对」的记录。';
   const expected = retry ? 'rejected' : 'pending';
   for (const row of rows) {
     if (stopped()) return '已暂停，进度已保留。';
@@ -144,7 +144,8 @@ export async function runQueue({job, rows, retry, save, submit, stopped, update}
     try {
       result = await submit(row);
     } catch {
-      result = {status: 'unknown', reason: '与官网标签页的连接中断，请先核对结果'};
+      const reason = '与官网标签页的连接中断，请先核对结果。';
+      result = {status: 'unknown', reason, pause: reason};
     }
     if (!['added', 'existing', 'rejected', 'unknown', 'blocked'].includes(result?.status)) {
       result = {status: 'unknown', reason: '未能确认官网处理结果，请先核对'};
@@ -154,10 +155,11 @@ export async function runQueue({job, rows, retry, save, submit, stopped, update}
     await save(job, row.row);
     update(null);
     if (result.pause) return result.pause;
-    if (result.status === 'unknown' || result.status === 'blocked') return result.reason;
+    if (result.status === 'blocked' || (result.status === 'unknown' && !continueUnknown)) return result.reason;
     await new Promise(resolve => setTimeout(resolve, 500));
   }
-  return '本轮处理结束。可查看或下载结果。';
+  const needsReview = rows.filter(row => rowState(job, row).status === 'unknown').length;
+  return needsReview ? '本轮处理结束，仍有 ' + needsReview + ' 条待核对。' : '本轮处理结束。可查看或下载结果。';
 }
 
 export function resultCsv(job, rows, labels = statusLabels) {

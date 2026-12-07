@@ -113,7 +113,10 @@
     const started = Date.now();
     button.click();
     return wait(() => {
-      if (changed()) return {status: 'unknown', reason: '提交期间目标页面或团体发生变化，请先核对。'};
+      if (changed()) {
+        const reason = '提交期间目标页面或团体发生变化，请先核对。';
+        return {status: 'unknown', reason, pause: reason};
+      }
       let current = null;
       let key = '';
       for (const {element, text} of notices()) {
@@ -259,7 +262,7 @@
     return !!await wait(gone, 5000);
   }
 
-  async function closeRejectedForm(form, result, popup) {
+  async function closeMemberForm(form, result, popup) {
     if (popup && !await dismissMemberDialog(popup, ['知道了', '我知道了', '确定', '确认', '关闭'])) {
       return {...result, pause: '已记录本条结果。请关闭官网提示，再点「开始或继续添加」。'};
     }
@@ -274,15 +277,15 @@
 
   async function settleMemberRejection(form, result, rejection) {
     if (isMemberRejection(result)) previousRejectionNotice = rejection?.notice || null;
-    return closeRejectedForm(form, result, isMemberRejection(result) ? rejection?.popup : null);
+    return closeMemberForm(form, result, isMemberRejection(result) ? rejection?.popup : null);
   }
 
   async function submit({orgId, name, cert}) {
     const blocked = reason => ({status: 'blocked', reason});
     const unknown = reason => ({status: 'unknown', reason});
     if (busy) return blocked('这个官网标签页已有一批正在处理。');
-    const initial = readTarget(false);
-    if (location.hash.split('?')[0] !== memberRoute || (initial.id && initial.id !== orgId)) {
+    const targetChanged = () => location.hash.split('?')[0] !== memberRoute || readTarget(false).id !== orgId;
+    if (targetChanged()) {
       return blocked('官网团体或页面已变化，请重新核对。');
     }
     if (dialog() || document.querySelector('[role="dialog"][aria-modal="true"]:not([aria-hidden="true"])')) {
@@ -341,22 +344,25 @@
       if (filled.result) return await settleMemberRejection(form, filled.result, filled);
 
       clicked = true;
-      const result = await submitAndWait(form, confirm, () => {
-        const current = readTarget(false);
-        return location.hash.split('?')[0] !== memberRoute || (current.id && current.id !== orgId);
-      }, (element, text) => {
+      const result = await submitAndWait(form, confirm, targetChanged, (element, text) => {
         const recognized = classify(text);
         if (isMemberRejection(recognized)) rejection.capture(element, text, true);
         return recognized;
       }, rejection.read);
 
-      if (!result) return unknown('官网未给出可识别的处理结果，请先到成员列表核对。');
+      if (!result) {
+        const uncertain = unknown('官网未给出可识别的处理结果，请先到成员列表核对。');
+        if (targetChanged() || (visible(form) && isLoading(form))) {
+          return {...uncertain, pause: '官网仍在处理或团体页面已变化，已暂停并保留进度。'};
+        }
+        return await closeMemberForm(form, uncertain, null);
+      }
       if (['existing', 'rejected'].includes(result.status)) return await settleMemberRejection(form, result, rejection.read());
       return result;
     } catch {
-      return clicked
-        ? unknown('提交后读取官网结果时发生异常，请先核对。')
-        : blocked('官网表单暂不可操作，请检查后再继续。');
+      if (!clicked) return blocked('官网表单暂不可操作，请检查后再继续。');
+      const reason = '提交后读取官网结果时发生异常，请先核对。';
+      return {...unknown(reason), pause: reason};
     } finally {
       rejection?.stop();
       busy = false;

@@ -56,6 +56,7 @@ if (forActivity) {
   get('paste-label').textContent = '粘贴名单，保留表头';
   get('confirm-label').textContent = '我已在官网核对团体、活动和岗位，并确认将名单添加到这个岗位。';
   get('retry').textContent = '重跑未添加项';
+  get('queue-hint').textContent = '每次提交最多等 90 秒，结果不明时会暂停并保留进度。';
   get('existing-option').textContent = '已在活动';
   get('id-heading').textContent = '匹配依据';
   get('review-unregistered').hidden = true;
@@ -85,8 +86,9 @@ function render() {
   }
   const locked = running || loading;
   const confirmed = get('confirm').checked && !!target;
-  get('start').disabled = locked || !confirmed || !counts.pending || !!counts.unknown;
-  get('retry').disabled = locked || !confirmed || !counts.rejected || !!counts.unknown;
+  const reviewBlocks = forActivity && Boolean(counts.unknown);
+  get('start').disabled = locked || !confirmed || !counts.pending || reviewBlocks;
+  get('retry').disabled = locked || !confirmed || !counts.rejected || reviewBlocks;
   get('pause').disabled = !running || pause;
   get('download').disabled = locked || !rows.length;
   for (const id of ['workbook', 'sheet', 'paste', 'read-paste', 'confirm', 'connect']) get(id).disabled = locked;
@@ -105,6 +107,9 @@ function render() {
   get('result-page').textContent = '第 ' + (resultPage + 1) + ' / ' + pageCount + ' 页';
   get('result-prev').disabled = resultPage === 0;
   get('result-next').disabled = resultPage + 1 >= pageCount;
+  const jump = get('result-jump-number');
+  jump.max = Math.max(1, pageCount);
+  if (environment.root.activeElement !== jump) jump.value = resultPage + 1;
   const rendered = [];
   const start = resultPage * resultPageSize;
   for (const row of visibleRows.slice(start, start + resultPageSize)) {
@@ -262,6 +267,7 @@ async function runBatch(retry) {
       job,
       rows: batch.rows,
       retry,
+      continueUnknown: !forActivity,
       save: (updated, row) => progress.write(batch.key, updated, row == null ? [] : [row]),
       submit: row => message({type: mode + '-submit', orgId: target.id, target,
         name: row.name, cert: row.cert, identifier: row.identifier}),
@@ -320,6 +326,13 @@ get('confirm').addEventListener('change', render);
 get('filter').addEventListener('change', () => { resultPage = 0; render(); });
 get('result-prev').addEventListener('click', () => { resultPage--; render(); });
 get('result-next').addEventListener('click', () => { resultPage++; render(); });
+get('result-jump').addEventListener('submit', event => {
+  event.preventDefault();
+  const jump = get('result-jump-number');
+  if (!jump.checkValidity()) return;
+  resultPage = jump.valueAsNumber - 1;
+  render();
+});
 window.addEventListener('beforeunload', event => {
   if (!running) return;
   event.preventDefault();

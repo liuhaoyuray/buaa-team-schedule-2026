@@ -53,13 +53,14 @@
         <button id="retry" type="button">重跑官网拒绝项</button>
         <button id="download" type="button">下载结果清单</button>
       </div>
-      <p class="hint">加载较慢时会自动等待。每次提交最多等 90 秒，结果不明时会暂停并保留进度。</p>
+      <p id="queue-hint" class="hint">每次提交最多等 90 秒。单条结果不明会记为「待核对」，然后处理下一人。</p>
       <p id="notice" role="status" aria-live="polite"></p>
       <p id="counts"></p>
       <div class="actions result-filters">
         <label>筛选结果 <select id="filter">
           <option value="all">全部</option>
           <option value="problem">需要处理</option>
+          <option value="unknown">待核对</option>
           <option value="added">已添加</option>
           <option id="existing-option" value="existing">已是成员</option>
         </select></label>
@@ -74,6 +75,11 @@
         <button id="result-prev" type="button">上一页</button>
         <span id="result-page" aria-live="polite"></span>
         <button id="result-next" type="button">下一页</button>
+        <form id="result-jump" class="actions">
+          <label for="result-jump-number">跳到</label>
+          <input id="result-jump-number" type="number" min="1" step="1" required aria-label="页码">
+          <button type="submit">跳转</button>
+        </form>
       </div>
       <p class="hint">修正资料后，可把修正的行单独复制成一批。证件号只在当前会话使用。下载清单包含行号、状态和原因。</p>
     </section>

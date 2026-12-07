@@ -187,6 +187,27 @@ test('installable archive bundles its reader and preserves known and uncertain s
     assert.equal(job.results[2].status, 'existing');
     assert.equal(job.results[3].status, 'added');
     assert.equal(job.results[5], undefined);
+
+    const continueJob = recoverJob({results:{2:{status:'unknown',reason:'历史待核对'}},inFlight:null});
+    const attempts = [];
+    await runQueue({...options,job:continueJob,continueUnknown:true,submit:async row=>{
+      attempts.push(row.row);
+      if (row.row===3) return {status:'unknown',reason:'本条结果不明'};
+      return {status:'added',reason:'下条已添加'};
+    }});
+    assert.deepEqual(attempts,[3,4,5]);
+    assert.equal(continueJob.results[2].status,'unknown');
+    assert.equal(continueJob.results[3].status,'unknown');
+    assert.equal(continueJob.results[5].status,'added');
+    const paused = recoverJob();
+    const statuses = [];
+    const pauseReason = await runQueue({...options,job:paused,continueUnknown:true,submit:async row=>{
+      statuses.push(row.row);
+      return {status:'unknown',reason:'目标变化',pause:'已暂停'};
+    }});
+    assert.deepEqual(statuses,[2]);
+    assert.equal(pauseReason,'已暂停');
+    assert.equal(paused.results[2].status,'unknown');
   } finally {
     for (const file of [archive, guide, queuePath, path.join(output, 'hours-core.mjs'), path.join(output, 'bv2008-batch-helper.user.js'), path.join(output, 'bv2008-batch-helper.meta.js'), path.join(shared, 'core.mjs'), path.join(shared, 'io.mjs')]) {
       await fs.unlink(file).catch(() => {});
