@@ -12,14 +12,15 @@ const aliases = [
 export const studentSourceLabels = {current:'在校名录',historical:'历史名录'};
 export const departmentText = code => code ? String(code).padStart(2,'0') : '';
 
-export function buildStudentIndex(roster, departments) {
+export function buildStudentIndex(roster, departments, graduateProfiles = {}) {
   const codes = new Map(departments.map(({code,name})=>[normalize(name),code]));
   for (const [code,name] of aliases) codes.set(normalize(name),code);
   const index = roster.records.map(([id,name,college,year,stage,source])=>{
     const [major='',sex='',mode=''] = roster.profiles?.[id] || [];
+    const [majorCode='',discipline='',programYears='',admissionMonth='',degreeType='',training=''] = graduateProfiles[id] || [];
     const nameKey = normalize(college);
     const code = codes.get(nameKey);
-    return {id,name,college,year,stage,source,major,sex,mode,code,
+    return {id,name,college,year,stage,source,major,sex,mode,code,majorCode,discipline,programYears,admissionMonth,degreeType,training,
       unit:departmentText(code) || nameKey,searchName:normalize(name)};
   });
   index.sort((a,b)=>
@@ -39,6 +40,11 @@ const descriptions = {
   major:['全部专业'],
   sex:['全部性别'],
   mode:['全部方式'],
+  discipline:['全部门类'],
+  degreeType:['全部类型'],
+  training:['全部培养方式'],
+  programYears:['全部学制',(a,b)=>a-b],
+  admissionMonth:['全部月份'],
 };
 
 export function studentFilterOptions(index) {
@@ -54,7 +60,7 @@ export function studentFilterOptions(index) {
   }
   return Object.fromEntries(Object.entries(descriptions).map(([field,[all,compare=alphabetical]])=>{
     const values = field==='unit' ? [...byUnit].map(([value,{label}])=>[label,value]) :
-      [...new Set(index.map(row=>row[field]).filter(Boolean))].sort(compare).map(value=>[field==='year'?value+'级':value,String(value)]);
+      [...new Set(index.map(row=>row[field]).filter(Boolean))].sort(compare).map(value=>[field==='year'?value+'级':field==='programYears'?value+' 年':value,String(value)]);
     if (field!=='unit' && index.some(row=>!row[field])) values.push(['未提供',missing]);
     return [field,[[all,''],...values]];
   }));
@@ -65,7 +71,7 @@ export function queryStudentIndex(index, filters) {
   const selected = Object.keys(descriptions).filter(key=>filters[key]);
   return index.filter(row=>
     (!filters.source || row.source===filters.source) &&
-    (!term || row.searchName.includes(term) || row.id.toUpperCase().includes(term)) &&
+    (!term || row.searchName.includes(term) || row.id.toUpperCase().includes(term) || row.majorCode.toUpperCase().startsWith(term)) &&
     selected.every(key=>filters[key]===missing ? !row[key] : String(row[key])===filters[key]));
 }
 

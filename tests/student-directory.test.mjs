@@ -40,3 +40,12 @@ test('protected filters match full or partial identifiers and a normalized birth
   assert.ok(!matchesStudentPrivate(fields,'13800','2004-09'));
   assert.ok(!matchesStudentPrivate(undefined,'','2003-09'));
 });
+
+test('graduate training fields can be used together with existing directory filters',()=>{
+  const graduate = {'20230104':['030500','法学',2.5,'2023-09','学术学位','非定向']};
+  const students = buildStudentIndex(roster,departments,graduate);
+  assert.deepEqual(queryStudentIndex(students,{
+    query:'0305',stage:'硕士生',discipline:'法学',programYears:'2.5',degreeType:'学术学位',training:'非定向',admissionMonth:'2023-09',
+  }).map(row=>row.id),['20230104']);
+  assert.ok(studentFilterOptions(students).programYears.some(([label])=>label==='2.5 年'));
+});

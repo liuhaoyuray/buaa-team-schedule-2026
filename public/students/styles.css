@@ -55,6 +55,7 @@ input::placeholder { color: #98aec3; }
   padding: 15px 16px 13px;
 }
 .filters label, .private-filters label { display: grid; align-content: start; gap: 4px; color: #c9dbeb; font-size: .89rem; }
+.graduate-filters { border-top: 1px solid var(--line); grid-template-columns: repeat(5,minmax(0,1fr)); }
 .filters input, .filters select, .private-filters input { min-width: 0; width: 100%; }
 .access-row, .private-filters { padding: 9px 16px; border-top: 1px solid var(--line); }
 .access-row { background: #132638; }
@@ -76,8 +77,8 @@ input::placeholder { color: #98aec3; }
   background: #102336;
   scrollbar-color: #536c84 #102336;
 }
-table { width: 100%; border-spacing: 0; min-width: 860px; text-align: left; }
-.directory[data-unlocked] table { min-width: 1235px; }
+table { width: 100%; border-spacing: 0; min-width: 1285px; text-align: left; }
+.directory[data-unlocked] table { min-width: 1660px; }
 th, td { border-bottom: 1px solid #2b4055; vertical-align: middle; padding: 8px 11px; }
 th { z-index: 2; position: sticky; top: 0; background: #1e3750; color: #d4e8f8; font-size: .86rem; font-weight: 650; white-space: nowrap; }
 td { background: #132a3e; }

@@ -1,12 +1,18 @@
 import {validateRoster} from './model.mjs';
-import {buildStudentIndex, departmentText, matchesStudentPrivate, queryStudentIndex, studentFilterOptions, studentSourceLabels} from './directory-model.mjs';
+import {buildStudentIndex, departmentText, matchesStudentPrivate, queryStudentIndex, studentFilterOptions, studentSourceLabels} from './directory-model.mjs?v=4';
 import {createPrivateDirectory} from './private-directory.mjs';
 
 const $ = id => document.getElementById(id);
-const selectorIds = ['query','unit','stage','year','major','sex','mode','source'];
+const selectorIds = ['query','unit','stage','year','major','sex','mode','source','discipline','degreeType','training','programYears','admissionMonth'];
 const numberFormat = new Intl.NumberFormat('zh-CN');
 const privateDirectory = createPrivateDirectory(import.meta.url);
 const privateLabels = ['身份证号','出生日期','联系电话'];
+const graduateLabels = [
+  ['专业代码','majorCode'],['学科门类','discipline'],['学制','programYears'],
+  ['入学年月','admissionMonth'],['学位类型','degreeType'],['培养方式','training'],
+];
+const graduateValue = (student,key) => key==='programYears' && student.programYears
+  ? student.programYears+' 年' : student[key];
 const ownPage = window.self === window.top;
 const modal = $('student-detail');
 const table = $('results');
@@ -90,6 +96,7 @@ function renderPage({resetScroll=false} = {}) {
     cell(row,student.major);
     cell(row,student.sex);
     cell(row,student.mode);
+    for (const [,key] of graduateLabels) cell(row,graduateValue(student,key) || '—');
     if (includeSource) cell(row,studentSourceLabels[student.source]);
     if (privateDirectory.unlocked) {
       const sensitive = student.source==='current'?'读取中…':'未提供';
@@ -202,6 +209,7 @@ function openDetail(student) {
     ['系号', departmentText(student.code)],['学院／书院',student.college],
     ['培养层次',student.stage],['入学年级',student.year+'级'],['专业',student.major],
     ['性别',student.sex],['学习方式',student.mode],['名录来源',studentSourceLabels[student.source]],
+    ...(student.stage==='本科生' ? [] : graduateLabels.map(([label,key])=>[label,graduateValue(student,key)])),
   ]);
   modal.showModal();
   void showDetailPrivate(student);
@@ -294,16 +302,22 @@ async function loadDirectory() {
   $('reload').hidden = true;
   $('source-status').textContent = '正在读取学生名录…';
   try {
-    const [raw, departments] = await Promise.all([readJson('roster.json'),readJson('college-codes.json')]);
+    const [raw, departments, graduateData] = await Promise.all([
+      readJson('roster.json'),readJson('college-codes.json'),readJson('graduate-profiles.json').catch(()=>null),
+    ]);
+    const graduateProfiles = graduateData?.version===1 && graduateData.profiles &&
+      typeof graduateData.profiles==='object' && !Array.isArray(graduateData.profiles)
+      ? graduateData.profiles : undefined;
     const roster = validateRoster(raw);
-    index = buildStudentIndex(roster,departments);
+    index = buildStudentIndex(roster,departments,graduateProfiles);
     studentsById = new Map(index.map(row=>[row.id,row]));
     for (const [id,options] of Object.entries(studentFilterOptions(index))) {
       $(id).replaceChildren(...options.map(([label,value])=>new Option(label,value)));
     }
     clearFilters();
     const count = index.filter(row=>row.source==='current').length;
-    $('source-status').textContent = roster.date+' 更新 · '+numberFormat.format(count)+' 名在校生';
+    $('source-status').textContent = roster.date+' 更新 · '+numberFormat.format(count)+' 名在校生' +
+      (graduateProfiles ? '' : ' · 研究生培养资料暂不可用');
     $('query-panel').hidden = false;
     void refreshQuery();
   } catch {

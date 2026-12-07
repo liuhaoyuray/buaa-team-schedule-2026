@@ -6,7 +6,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <title>学生信息查询</title>
-  <link rel="stylesheet" href="styles.css?v=3">
+  <link rel="stylesheet" href="styles.css?v=4">
 </head>
 <body>
   <main class="directory">
@@ -24,8 +24,8 @@
 
     <section id="query-panel" class="directory-panel" aria-label="筛选与浏览学生" hidden>
       <div class="filters">
-        <label class="search-field" for="query">姓名或学号
-          <input id="query" type="search" placeholder="输入姓名或学号" autocomplete="off" maxlength="80">
+        <label class="search-field" for="query">姓名、学号或专业代码
+          <input id="query" type="search" placeholder="输入姓名、学号或专业代码" autocomplete="off" maxlength="80">
         </label>
         <label>学院／系号<select id="unit"></select></label>
         <label>培养层次<select id="stage"></select></label>
@@ -36,6 +36,13 @@
         <label>名录范围<select id="source"><option value="current">全部在校生</option><option value="historical">历史名录</option><option value="">在校和历史</option></select></label>
       </div>
 
+      <div class="filters graduate-filters" aria-label="研究生培养资料筛选">
+        <label>学科门类<select id="discipline"></select></label>
+        <label>学位类型<select id="degreeType"></select></label>
+        <label>培养方式<select id="training"></select></label>
+        <label>学制<select id="programYears"></select></label>
+        <label>入学年月<select id="admissionMonth"></select></label>
+      </div>
       <div class="access-row">
         <form id="access-form" class="access-form">
           <label for="password">敏感资料访问密码</label>
@@ -66,6 +73,8 @@
               <th scope="col" class="student-column">姓名</th><th scope="col">学号</th><th scope="col">系号</th>
               <th scope="col">学院／书院</th><th scope="col">培养层次</th><th scope="col">入学年级</th>
               <th scope="col">专业</th><th scope="col">性别</th><th scope="col">学习方式</th>
+              <th scope="col">专业代码</th><th scope="col">学科门类</th><th scope="col">学制</th>
+              <th scope="col">入学年月</th><th scope="col">学位类型</th><th scope="col">培养方式</th>
               <th scope="col" data-source hidden>名录来源</th>
               <th scope="col" data-protected hidden>身份证号</th><th scope="col" data-protected hidden>出生日期</th>
               <th scope="col" data-protected hidden>联系电话</th>
@@ -103,6 +112,6 @@
       </div>
     </div>
   </dialog>
-  <script src="app.mjs?v=3" type="module"></script>
+  <script src="app.mjs?v=4" type="module"></script>
 </body>
 </html>
