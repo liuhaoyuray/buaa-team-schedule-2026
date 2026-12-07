@@ -108,7 +108,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     });
   }
 
-  async function readPages({prefix,size,load,label,signature=JSON.stringify}) {
+  async function readPages({prefix,size,load,label,signature=JSON.stringify,accept,done}) {
     const first = await load(1);
     const meta = prefix && await getState(prefix+'meta');
     let pages = [];
@@ -126,8 +126,11 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     if (prefix && meta && !pages.length) await clearCheckpoint(prefix);
     let read = pages.length ? Math.min(first.total,pages.length*size) : 0;
     const count = Math.max(1,Math.ceil(first.total/size));
-    if (pages.length) label?.(read,first.total,true);
-    for (let page=pages.length+1;page<=count;page++) {
+    if (pages.length) {
+      for (const items of pages) accept?.(items);
+      label?.(read,first.total,true);
+    }
+    for (let page=pages.length+1;page<=count && !done?.();page++) {
       const result = page===1 ? first : await load(page);
       if (result.total!==first.total) {
         if (prefix) await clearCheckpoint(prefix);
@@ -135,6 +138,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
       }
       if (prefix && (count>1 || label)) await savePage(prefix,size,page,result.total,result.items);
       pages.push(result.items);
+      accept?.(result.items);
       read += result.items.length;
       label?.(read,result.total,false);
     }
@@ -263,31 +267,55 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     }
   }
 
-  async function listMembers(site) {
+  const formalNumber = value => String(value ?? '').normalize('NFKC').trim().toUpperCase();
+  const memberIndexKey = site => 'formal-member-index:'+site.groupId;
+  const memberLookupPrefix = site => memberIndexKey(site)+':lookup:';
+
+  function saveFormalIndex(site,members) {
+    return writeStores(['state'],tx=>{
+      const store = tx.objectStore('state');
+      store.put({members},memberIndexKey(site));
+      store.delete(checkpointRange(memberLookupPrefix(site)));
+    });
+  }
+
+  async function formalMemberPage(site,page,userNumber) {
+    const params = {pageNo:page,pageSize:rosterSize};
+    if (userNumber) params.userNumber = userNumber;
+    const result = await retry(async ()=>validatePage(
+      await request(site,'roster',params),'dataList','totalCount',page,rosterSize,
+    ));
+    return {...result,items:result.items.map(row=>({
+      uid:String(row.uid ?? ''),
+      number:formalNumber(row.userNumber),
+      name:String(row.name ?? ''),
+      gender:row.gender ?? '',
+      age:row.age ?? '',
+      role:row.role ?? '',
+      region:[row.city,row.district].filter(Boolean).join(' / '),
+      joinedAt:row.createTime ?? '',
+      groupHours:row.totalDuration ?? '',
+      groupYearHours:row.thisYearTotalDuration ?? '',
+    }))};
+  }
+
+  async function listMembers(site,{first,wanted} = {}) {
     const prefix = rosterCheckpoint(site);
+    const remaining = new Set(wanted);
     const members = await readPages({
       prefix,size:rosterSize,
       signature:items=>JSON.stringify(items.map(member=>member.uid)),
-      async load(page) {
-        const result = await retry(async ()=>validatePage(
-          await request(site,'roster',{pageNo:page,pageSize:rosterSize}),
-          'dataList','totalCount',page,rosterSize,
-        ));
-        return {...result,items:result.items.map(row=>({
-          uid:String(row.uid ?? ''),
-          number:String(row.userNumber ?? ''),
-          name:String(row.name ?? ''),
-          gender:row.gender ?? '',
-          age:row.age ?? '',
-          role:row.role ?? '',
-          region:[row.city,row.district].filter(Boolean).join(' / '),
-          joinedAt:row.createTime ?? '',
-          groupHours:row.totalDuration ?? '',
-          groupYearHours:row.thisYearTotalDuration ?? '',
-        }))};
+      load:page=>page===1 && first ? first : formalMemberPage(site,page),
+      accept:items=>{
+        for (const member of items) if (member.uid) remaining.delete(member.number);
       },
+      done:()=>Boolean(wanted) && !remaining.size,
       label(read,total,resumed) {
-        status((resumed?'继续读取正式成员名单：':'读取正式成员名单：')+read+' / '+total);
+        if (wanted) {
+          status('正在从正式成员页补查 ID，找到 '+(wanted.size-remaining.size)+' / '+wanted.size+' 人。');
+        } else {
+          status((resumed?'继续读取正式成员名单：':'读取正式成员名单：')+read+' / '+total);
+        }
       },
     });
     const ids = new Set(members.map(member=>member.uid));
@@ -296,6 +324,116 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
       throw Error('正式成员名单出现缺失或重复编号，请重新读取名单。');
     }
     return members;
+  }
+
+  function indexFormalMembers(rows) {
+    const index = new Map();
+    const ambiguous = new Set();
+    for (const member of rows) {
+      const number = formalNumber(member.number);
+      if (!number || !member.uid || ambiguous.has(number)) continue;
+      const known = index.get(number);
+      if (known && known.uid!==member.uid) {
+        index.delete(number);
+        ambiguous.add(number);
+      } else {
+        const {uid,name,gender,age,role,region,joinedAt,groupHours,groupYearHours} = member;
+        index.set(number,{uid,number,name,gender,age,role,region,joinedAt,groupHours,groupYearHours});
+      }
+    }
+    return index;
+  }
+
+  async function savedFormalMembers(site) {
+    const [stored,group,target,lookups] = await Promise.all([
+      getState(memberIndexKey(site)),loadRun('group'),loadRun('target'),
+      dbRequest('state',store=>store.getAll(checkpointRange(memberLookupPrefix(site)))),
+    ]);
+    return indexFormalMembers([
+      ...(stored?.members || []),
+      ...(group?.groupId===site.groupId ? group.members : []),
+      ...(target?.groupId===site.groupId ? target.members : []),
+      ...lookups,
+    ]);
+  }
+
+  async function supplementFormalIds(site,official,first,numbers) {
+    const index = await savedFormalMembers(site);
+    const wanted = new Set(numbers);
+    for (const member of indexFormalMembers(first.items).values()) index.set(member.number,member);
+    const missing = new Set([...wanted].filter(number=>{
+      const member = index.get(number);
+      const entry = official.get(number);
+      return !member || (cleanDetailField(entry.name) && cleanDetailField(member.name) && !fullDetailName(member,entry));
+    }));
+    const reused = wanted.size-missing.size;
+    if (missing.size) {
+      status('已下载官网正式成员表，找到 '+reused+' 人的内部 ID，补查 '+missing.size+' 人。');
+      const pageTotal = Math.ceil(first.total/rosterSize);
+      if (missing.size<pageTotal) {
+        for (const number of [...missing]) {
+          try {
+            // This is the exact search field used by the site's formal-member page.
+            const result = await formalMemberPage(site,1,number);
+            const member = indexFormalMembers(result.items).get(number);
+            if (!member) break;
+            index.set(number,member);
+            missing.delete(number);
+            await putState(memberLookupPrefix(site)+encodeURIComponent(number),member);
+          } catch (error) {
+            if (stop) throw error;
+            break;
+          }
+        }
+      }
+      if (missing.size) {
+        const discovered = await listMembers(site,{first,wanted:missing});
+        for (const member of indexFormalMembers(discovered).values()) {
+          index.set(member.number,member);
+          missing.delete(member.number);
+        }
+      }
+    }
+    const current = [...index.values()].filter(member=>official.has(member.number));
+    await saveFormalIndex(site,current);
+    for (const number of missing) index.delete(number);
+    return {index,reused};
+  }
+
+  async function prepareRoster(site,targets) {
+    status('正在使用官网下载正式成员表…');
+    const downloaded = await preferredOfficialWorkbook(site);
+    const {entries,warning} = downloaded;
+    const first = entries.size ? await formalMemberPage(site,1) : null;
+    const current = first && entries.size===first.total &&
+      first.items.every(member=>member.number && entries.has(member.number));
+    if (current) {
+      // A downloaded volunteer number is only a matching key. The detail call always uses a verified internal UID.
+      const catalog = [...entries].map(([number,entry])=>({uid:number,number,name:entry.name}));
+      const result = targets ? matchDetailTargets(targets,catalog,entries) : {matches:catalog,issues:[]};
+      const {index,reused} = await supplementFormalIds(site,entries,first,result.matches.map(member=>member.number));
+      const matches = [];
+      for (const record of result.matches) {
+        const member = index.get(record.number);
+        const official = entries.get(record.number);
+        if (!member || (cleanDetailField(member.name) && cleanDetailField(official.name) && !fullDetailName(member,official))) {
+          result.issues.push({row:record.targetRow,name:record.name,id:record.number,
+            reason:'官网下载表与正式成员页的身份未能核实'});
+          continue;
+        }
+        matches.push({...record,...member,verifiedName:record.verifiedName || fullDetailName(member,official)});
+      }
+      if (targets || matches.length===catalog.length) {
+        return {members:matches,issues:result.issues,note:'已使用官网正式成员下载表，直接找到 '+reused+' 人的内部 ID。'};
+      }
+    }
+    if (first && !current) status('官网下载表与当前团体范围有差异，正在读取正式成员页…');
+    const members = await listMembers(site,{first});
+    await saveFormalIndex(site,[...indexFormalMembers(members).values()]);
+    if (!targets) return {members,issues:[],note:warning || ''};
+    const team = entries.size ? await preferredOfficialWorkbook(site,members) : downloaded;
+    const matched = matchDetailTargets(targets,members,team.entries);
+    return {members:matched.matches,issues:matched.issues,note:team.warning || warning || ''};
   }
 
   function readDetail(site,uid,size,prefix) {
@@ -429,10 +567,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     if (!draft || draft.groupId!==site.groupId) throw Error('请先上传当前团体的目标名单。');
     await putState(manualResumeKey,{at:Date.now()});
     const previous = await loadRun('target');
-    const members = await listMembers(site);
-    status('正在读取官网正式成员表并核对姓名。');
-    const {entries,warning} = await preferredOfficialWorkbook(site,members);
-    const {matches,issues} = matchDetailTargets(draft.targets,members,entries);
+    const {members:matches,issues,note} = await prepareRoster(site,draft.targets);
     const previousIds = new Set(previous?.groupId===site.groupId ? previous.members.map(member=>member.uid) : []);
     const overlap = matches.filter(member=>previousIds.has(member.uid)).length;
     const same = overlap===previousIds.size && overlap===matches.length;
@@ -448,7 +583,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     });
     targetFileChanged = false;
     status('匹配完成。已匹配 ' + matches.length + ' 人，待核对 ' + issues.length + ' 条。' +
-      (warning ? ' '+warning+' 本次仅使用可核实的信息。' : ''));
+      (note ? ' '+note : ''));
   }
 
   async function sync(site, refresh) {
@@ -461,7 +596,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
       if (refresh && run && (await completed(run)).length !== run.members.length) {
         throw Error('请先完成当前同步。');
       }
-      const members = await listMembers(site);
+      const {members} = await prepareRoster(site);
       run = {id: crypto.randomUUID(), groupId: site.groupId, startedAt: new Date().toISOString(), members};
       await saveRun(run);
       await clearCheckpoint(rosterCheckpoint(site));
@@ -652,7 +787,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     const entries = new Map();
     sheet.eachRow((row,index)=>{
       if (index === 1) return;
-      const number = field(row,'志愿者编号');
+      const number = formalNumber(field(row,'志愿者编号'));
       if (!number) return;
       if (entries.has(number)) throw Error('官网成员表出现重复编号。');
       entries.set(number,{
