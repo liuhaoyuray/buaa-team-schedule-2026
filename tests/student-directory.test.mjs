@@ -1,0 +1,42 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  buildStudentIndex, queryStudentIndex, studentFilterOptions, matchesStudentPrivate,
+} from '../features/students/directory-model.mjs';
+
+const departments = [
+  {name:'人文社会科学学院',code:11}, {name:'电子信息工程学院',code:2},
+];
+const roster = {
+  records:[
+    ['20250101','李甲','人文社会科学学院(公共管理学院)',2025,'本科生','current'],
+    ['20240102','李乙','人文社会科学学院（公共管理学院）',2024,'本科生','current'],
+    ['20210103','赵丙','人文社会科学学院',2021,'博士生','current'],
+    ['20230104','许丁','人文社会科学学院',2023,'硕士生','current'],
+    ['20260105','王戊','电子信息工程学院',2026,'本科生','current'],
+    ['20191101','历史条目','国际学院',2019,'本科生','historical'],
+  ],
+  profiles:{'20240102':['公共管理','女','全日制'],'20250101':['','男','全日制']},
+};
+
+test('department numbers, program levels and older cohorts determine order',()=>{
+  const students = buildStudentIndex(roster,departments);
+  assert.deepEqual(students.map(({code,stage,year})=>[code,stage,year]),[
+    [2,'本科生',2026],[11,'本科生',2024],[11,'本科生',2025],[11,'硕士生',2023],[11,'博士生',2021],
+    [25,'本科生',2019],
+  ]);
+  const choices = studentFilterOptions(students);
+  assert.equal(choices.unit.filter(([,value])=>value==='11').length,1);
+  assert.ok(choices.major.some(([label])=>label==='未提供'));
+  const result = queryStudentIndex(students,{source:'current',unit:'11',query:'李',stage:'本科生',sex:'女',mode:'全日制',major:'公共管理',year:'2024'});
+  assert.deepEqual(result.map(row=>row.id),['20240102']);
+  assert.equal(queryStudentIndex(students,{source:'current'}).length,5);
+});
+
+test('protected filters match full or partial identifiers and a normalized birth month',()=>{
+  const fields = ['123456200309010123','2003/9/1','13800000001'];
+  assert.ok(matchesStudentPrivate(fields,'１３８００','2003-09'));
+  assert.ok(matchesStudentPrivate(fields,'010123',''));
+  assert.ok(!matchesStudentPrivate(fields,'13800','2004-09'));
+  assert.ok(!matchesStudentPrivate(undefined,'','2003-09'));
+});

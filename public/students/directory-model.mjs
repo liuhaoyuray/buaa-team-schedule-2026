@@ -1,0 +1,80 @@
+const collator = new Intl.Collator('zh-CN', {numeric:true});
+const stageOrder = new Map(['本科生','硕士生','博士生'].map((stage,index)=>[stage,index]));
+const normalize = value => String(value ?? '').normalize('NFKC').replace(/[\s\u200b\ufeff]+/g,'').toUpperCase();
+const aliases = [
+  [11,'人文社会科学学院（公共管理学院）'],
+  [24,'中法工程师学院/国际通用工程学院'],
+  [25,'国际学院'], // 北京航空航天大学国际合作部，留学生本科生教学管理规定
+  [42,'人工智能学院（人工智能研究院）'],
+  [57,'杭州国际创新研究院'],
+];
+
+export const studentSourceLabels = {current:'在校名录',historical:'历史名录'};
+export const departmentText = code => code ? String(code).padStart(2,'0') : '';
+
+export function buildStudentIndex(roster, departments) {
+  const codes = new Map(departments.map(({code,name})=>[normalize(name),code]));
+  for (const [code,name] of aliases) codes.set(normalize(name),code);
+  const index = roster.records.map(([id,name,college,year,stage,source])=>{
+    const [major='',sex='',mode=''] = roster.profiles?.[id] || [];
+    const nameKey = normalize(college);
+    const code = codes.get(nameKey);
+    return {id,name,college,year,stage,source,major,sex,mode,code,
+      unit:departmentText(code) || nameKey,searchName:normalize(name)};
+  });
+  index.sort((a,b)=>
+    (a.code ?? Number.MAX_SAFE_INTEGER)-(b.code ?? Number.MAX_SAFE_INTEGER) ||
+    collator.compare(a.unit,b.unit) ||
+    (stageOrder.get(a.stage) ?? stageOrder.size)-(stageOrder.get(b.stage) ?? stageOrder.size) ||
+    a.year-b.year || collator.compare(a.id,b.id));
+  return index;
+}
+
+const missing = '__missing__';
+const alphabetical = (a,b)=>collator.compare(a,b);
+const descriptions = {
+  unit:['全部学院 / 书院'],
+  stage:['全部层次',(a,b)=>stageOrder.get(a)-stageOrder.get(b)],
+  year:['全部年级',(a,b)=>a-b],
+  major:['全部专业'],
+  sex:['全部性别'],
+  mode:['全部方式'],
+};
+
+export function studentFilterOptions(index) {
+  const byUnit = new Map();
+  for (const row of index) {
+    const known = byUnit.get(row.unit);
+    if (!known || (!known.seenInCurrent && row.source==='current')) {
+      byUnit.set(row.unit,{
+        label:[departmentText(row.code),row.college].filter(Boolean).join(' · '),
+        seenInCurrent:row.source==='current',
+      });
+    }
+  }
+  return Object.fromEntries(Object.entries(descriptions).map(([field,[all,compare=alphabetical]])=>{
+    const values = field==='unit' ? [...byUnit].map(([value,{label}])=>[label,value]) :
+      [...new Set(index.map(row=>row[field]).filter(Boolean))].sort(compare).map(value=>[field==='year'?value+'级':value,String(value)]);
+    if (field!=='unit' && index.some(row=>!row[field])) values.push(['未提供',missing]);
+    return [field,[[all,''],...values]];
+  }));
+}
+
+export function queryStudentIndex(index, filters) {
+  const term = normalize(filters.query);
+  const selected = Object.keys(descriptions).filter(key=>filters[key]);
+  return index.filter(row=>
+    (!filters.source || row.source===filters.source) &&
+    (!term || row.searchName.includes(term) || row.id.toUpperCase().includes(term)) &&
+    selected.every(key=>filters[key]===missing ? !row[key] : String(row[key])===filters[key]));
+}
+
+export function matchesStudentPrivate(fields,query,month) {
+  if (!fields) return false;
+  const term = normalize(query);
+  const [certificate,birth,phone] = fields;
+  const birthMatch = String(birth || '').match(/^(\d{4})[-/.年](\d{1,2})/);
+  const birthMonth = birthMatch ? birthMatch[1]+'-'+birthMatch[2].padStart(2,'0') : '';
+  return (!term || normalize(certificate).includes(term) || normalize(phone).includes(term)) &&
+    (!month || birthMonth===month);
+}

@@ -6,51 +6,103 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <title>学生信息查询</title>
-  <link rel="stylesheet" href="styles.css?v=2">
+  <link rel="stylesheet" href="styles.css?v=3">
 </head>
 <body>
-  <main>
-    <section class="panel" aria-labelledby="source-title">
-      <div class="section-head">
-        <div><h1 id="source-title">云端学生名录</h1><p id="source-status" role="status">正在加载名录…</p></div>
+  <main class="directory">
+    <header class="directory-header">
+      <div>
+        <h1>学生信息查询</h1>
+        <p id="source-status" role="status">正在读取学生名录…</p>
+      </div>
+      <div class="actions">
+        <button id="reload" type="button" hidden>重新加载</button>
+        <a class="button" href="roster.json" download="北航学生基本名录.json">下载基本名录</a>
+        <a id="back" class="button" href="../#students" hidden>返回办公平台</a>
+      </div>
+    </header>
+
+    <section id="query-panel" class="directory-panel" aria-label="筛选与浏览学生" hidden>
+      <div class="filters">
+        <label class="search-field" for="query">姓名或学号
+          <input id="query" type="search" placeholder="输入姓名或学号" autocomplete="off" maxlength="80">
+        </label>
+        <label>学院／系号<select id="unit"></select></label>
+        <label>培养层次<select id="stage"></select></label>
+        <label>入学年级<select id="year"></select></label>
+        <label class="major-field">专业<select id="major"></select></label>
+        <label>性别<select id="sex"></select></label>
+        <label>学习方式<select id="mode"></select></label>
+        <label>名录范围<select id="source"><option value="current">全部在校生</option><option value="historical">历史名录</option><option value="">在校和历史</option></select></label>
+      </div>
+
+      <div class="access-row">
+        <form id="access-form" class="access-form">
+          <label for="password">敏感资料访问密码</label>
+          <input id="password" type="password" placeholder="输入密码" autocomplete="current-password" required>
+          <button id="unlock" type="submit" class="primary">解锁</button>
+        </form>
+        <button id="lock" type="button" hidden>锁定敏感资料</button>
+        <p id="access-status" role="status">解锁后可查看完整身份证号、出生日期和联系电话。</p>
+        <button type="button" id="reset">重置筛选</button>
+      </div>
+      <div id="private-filters" class="private-filters" hidden>
+        <label>身份证号或联系电话<input id="private-query" type="search" placeholder="支持部分号码" autocomplete="off" maxlength="40"></label>
+        <label>出生年月<input id="birth-month" type="month"></label>
+      </div>
+
+      <div class="table-heading">
+        <p id="notice" role="status" aria-live="polite"></p>
+        <div class="table-settings">
+          <span class="sort-order">系号升序 · 本科 → 硕士 → 博士 · 高年级在前</span>
+          <label>每页 <select id="page-size"><option>25</option><option selected>50</option><option>100</option><option>200</option></select></label>
+        </div>
+      </div>
+      <p id="mobile-table-hint" hidden>左右滑动查看其余列，点姓名查看完整资料。</p>
+      <div id="results" class="table-wrap" tabindex="0" aria-label="学生查询结果" hidden>
+        <table>
+          <thead>
+            <tr>
+              <th scope="col" class="student-column">姓名</th><th scope="col">学号</th><th scope="col">系号</th>
+              <th scope="col">学院／书院</th><th scope="col">培养层次</th><th scope="col">入学年级</th>
+              <th scope="col">专业</th><th scope="col">性别</th><th scope="col">学习方式</th>
+              <th scope="col" data-source hidden>名录来源</th>
+              <th scope="col" data-protected hidden>身份证号</th><th scope="col" data-protected hidden>出生日期</th>
+              <th scope="col" data-protected hidden>联系电话</th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+      <div class="pager" id="pager" hidden>
+        <span id="page-info"></span>
         <div class="actions">
-          <button id="reload" type="button" hidden>重新加载</button>
-          <a id="download" class="button primary" href="roster.json" download="北航学生信息查询名录.json">下载基本名录</a>
-          <a id="back" class="button" href="../#students" hidden>返回办公平台</a>
+          <button id="prev" type="button">上一页</button><button id="next" type="button">下一页</button>
+          <form id="jump" class="actions">
+            <label for="page-number">跳转到</label>
+            <input id="page-number" type="number" min="1" value="1" required>
+            <button type="submit">跳转</button>
+          </form>
         </div>
       </div>
     </section>
-    <section id="query-panel" class="panel" aria-label="查询学生" hidden>
-      <div class="filters">
-        <label>姓名或学号<input id="query" type="search" placeholder="搜索姓名或学号" autocomplete="off" maxlength="80" disabled></label>
-        <label>入学年份<select id="year" disabled><option value="">全部年份</option></select></label>
-        <label>学段<select id="stage" disabled><option value="">全部学段</option><option>本科生</option><option>硕士生</option><option>博士生</option></select></label>
-        <label>来源<select id="source" disabled><option value="">全部来源</option><option value="current">在校名录</option><option value="historical">历史名录</option></select></label>
-      </div>
-      <p id="notice" role="status" aria-live="polite">正在加载名录…</p>
-      <div id="results" class="table-wrap" hidden>
-        <table><thead><tr><th scope="col">姓名</th><th scope="col">学号</th><th scope="col">学院／书院</th><th scope="col">入学年份</th><th scope="col">学段</th><th scope="col">专业</th><th scope="col">性别</th><th scope="col">学习方式</th></tr></thead><tbody id="rows"></tbody></table>
-      </div>
-      <div class="pager" id="pager" hidden><span id="page-info"></span><div><button id="prev" type="button">上一页</button><button id="next" type="button">下一页</button></div></div>
-    </section>
   </main>
-  <dialog id="student-private" class="panel student-private" aria-labelledby="private-name">
-    <div class="section-head">
-      <div><h2 id="private-name"></h2><p id="private-id"></p></div>
-      <form method="dialog"><button type="submit">关闭</button></form>
+
+  <dialog id="student-detail" aria-labelledby="detail-name">
+    <header class="detail-header">
+      <div><h2 id="detail-name"></h2><p id="detail-id"></p></div>
+      <button id="close-detail" type="button">关闭</button>
+    </header>
+    <div class="detail-body">
+      <dl id="detail-fields" class="detail-grid"></dl>
+      <div class="detail-private">
+        <h3>敏感资料</h3>
+        <p id="detail-private-status" role="status"></p>
+        <dl id="detail-private-fields" class="detail-grid" hidden></dl>
+        <button id="detail-unlock" type="button" class="primary" hidden>输入密码解锁</button>
+      </div>
     </div>
-    <form id="private-auth" class="private-auth">
-      <label for="private-password">访问密码</label>
-      <input id="private-password" type="password" autocomplete="current-password" required>
-      <button type="submit" id="private-unlock" class="primary">查看资料</button>
-    </form>
-    <p id="private-status" role="status"></p>
-    <dl id="private-fields" hidden>
-      <dt>身份证号</dt><dd id="private-cert"></dd>
-      <dt>出生日期</dt><dd id="private-birth"></dd>
-      <dt>联系电话</dt><dd id="private-phone"></dd>
-    </dl>
   </dialog>
-  <script src="app.mjs?v=2" type="module"></script>
+  <script src="app.mjs?v=3" type="module"></script>
 </body>
 </html>
