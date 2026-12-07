@@ -102,10 +102,12 @@
     }, timeout);
   }
 
-  async function submitAndWait(form, button, changed, recognize, readRegistration = () => null) {
+  const isMemberRejection = result => ['not-registered','invalid-identity'].includes(result?.code);
+
+  async function submitAndWait(form, button, changed, recognize, readRejection = () => null) {
     const before = new Map(notices().map(({element, text}) => [element, text]));
     let success = null;
-    let unregistered = null;
+    let memberRejection = null;
     let candidate = null;
     let since = 0;
     const started = Date.now();
@@ -119,7 +121,7 @@
         const fresh = text && before.get(element) !== text;
         if (!fresh && !inlineError) continue;
         const recognized = fresh ? recognize(element, text) : null;
-        if (recognized?.code === 'not-registered') unregistered = recognized;
+        if (isMemberRejection(recognized)) memberRejection = recognized;
         else if (inlineError && text) {
           current = {status: 'rejected', reason: '官网校验姓名或证件号码未通过'};
           key = text;
@@ -132,8 +134,8 @@
       const open = form.isConnected && visible(form);
       if (success && !open) return success;
       if (success) return null;
-      const registration = readRegistration();
-      if (unregistered || registration) return unregistered || registration.result;
+      const explicitRejection = readRejection();
+      if (memberRejection || explicitRejection) return memberRejection || explicitRejection.result;
       if (!current || (open && (isLoading(form) || !enabled(button)))) {
         candidate = null;
         since = 0;
@@ -161,6 +163,9 @@
     if (/(?:尚未|还未|仍未|暂未|还没有|没有|未)(?:在(?:本|当前)?平台)?(?:实名)?注册(?:成为|为|成)?(?:实名)?志愿者|(?:志愿者|(?:该|此)(?:用户|人员))(?:尚未|还未|仍未|暂未|还没有|没有|未)(?:在(?:本|当前)?平台)?(?:实名)?注册/.test(text)) {
       return {status: 'rejected', code: 'not-registered', reason: '官网提示尚未注册为志愿者'};
     }
+    if (/^(?:您|你)?当前输入的信息有误[，,。]?请重试[。！!]*$/.test(text)) {
+      return {status: 'rejected', code: 'invalid-identity', reason: '官网提示输入信息有误，请核对姓名和证件号码'};
+    }
     if (text === '添加成功') return {status: 'added', reason: '官网提示添加成功'};
     if (/已经?是.{0,12}成员|已(?:经)?加入.{0,12}(?:团体|组织)|已(?:经)?被?添加.{0,12}(?:团体|组织|成员)/.test(text)) {
       return {status: 'existing', reason: '官网提示已是成员'};
@@ -174,7 +179,7 @@
     return null;
   }
 
-  function watchRegistration(form) {
+  function watchMemberRejection(form) {
     const previous = new Map();
     let seen = null;
     const popupFor = element => {
@@ -183,14 +188,14 @@
     };
     function scan(node, visit) {
       const inspect = textNode => {
-        if (!textNode.data.includes('注册')) return;
+        if (!/注册|输入|有误|重试/.test(textNode.data)) return;
         // A single line may use several spans without a notice class or role.
         let element = textNode.parentElement;
         for (let depth = 0; depth < 4 && element && element !== document.body; depth++, element = element.parentElement) {
           if (element.matches('script, style, textarea')) return;
           const text = clean(element.textContent);
           if (text.length > 160) return;
-          if (classify(text)?.code === 'not-registered' && displayed(element)) {
+          if (isMemberRejection(classify(text)) && displayed(element)) {
             visit(element, text);
             return;
           }
@@ -256,7 +261,7 @@
 
   async function closeRejectedForm(form, result, popup) {
     if (popup && !await dismissMemberDialog(popup, ['知道了', '我知道了', '确定', '确认', '关闭'])) {
-      return {...result, pause: '已记录未注册。请关闭官网提示，再点「开始或继续添加」。'};
+      return {...result, pause: '已记录本条结果。请关闭官网提示，再点「开始或继续添加」。'};
     }
     if (!await dismissMemberDialog(form, ['取消', '关闭'])) {
       return {...result, pause: '已记录本条结果。请关闭添加成员弹窗，再点「开始或继续添加」。'};
@@ -265,11 +270,11 @@
   }
 
   let busy = false;
-  let previousRegistrationNotice = null;
+  let previousRejectionNotice = null;
 
-  async function settleMemberRejection(form, result, registration) {
-    if (result.code === 'not-registered') previousRegistrationNotice = registration?.notice || null;
-    return closeRejectedForm(form, result, result.code === 'not-registered' ? registration?.popup : null);
+  async function settleMemberRejection(form, result, rejection) {
+    if (isMemberRejection(result)) previousRejectionNotice = rejection?.notice || null;
+    return closeRejectedForm(form, result, isMemberRejection(result) ? rejection?.popup : null);
   }
 
   async function submit({orgId, name, cert}) {
@@ -285,15 +290,15 @@
     }
     busy = true;
     let clicked = false;
-    let registration;
+    let rejection;
     try {
-      if (previousRegistrationNotice) {
+      if (previousRejectionNotice) {
         // The same error can be suppressed while its previous toast is still visible.
-        const toast = previousRegistrationNotice;
+        const toast = previousRejectionNotice;
         const cleared = await wait(() => !toast.isConnected || !displayed(toast) ||
-          classify(clean(toast.textContent))?.code !== 'not-registered', 15000);
-        if (!cleared) return blocked('上一人的未注册提示仍在显示。关闭或等提示消失后再继续。');
-        previousRegistrationNotice = null;
+          !isMemberRejection(classify(clean(toast.textContent))), 15000);
+        if (!cleared) return blocked('上一人的官网提示仍在显示。关闭或等提示消失后再继续。');
+        previousRejectionNotice = null;
       }
       const page = addButton()?.closest('.page-container') || document;
       const ready = await waitStable(() => {
@@ -319,13 +324,13 @@
       if (!nameField || !certField || !enabled(confirm) || !enabled(cancel)) {
         return blocked('官网表单结构已变化，请检查后再继续。');
       }
-      registration = watchRegistration(form);
+      rejection = watchMemberRejection(form);
       fill(nameField, name);
       fill(certField, cert);
       const filled = await waitStable(() => {
         if (readTarget(false).id !== orgId || location.hash.split('?')[0] !== memberRoute) return null;
-        const registeredFailure = registration.read();
-        if (registeredFailure) return registeredFailure;
+        const failure = rejection.read();
+        if (failure) return failure;
         if (dialog() !== form || isLoading(form) ||
             nameField.value !== name || certField.value !== cert || !enabled(confirm)) return null;
         const valid = ![...form.querySelectorAll('.ant-form-item-explain-error')]
@@ -341,19 +346,19 @@
         return location.hash.split('?')[0] !== memberRoute || (current.id && current.id !== orgId);
       }, (element, text) => {
         const recognized = classify(text);
-        if (recognized?.code === 'not-registered') registration.capture(element, text, true);
+        if (isMemberRejection(recognized)) rejection.capture(element, text, true);
         return recognized;
-      }, registration.read);
+      }, rejection.read);
 
       if (!result) return unknown('官网未给出可识别的处理结果，请先到成员列表核对。');
-      if (['existing', 'rejected'].includes(result.status)) return await settleMemberRejection(form, result, registration.read());
+      if (['existing', 'rejected'].includes(result.status)) return await settleMemberRejection(form, result, rejection.read());
       return result;
     } catch {
       return clicked
         ? unknown('提交后读取官网结果时发生异常，请先核对。')
         : blocked('官网表单暂不可操作，请检查后再继续。');
     } finally {
-      registration?.stop();
+      rejection?.stop();
       busy = false;
     }
   }

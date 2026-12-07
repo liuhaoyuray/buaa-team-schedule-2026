@@ -68,6 +68,11 @@ test('member adapter recognizes explicit registration failures without treating 
     assert.equal(result.status, 'rejected');
     assert.equal(result.code, 'not-registered');
   }
+  const identityFailure = classify('您当前输入的信息有误，请重试');
+  assert.equal(identityFailure.status,'rejected');
+  assert.equal(identityFailure.code,'invalid-identity');
+  assert.match(identityFailure.reason,/姓名和证件号码/);
+  assert.equal(classify('网络繁忙，请重试'),null);
   assert.equal(classify('未找到志愿者').code, undefined);
   assert.equal(classify('网络请求超时'), null);
   assert.equal(classify('添加成功').status, 'added');
