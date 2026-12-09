@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         志愿北京 · 批量录入助手
 // @namespace    buaa-volunteer-tools
-// @version      0.19.0
+// @version      0.19.1
 // @description  在一个工作台中添加团体和活动志愿者、录入时长，按目标名单采集个人志愿服务明细。
 // @match        https://www.bv2008.cn/*
 // @match        https://bv2008.cn/*
@@ -5003,7 +5003,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
   }
 
   const panel = document.createElement('section');
-  panel.innerHTML = "<main class=\"detail-workspace\">\n  <header class=\"tool-intro\"><h2>志愿服务明细</h2><p class=\"hint\">核对本团体成员，采集个人志愿时长，并导出明细和核对记录。</p></header>\n  <section class=\"card\">\n    <h3>成员名单</h3>\n    <div class=\"actions\">\n      <label for=\"detail-mode\">范围</label>\n      <select id=\"detail-mode\"><option value=\"target\">匹配目标名单</option><option value=\"group\">全团正式成员</option></select>\n      <button type=\"button\" data-action=\"go\">前往正式成员页</button>\n    </div>\n    <div data-target-only>\n      <label for=\"detail-file\">目标名单 Excel</label>\n      <input id=\"detail-file\" type=\"file\" accept=\".xlsx\">\n      <label id=\"detail-sheet-label\" hidden>工作表 <select id=\"detail-sheet\"></select></label>\n      <p class=\"hint\">上传含姓名、志愿者编号和学号的 Excel，即可按名单采集。</p>\n      <p id=\"detail-saved-target\" class=\"hint\" hidden></p>\n      <div class=\"actions\"><button type=\"button\" class=\"primary\" data-action=\"match\">按名单采集</button></div>\n    </div>\n    <details>\n      <summary>补充官网成员表</summary>\n      <p class=\"hint\">官网不显示完整姓名时，可在「正式成员」生成并下载成员表，或载入现有 Excel。</p>\n      <div class=\"actions\">\n        <button type=\"button\" data-action=\"download-roster\">下载官网成员表</button>\n        <button type=\"button\" data-action=\"import-roster\">载入已下载的成员表</button>\n        <input id=\"detail-roster-file\" type=\"file\" accept=\".xlsx\" hidden>\n      </div>\n    </details>\n    <p id=\"detail-roster-status\" class=\"hint\" role=\"status\"></p>\n  </section>\n  <section class=\"card\">\n    <h3>采集明细</h3>\n    <p id=\"detail-progress\" class=\"detail-progress\"></p>\n    <p id=\"detail-status\" role=\"status\" aria-live=\"polite\"></p>\n    <div class=\"actions\">\n      <button type=\"button\" class=\"primary\" data-action=\"start\">开始或继续采集</button>\n      <button type=\"button\" data-action=\"pause\">暂停</button>\n      <button type=\"button\" data-action=\"new\">重新采集这份名单</button>\n    </div>\n    <details id=\"detail-failed\" hidden>\n      <summary id=\"detail-failed-count\"></summary>\n      <p class=\"hint\">继续采集会补读失败及尚未采集的人员。下载文件包含完整失败记录。</p>\n      <ul id=\"detail-failed-rows\"></ul>\n    </details>\n    <details>\n      <summary>补充资料</summary>\n      <button type=\"button\" data-action=\"review\">采集官网个人资料与时长汇总</button>\n    </details>\n  </section>\n  <section class=\"card\">\n    <h3>保存结果</h3>\n    <div class=\"actions\">\n      <button type=\"button\" data-action=\"export\">下载明细文件</button>\n      <button type=\"button\" data-action=\"publish\" disabled>同步到监控平台</button>\n    </div>\n    <p id=\"detail-output-status\" role=\"status\" aria-live=\"polite\"></p>\n    <p id=\"detail-publish-next\" hidden><a target=\"_blank\" rel=\"noopener noreferrer\">打开监控发布页</a></p>\n  </section>\n  <section class=\"card\" id=\"detail-unmatched\" hidden>\n    <h3>匹配待核对</h3>\n    <p class=\"hint\" id=\"detail-unmatched-note\"></p>\n    <div class=\"table-wrap\"><table><thead><tr><th>原表行号</th><th>姓名</th><th>志愿者编号</th><th>原因</th></tr></thead><tbody id=\"detail-unmatched-rows\"></tbody></table></div>\n  </section>\n</main>\n";
+  panel.innerHTML = "<main class=\"detail-workspace\">\n  <header class=\"tool-intro\"><h2>志愿服务明细</h2><p class=\"hint\">核对本团体成员，采集个人志愿时长，并导出明细和核对记录。</p></header>\n  <section class=\"card\">\n    <h3>成员名单</h3>\n    <div class=\"actions\">\n      <label for=\"detail-mode\">范围</label>\n      <select id=\"detail-mode\"><option value=\"target\">匹配目标名单</option><option value=\"group\">全团正式成员</option></select>\n      <button type=\"button\" data-action=\"go\">前往正式成员页</button>\n    </div>\n    <div data-target-only>\n      <label for=\"detail-file\">目标名单 Excel</label>\n      <input id=\"detail-file\" type=\"file\" accept=\".xlsx\">\n      <label id=\"detail-sheet-label\" hidden>工作表 <select id=\"detail-sheet\"></select></label>\n      <p class=\"hint\">上传含姓名、志愿者编号和学号的 Excel，即可按名单采集。</p>\n      <p id=\"detail-saved-target\" class=\"hint\" hidden></p>\n      <div class=\"actions\">\n        <button type=\"button\" class=\"primary\" data-action=\"match\">按名单采集</button>\n        <label><input id=\"detail-auto-publish\" type=\"checkbox\"> 采集完成后自动同步</label>\n      </div>\n    </div>\n    <details>\n      <summary>补充官网成员表</summary>\n      <p class=\"hint\">官网不显示完整姓名时，可在「正式成员」生成并下载成员表，或载入现有 Excel。</p>\n      <div class=\"actions\">\n        <button type=\"button\" data-action=\"download-roster\">下载官网成员表</button>\n        <button type=\"button\" data-action=\"import-roster\">载入已下载的成员表</button>\n        <input id=\"detail-roster-file\" type=\"file\" accept=\".xlsx\" hidden>\n      </div>\n    </details>\n    <p id=\"detail-roster-status\" class=\"hint\" role=\"status\"></p>\n  </section>\n  <section class=\"card\">\n    <h3>采集明细</h3>\n    <p id=\"detail-progress\" class=\"detail-progress\"></p>\n    <p id=\"detail-status\" role=\"status\" aria-live=\"polite\"></p>\n    <div class=\"actions\">\n      <button type=\"button\" class=\"primary\" data-action=\"start\">开始或继续采集</button>\n      <button type=\"button\" data-action=\"pause\">暂停</button>\n      <button type=\"button\" data-action=\"new\">重新采集这份名单</button>\n    </div>\n    <details id=\"detail-failed\" hidden>\n      <summary id=\"detail-failed-count\"></summary>\n      <p class=\"hint\">继续采集会补读失败及尚未采集的人员。下载文件包含完整失败记录。</p>\n      <ul id=\"detail-failed-rows\"></ul>\n    </details>\n    <details>\n      <summary>补充资料</summary>\n      <button type=\"button\" data-action=\"review\">采集官网个人资料与时长汇总</button>\n    </details>\n  </section>\n  <section class=\"card\">\n    <h3>保存结果</h3>\n    <div class=\"actions\">\n      <button type=\"button\" data-action=\"export\">下载明细文件</button>\n      <button type=\"button\" data-action=\"publish\" disabled>同步到监控平台</button>\n    </div>\n    <p id=\"detail-output-status\" role=\"status\" aria-live=\"polite\"></p>\n    <p id=\"detail-publish-next\" hidden><a target=\"_blank\" rel=\"noopener noreferrer\">打开监控发布页</a></p>\n  </section>\n  <section class=\"card\" id=\"detail-unmatched\" hidden>\n    <h3>匹配待核对</h3>\n    <p class=\"hint\" id=\"detail-unmatched-note\"></p>\n    <div class=\"table-wrap\"><table><thead><tr><th>原表行号</th><th>姓名</th><th>志愿者编号</th><th>原因</th></tr></thead><tbody id=\"detail-unmatched-rows\"></tbody></table></div>\n  </section>\n</main>\n";
   const field = id => panel.querySelector('#detail-'+id);
   const message = field('status');
   const buttons = Object.fromEntries([...panel.querySelectorAll('[data-action]')].map(button => [button.dataset.action,button]));
@@ -5046,6 +5046,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     buttons.review.disabled = active || !pageReady || !run?.members.length || matchRequired;
     buttons.new.disabled = active || !pageReady || !run?.members.length || matchRequired || done !== run.members.length;
     field('file').disabled = field('sheet').disabled = field('mode').disabled = active;
+    field('auto-publish').disabled = active;
     for (const el of panel.querySelectorAll('[data-target-only]')) el.hidden = !target;
     buttons.new.textContent = target ? '重新采集这份名单' : '新一轮全团采集';
   }
@@ -5551,11 +5552,35 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     window.open(url,'_blank','noopener,noreferrer');
   }
 
-  async function initializePublishDraft(id) {
+  async function initializePublishDraft(id,state='pending') {
     const keys = await GM.listValues();
     await Promise.all(keys.filter(key=>key.startsWith(monitorTransferPrefix) &&
       monitorTransferExpiry(key)<Date.now()).map(key=>GM.deleteValue(key)));
-    await GM.setValue(monitorTransferKey(id),{state:'pending'});
+    await GM.setValue(monitorTransferKey(id),{state});
+  }
+
+  function collectAndPublish(task) {
+    if (active) return;
+    const automatic = currentScope()==='target' && field('auto-publish').checked;
+    const id = automatic ? (Date.now()+checkpointLimit)+'-'+crypto.randomUUID() : '';
+    if (id) showPublishPage('auto-'+id);
+    void locked(async ()=>{
+      try {
+        if (id) await initializePublishDraft(id,'waiting');
+        const run = await task();
+        if (!id) return;
+        if (stop || !run?.members.length || (await completed(run)).length!==run.members.length) {
+          throw Error('采集尚未完成，可用现有进度继续后再同步。');
+        }
+        const count = await stageMonitorBatch(id,run,'waiting');
+        outputStatus(count ? '采集完成，发布页正在处理本次同步。' : '本次自动同步已取消。');
+      } catch (error) {
+        if (id && (await GM.getValue(monitorTransferKey(id)))?.state==='waiting') {
+          await GM.setValue(monitorTransferKey(id),{state:'error',message:error.message});
+        }
+        throw error;
+      }
+    },true);
   }
 
   field('mode').addEventListener('change',()=>{
@@ -5611,12 +5636,16 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     },false,rosterStatus);
   });
   buttons.go.addEventListener('click',()=>{location.hash='/volunteerManage/myMembers';});
-  buttons.match.addEventListener('click',()=>locked(async ()=>{
+  buttons.match.addEventListener('click',()=>collectAndPublish(async ()=>{
     const site = await siteApi();
     const run = await prepareTarget(site);
     if (run.members.length && (await completed(run)).length!==run.members.length) await sync(site,false);
-  },true));
-  buttons.start.addEventListener('click',()=>locked(async ()=>sync(await siteApi(),false),true));
+    return run;
+  }));
+  buttons.start.addEventListener('click',()=>collectAndPublish(async ()=>{
+    await sync(await siteApi(),false);
+    return loadRun(currentScope());
+  }));
   buttons.new.addEventListener('click',()=>locked(async ()=>sync(await siteApi(),true),true));
   buttons.pause.addEventListener('click',()=>{
     stop = true;
@@ -5845,7 +5874,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
 
 (() => {
   if (document.getElementById('buaa-volunteer-batch-panel')) return;
-  const version = "0.19.0";
+  const version = "0.19.1";
   const host = document.createElement('div');
   host.id = 'buaa-volunteer-batch-panel';
   host.style.cssText = 'position:fixed;right:14px;top:68px;z-index:2147483000;max-width:calc(100vw - 28px)';

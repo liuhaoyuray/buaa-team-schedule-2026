@@ -13,7 +13,10 @@
       <label id="detail-sheet-label" hidden>工作表 <select id="detail-sheet"></select></label>
       <p class="hint">上传含姓名、志愿者编号和学号的 Excel，即可按名单采集。</p>
       <p id="detail-saved-target" class="hint" hidden></p>
-      <div class="actions"><button type="button" class="primary" data-action="match">按名单采集</button></div>
+      <div class="actions">
+        <button type="button" class="primary" data-action="match">按名单采集</button>
+        <label><input id="detail-auto-publish" type="checkbox"> 采集完成后自动同步</label>
+      </div>
     </div>
     <details>
       <summary>补充官网成员表</summary>

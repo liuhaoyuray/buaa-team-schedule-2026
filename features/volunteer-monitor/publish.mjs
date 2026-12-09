@@ -188,7 +188,7 @@ async function openPublisher() {
           passwordField.value = tokenField.value = '';
           cancelWait.hidden = false;
           waiting = new AbortController();
-          notice('授权完成。请回到志愿北京开始采集，保留本页，采集完成后会自动同步。');
+          notice('授权完成。请保留本页，志愿北京采集完成后会自动同步。');
           readyBatch = await readBatch(await waitForDraft({signal:waiting.signal}));
           if (waiting.signal.aborted) throw Error('已取消本次自动同步。');
           waiting = null;

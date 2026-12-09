@@ -615,6 +615,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     buttons.review.disabled = active || !pageReady || !run?.members.length || matchRequired;
     buttons.new.disabled = active || !pageReady || !run?.members.length || matchRequired || done !== run.members.length;
     field('file').disabled = field('sheet').disabled = field('mode').disabled = active;
+    field('auto-publish').disabled = active;
     for (const el of panel.querySelectorAll('[data-target-only]')) el.hidden = !target;
     buttons.new.textContent = target ? '重新采集这份名单' : '新一轮全团采集';
   }
@@ -1120,11 +1121,35 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     window.open(url,'_blank','noopener,noreferrer');
   }
 
-  async function initializePublishDraft(id) {
+  async function initializePublishDraft(id,state='pending') {
     const keys = await GM.listValues();
     await Promise.all(keys.filter(key=>key.startsWith(monitorTransferPrefix) &&
       monitorTransferExpiry(key)<Date.now()).map(key=>GM.deleteValue(key)));
-    await GM.setValue(monitorTransferKey(id),{state:'pending'});
+    await GM.setValue(monitorTransferKey(id),{state});
+  }
+
+  function collectAndPublish(task) {
+    if (active) return;
+    const automatic = currentScope()==='target' && field('auto-publish').checked;
+    const id = automatic ? (Date.now()+checkpointLimit)+'-'+crypto.randomUUID() : '';
+    if (id) showPublishPage('auto-'+id);
+    void locked(async ()=>{
+      try {
+        if (id) await initializePublishDraft(id,'waiting');
+        const run = await task();
+        if (!id) return;
+        if (stop || !run?.members.length || (await completed(run)).length!==run.members.length) {
+          throw Error('采集尚未完成，可用现有进度继续后再同步。');
+        }
+        const count = await stageMonitorBatch(id,run,'waiting');
+        outputStatus(count ? '采集完成，发布页正在处理本次同步。' : '本次自动同步已取消。');
+      } catch (error) {
+        if (id && (await GM.getValue(monitorTransferKey(id)))?.state==='waiting') {
+          await GM.setValue(monitorTransferKey(id),{state:'error',message:error.message});
+        }
+        throw error;
+      }
+    },true);
   }
 
   field('mode').addEventListener('change',()=>{
@@ -1180,12 +1205,16 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     },false,rosterStatus);
   });
   buttons.go.addEventListener('click',()=>{location.hash='/volunteerManage/myMembers';});
-  buttons.match.addEventListener('click',()=>locked(async ()=>{
+  buttons.match.addEventListener('click',()=>collectAndPublish(async ()=>{
     const site = await siteApi();
     const run = await prepareTarget(site);
     if (run.members.length && (await completed(run)).length!==run.members.length) await sync(site,false);
-  },true));
-  buttons.start.addEventListener('click',()=>locked(async ()=>sync(await siteApi(),false),true));
+    return run;
+  }));
+  buttons.start.addEventListener('click',()=>collectAndPublish(async ()=>{
+    await sync(await siteApi(),false);
+    return loadRun(currentScope());
+  }));
   buttons.new.addEventListener('click',()=>locked(async ()=>sync(await siteApi(),true),true));
   buttons.pause.addEventListener('click',()=>{
     stop = true;
