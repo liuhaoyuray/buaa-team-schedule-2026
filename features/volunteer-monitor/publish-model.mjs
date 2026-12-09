@@ -3,6 +3,7 @@ import {ageConflict, chinaDate, dayKey, sharedChanges} from './shared-model.mjs?
 
 export const publishGroup = '北京航空航天大学志愿者联合会';
 const nameKey = name => String(name ?? '').normalize('NFKC').replace(/[\s\u200b-\u200d\ufeff]+/g,'');
+const numberKey = number => String(number ?? '').trim().toUpperCase();
 const timestamp = value => typeof value === 'string' && Number.isFinite(Date.parse(value));
 const recordKey = row => JSON.stringify(row.slice(0,3));
 
@@ -71,6 +72,7 @@ export async function mergeMonitorBatch(previous, roster, batch, digest, now = n
   const links = new Map(previous.links.map(link=>[link[0],link]));
   const owned = new Set(previous.links.map(link=>link[1]));
   const school = new Map(roster.records.filter(row=>row[5]==='current').map(row=>[row[0],row]));
+  const knownNumbers = new Map(previous.knownNumbers || []);
   const proposed = new Map(), changed = new Set(), seen = new Set();
   const changes = [...previous.changes];
   const capturedAt = new Date(Math.max(+now,Date.parse(previous.capturedAt)+1)).toISOString();
@@ -115,19 +117,37 @@ export async function mergeMonitorBatch(previous, roster, batch, digest, now = n
       members.set(key,member);
       changed.add(key);
     }
-    const student = school.get(raw?.studentId);
-    const method = raw?.identityMethod || 'roster-number';
-    if (student && profile.number && raw.number===profile.number && !links.has(key) &&
+    const number = numberKey(profile.number);
+    const knownStudentId = knownNumbers.get(number);
+    const reportedStudentId = raw?.studentId;
+    const student = school.get(knownStudentId || reportedStudentId);
+    const verifiedName = name || (knownStudentId ? student?.[1] : '');
+    const method = knownStudentId ? 'roster-number' : raw?.identityMethod || 'roster-number';
+    if (student && number && numberKey(raw?.number)===number && !links.has(key) &&
+        !(knownStudentId && reportedStudentId && knownStudentId!==reportedStudentId) &&
         (method==='roster-number' || method==='roster-contact') &&
-        !owned.has(student[0]) && nameKey(cleanName)===nameKey(name) && nameKey(name)===nameKey(student[1]) &&
+        !owned.has(student[0]) && (knownStudentId && !cleanName || nameKey(cleanName)===nameKey(verifiedName)) &&
+        nameKey(verifiedName)===nameKey(student[1]) &&
         !ageConflict(age,{year:student[3],stage:student[4]},seenAt)) {
       if (!proposed.has(student[0])) proposed.set(student[0],[]);
-      proposed.get(student[0]).push([key,method]);
+      proposed.get(student[0]).push([key,method,number,verifiedName]);
     }
+  }
+  const numberCounts = new Map();
+  for (const row of members.values()) {
+    const number = numberKey(row[5]?.number);
+    if (number) numberCounts.set(number,(numberCounts.get(number) || 0)+1);
   }
   for (const [id,claims] of proposed) {
     if (claims.length!==1) continue;
-    const [[key,method]] = claims;
+    const [[key,method,number,verifiedName]] = claims;
+    if (numberCounts.get(number)!==1) continue;
+    const member = members.get(key);
+    if (!member[1]) {
+      const updatedName = [...member];
+      updatedName[1] = verifiedName;
+      members.set(key,updatedName);
+    }
     links.set(key,[key,id,method]);
     changed.add(key);
   }

@@ -94,6 +94,26 @@ test('a re-upload adds a contact-verified campus link without re-reading activit
   assert.ok(scope.students.some(([uid])=>uid===ids[2]));
 });
 
+test('an ordinary group sync reuses the verified volunteer number without a target roster claim',async ()=>{
+  const {ids,roster,previous} = await fixture();
+  const knownNumbers = [['0003','02600003']];
+  const earlier = {...previous,knownNumbers};
+  const member = ['unknown','陈三',second,[],{number:'0003',age:20}];
+  const {snapshot,scope} = await mergeMonitorBatch(earlier,roster,{group,scope:'group',members:[member]},monitorDigest,new Date(next));
+  assert.deepEqual(snapshot.knownNumbers,knownNumbers);
+  assert.ok(scope.students.some(([uid,sid])=>uid===ids[2] && sid==='02600003'));
+  const masked = ['new-id','陈**',second,[],{number:'0003',age:20}];
+  const recovered = await mergeMonitorBatch(earlier,roster,{group,members:[masked]},monitorDigest,new Date(next));
+  assert.equal(recovered.snapshot.members.at(-1)[1],'陈三');
+  assert.ok(recovered.scope.students.some(([,sid])=>sid==='02600003'));
+  const duplicate = ['new-id','同号成员',second,[],{number:'0003'}];
+  const invalid = await mergeMonitorBatch(earlier,roster,{group,members:[member,duplicate]},monitorDigest,new Date(next));
+  assert.ok(!invalid.scope.students.some(([,sid])=>sid==='02600003'));
+  const disagreement = [...member.slice(0,4),{...member[4],studentId:'02600002'}];
+  const conflict = await mergeMonitorBatch(earlier,roster,{group,members:[disagreement]},monitorDigest,new Date(next));
+  assert.ok(!conflict.scope.students.some(([,sid])=>sid==='02600003'));
+});
+
 test('publication remerges on a concurrent push and commits only encrypted monitor data',async ()=>{
   const {roster,previous,batch,ids} = await fixture();
   const protection = createMonitorProtection('fixture-password',Buffer.alloc(16,2));
