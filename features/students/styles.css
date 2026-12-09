@@ -77,8 +77,8 @@ input::placeholder { color: #98aec3; }
   background: #102336;
   scrollbar-color: #536c84 #102336;
 }
-table { width: 100%; border-spacing: 0; min-width: 1285px; text-align: left; }
-.directory[data-unlocked] table { min-width: 1660px; }
+table { width: 100%; border-spacing: 0; min-width: 1465px; text-align: left; }
+.directory[data-unlocked] table { min-width: 1840px; }
 th, td { border-bottom: 1px solid #2b4055; vertical-align: middle; padding: 8px 11px; }
 th { z-index: 2; position: sticky; top: 0; background: #1e3750; color: #d4e8f8; font-size: .86rem; font-weight: 650; white-space: nowrap; }
 td { background: #132a3e; }
@@ -89,7 +89,7 @@ tr:hover td { background: #1d3a4e; }
 th.student-column { z-index: 3; }
 .student-name { border: 0; background: transparent; color: var(--teal); padding: 1px 0; min-height: 24px; text-align: left; white-space: normal; text-decoration: underline; text-underline-offset: 3px; }
 .student-name:hover:not(:disabled) { background: transparent; color: #d5fff4; }
-.student-id, .unit-code, .secret-number { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.student-id, .unit-code, .secret-number, .volunteer-number { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .unit-code { color: #b9ddd6; }
 td.missing { color: var(--muted); }
 .pager { border-top: 1px solid var(--line); padding: 10px 16px; }

@@ -1,5 +1,5 @@
 import {validateRoster} from './model.mjs';
-import {buildStudentIndex, departmentText, matchesStudentPrivate, queryStudentIndex, studentFilterOptions, studentSourceLabels} from './directory-model.mjs?v=4';
+import {buildStudentIndex, departmentText, matchesStudentPrivate, queryStudentIndex, studentFilterOptions, studentSourceLabels, volunteerNumberLabel} from './directory-model.mjs?v=5';
 import {createPrivateDirectory,privateStudentFields,privateStudentLabels} from './private-directory.mjs?v=2';
 
 const $ = id => document.getElementById(id);
@@ -34,9 +34,9 @@ function accessStatus(text, error = false) {
   $('access-status').toggleAttribute('data-error',error);
 }
 
-function cell(row,value,className = '') {
+function cell(row,value,className = '',missingLabel = '未提供') {
   const element = row.insertCell();
-  element.textContent = value || '未提供';
+  element.textContent = value || missingLabel;
   if (className) element.classList.add(className);
   if (!value) element.classList.add('missing');
   return element;
@@ -92,6 +92,7 @@ function renderPage({resetScroll=false} = {}) {
     cell(row,student.college);
     cell(row,student.stage);
     cell(row,student.year+'级');
+    cell(row,volunteerNumberLabel(student),'volunteer-number','—');
     cell(row,student.major);
     cell(row,student.sex);
     cell(row,student.mode);
@@ -206,7 +207,9 @@ function openDetail(student) {
   activeStudent = student;
   $('detail-name').textContent = student.name;
   $('detail-id').textContent = '学号 '+student.id;
+  const volunteerNumber = volunteerNumberLabel(student);
   details($('detail-fields'),[
+    ...(volunteerNumber ? [['志愿者编号',volunteerNumber]] : []),
     ['系号', departmentText(student.code)],['学院／书院',student.college],
     ['培养层次',student.stage],['入学年级',student.year+'级'],['专业',student.major],
     ['性别',student.sex],['学习方式',student.mode],['名录来源',studentSourceLabels[student.source]],
@@ -303,14 +306,16 @@ async function loadDirectory() {
   $('reload').hidden = true;
   $('source-status').textContent = '正在读取学生名录…';
   try {
-    const [raw, departments, graduateData] = await Promise.all([
+    const [raw, departments, graduateData, volunteerData] = await Promise.all([
       readJson('roster.json'),readJson('college-codes.json'),readJson('graduate-profiles.json').catch(()=>null),
+      readJson('volunteer-status.json').catch(()=>null),
     ]);
     const graduateProfiles = graduateData?.version===1 && graduateData.profiles &&
       typeof graduateData.profiles==='object' && !Array.isArray(graduateData.profiles)
       ? graduateData.profiles : undefined;
     const roster = validateRoster(raw);
-    index = buildStudentIndex(roster,departments,graduateProfiles);
+    const volunteerStatus = volunteerData?.version===1 ? volunteerData : undefined;
+    index = buildStudentIndex(roster,departments,graduateProfiles,volunteerStatus);
     studentsById = new Map(index.map(row=>[row.id,row]));
     for (const [id,options] of Object.entries(studentFilterOptions(index))) {
       $(id).replaceChildren(...options.map(([label,value])=>new Option(label,value)));
@@ -318,7 +323,8 @@ async function loadDirectory() {
     clearFilters();
     const count = index.filter(row=>row.source==='current').length;
     $('source-status').textContent = roster.date+' 更新 · '+numberFormat.format(count)+' 名在校生' +
-      (graduateProfiles ? '' : ' · 研究生培养资料暂不可用');
+      (graduateProfiles ? '' : ' · 研究生培养资料暂不可用') +
+      (volunteerStatus ? '' : ' · 志愿者编号暂不可用');
     $('query-panel').hidden = false;
     void refreshQuery();
   } catch {

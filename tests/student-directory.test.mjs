@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  buildStudentIndex, queryStudentIndex, studentFilterOptions, matchesStudentPrivate,
+  buildStudentIndex, queryStudentIndex, studentFilterOptions, matchesStudentPrivate, volunteerNumberLabel,
 } from '../features/students/directory-model.mjs';
 
 const departments = [
@@ -39,6 +39,20 @@ test('protected filters match full or partial identifiers and a normalized birth
   assert.ok(matchesStudentPrivate(fields,'010123',''));
   assert.ok(!matchesStudentPrivate(fields,'13800','2004-09'));
   assert.ok(!matchesStudentPrivate(undefined,'','2003-09'));
+});
+
+test('the directory shows verified volunteer numbers and dated nonregistration for current students',()=>{
+  const status = {
+    numbers:{'20240102':'000012345678','20191101':'000012345679'},
+    unregistered:{'20250101':'2026-12-08'},
+  };
+  const students = buildStudentIndex(roster,departments,undefined,status);
+  const result = queryStudentIndex(students,{query:'００００１２３４５６７８',unit:'11'});
+  assert.deepEqual(result.map(row=>row.id),['20240102']);
+  assert.equal(volunteerNumberLabel(result[0]),'000012345678');
+  assert.equal(volunteerNumberLabel(students.find(row=>row.id==='20250101')),'尚未注册（截至2026年12月8日）');
+  assert.equal(volunteerNumberLabel(students.find(row=>row.id==='20260105')),'');
+  assert.equal(volunteerNumberLabel(students.find(row=>row.id==='20191101')),'');
 });
 
 test('graduate training fields can be used together with existing directory filters',()=>{

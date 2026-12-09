@@ -6,7 +6,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <title>学生信息查询</title>
-  <link rel="stylesheet" href="styles.css?v=4">
+  <link rel="stylesheet" href="styles.css?v=5">
 </head>
 <body>
   <main class="directory">
@@ -24,8 +24,8 @@
 
     <section id="query-panel" class="directory-panel" aria-label="筛选与浏览学生" hidden>
       <div class="filters">
-        <label class="search-field" for="query">姓名、学号或专业代码
-          <input id="query" type="search" placeholder="输入姓名、学号或专业代码" autocomplete="off" maxlength="80">
+        <label class="search-field" for="query">姓名、学号、志愿者编号或专业代码
+          <input id="query" type="search" placeholder="输入姓名或编号" autocomplete="off" maxlength="80">
         </label>
         <label>学院／系号<select id="unit"></select></label>
         <label>培养层次<select id="stage"></select></label>
@@ -72,7 +72,7 @@
             <tr>
               <th scope="col" class="student-column">姓名</th><th scope="col">学号</th><th scope="col">系号</th>
               <th scope="col">学院／书院</th><th scope="col">培养层次</th><th scope="col">入学年级</th>
-              <th scope="col">专业</th><th scope="col">性别</th><th scope="col">学习方式</th>
+              <th scope="col">志愿者编号</th><th scope="col">专业</th><th scope="col">性别</th><th scope="col">学习方式</th>
               <th scope="col">专业代码</th><th scope="col">学科门类</th><th scope="col">学制</th>
               <th scope="col">入学年月</th><th scope="col">学位类型</th><th scope="col">培养方式</th>
               <th scope="col" data-source hidden>名录来源</th>
@@ -112,6 +112,6 @@
       </div>
     </div>
   </dialog>
-  <script src="app.mjs?v=5" type="module"></script>
+  <script src="app.mjs?v=6" type="module"></script>
 </body>
 </html>

@@ -12,7 +12,7 @@ const aliases = [
 export const studentSourceLabels = {current:'在校名录',historical:'历史名录'};
 export const departmentText = code => code ? String(code).padStart(2,'0') : '';
 
-export function buildStudentIndex(roster, departments, graduateProfiles = {}) {
+export function buildStudentIndex(roster, departments, graduateProfiles = {}, volunteerStatus = {}) {
   const codes = new Map(departments.map(({code,name})=>[normalize(name),code]));
   for (const [code,name] of aliases) codes.set(normalize(name),code);
   const index = roster.records.map(([id,name,college,year,stage,source])=>{
@@ -20,7 +20,10 @@ export function buildStudentIndex(roster, departments, graduateProfiles = {}) {
     const [majorCode='',discipline='',programYears='',admissionMonth='',degreeType='',training=''] = graduateProfiles[id] || [];
     const nameKey = normalize(college);
     const code = codes.get(nameKey);
+    const volunteerNumber = source==='current' ? volunteerStatus.numbers?.[id] : undefined;
+    const volunteerCheckedAt = source==='current' ? volunteerStatus.unregistered?.[id] : undefined;
     return {id,name,college,year,stage,source,major,sex,mode,code,majorCode,discipline,programYears,admissionMonth,degreeType,training,
+      volunteerNumber,volunteerCheckedAt,
       unit:departmentText(code) || nameKey,searchName:normalize(name)};
   });
   index.sort((a,b)=>
@@ -29,6 +32,12 @@ export function buildStudentIndex(roster, departments, graduateProfiles = {}) {
     (stageOrder.get(a.stage) ?? stageOrder.size)-(stageOrder.get(b.stage) ?? stageOrder.size) ||
     a.year-b.year || collator.compare(a.id,b.id));
   return index;
+}
+
+export function volunteerNumberLabel({volunteerNumber,volunteerCheckedAt}) {
+  if (volunteerNumber || !volunteerCheckedAt) return volunteerNumber || '';
+  const [year,month,day] = volunteerCheckedAt.split('-').map(Number);
+  return '尚未注册（截至'+year+'年'+month+'月'+day+'日）';
 }
 
 const missing = '__missing__';
@@ -71,7 +80,8 @@ export function queryStudentIndex(index, filters) {
   const selected = Object.keys(descriptions).filter(key=>filters[key]);
   return index.filter(row=>
     (!filters.source || row.source===filters.source) &&
-    (!term || row.searchName.includes(term) || row.id.toUpperCase().includes(term) || row.majorCode.toUpperCase().startsWith(term)) &&
+    (!term || row.searchName.includes(term) || row.id.toUpperCase().includes(term) ||
+      row.volunteerNumber?.includes(term) || row.majorCode.toUpperCase().startsWith(term)) &&
     selected.every(key=>filters[key]===missing ? !row[key] : String(row[key])===filters[key]));
 }
 
