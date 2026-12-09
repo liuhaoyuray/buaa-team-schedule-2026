@@ -1,9 +1,9 @@
 import {chinaDate, dayKey, sharedRecord, recordRange} from './shared-model.mjs?v=2';
 import {readMonitorData, unlockMonitorData} from './access.mjs';
 import {createPrivateDirectory,privateStudentFields} from '../students/private-directory.mjs?v=2';
-import {departmentText} from '../students/directory-model.mjs?v=5';
+import {departmentText} from '../students/directory-model.mjs?v=6';
 import {validateRoster} from '../students/model.mjs';
-import {buildMonitorDirectory} from './directory.mjs';
+import {buildMonitorDirectory} from './directory.mjs?v=2';
 
 const root = document.getElementById('volunteer-monitorView');
 if (root) init(root);
@@ -25,7 +25,7 @@ function init(root) {
   const privateDirectory = createPrivateDirectory(new URL('../students/index.html',import.meta.url));
   const gender = value=>({1:'男',2:'女',3:'未知'}[value] || value);
   const detailFiles = new Map();
-  const pageSize = 20, detailPageSize = 25;
+  const detailPageSize = 25;
   const sum = records => records.reduce((hours,row)=>hours+row.hours,0);
   const time = value => Number.isFinite(Date.parse(value)) ? stamp.format(new Date(value)) : '—';
 
@@ -165,11 +165,12 @@ function init(root) {
     }
   }
   function studentCells(row, member) {
-    const button = node('button',member.name,'vm-name');
+    const button = node('button',member.name,'vm-name campus-name-link');
     button.type = 'button';
     button.setAttribute('aria-haspopup','dialog');
     button.addEventListener('click',()=>openStudent(member));
-    td(row,button);td(row,member.student.id);td(row,member.student.college);
+    td(row,button).className = 'campus-name-column';
+    td(row,member.student.id).className = 'campus-numeric';
   }
   function compile(range) {
     const key = range.start+'/'+range.end;
@@ -203,7 +204,7 @@ function init(root) {
     if (!q && !college && !stage && !grade) return null;
     return (member,label) => (!college || member.student.college===college) &&
       (!stage || member.profile.stage===stage) && (!grade || String(member.profile.year)===grade) &&
-      (!q || [member.name,member.student.id,member.student.college,member.volunteerLabel,member.profile.major,label]
+      (!q || [member.name,member.student.id,member.student.college,departmentText(member.profile.code),member.volunteerLabel,member.profile.major,label]
         .some(text=>String(text ?? '').normalize('NFKC').toLowerCase().includes(q)));
   }
 
@@ -235,28 +236,39 @@ function init(root) {
       items = period[view].map(hit=>({...hit,member:byVolunteer.get(hit.uid)}))
         .filter(hit=>hit.member && (!filter || filter(hit.member,hit.label)));
     }
-    const columns = directory ? ['姓名','学号','学院／书院','培养层次','入学年级','志愿者编号','明细条数','累计时长（小时）'] :
+    const columns = directory ? ['姓名','学号','系号','学院／书院','培养层次','入学年级','志愿者编号','明细条数','累计时长（小时）'] :
       view === 'changes' ? ['姓名','学号','学院','活动','参与日期','变化','发现时间'] :
       ['姓名','学号','学院',view==='activity'?'活动':'参与日期','累计时长','明细'];
     const heading = node('tr');
     for (const name of columns) {
       const cell = node('th',name);cell.scope='col';heading.append(cell);
+      if (name==='姓名') cell.className = 'campus-name-column';
     }
     get('head').replaceChildren(heading);
-    page = Math.max(0,Math.min(page,Math.ceil(items.length/pageSize)-1));
+    const pageSize = Number(get('page-size').value);
+    const pages = Math.max(1,Math.ceil(items.length/pageSize));
+    page = Math.max(0,Math.min(page,pages-1));
+    let lastUnit;
     get('rows').replaceChildren(...items.slice(page*pageSize,(page+1)*pageSize).map(item=>{
       const row = node('tr');
       const member = directory ? item : item.member;
       studentCells(row,member);
       if (directory) {
+        if (lastUnit && lastUnit!==member.profile.unit) row.className = 'campus-group-start';
+        lastUnit = member.profile.unit;
+        td(row,departmentText(member.profile.code)).className = 'campus-numeric';
+        td(row,member.student.college);
         td(row,member.profile.stage);td(row,member.profile.year && member.profile.year+'级');
-        td(row,member.volunteerLabel,'');
-        td(row,member.count==null ? '' : format.format(member.count),'');
-        td(row,member.hours==null ? '' : format.format(member.hours),'');
-      } else if (view==='changes') {
-        td(row,item.name);td(row,item.date);td(row,item.type+' '+format.format(item.hours)+' 小时'+(item.count>1?' × '+item.count:''));td(row,time(item.seenAt));
+        td(row,member.volunteerLabel,'').className = 'campus-numeric';
+        td(row,member.count==null ? '' : format.format(member.count),'').className = 'campus-numeric';
+        td(row,member.hours==null ? '' : format.format(member.hours),'').className = 'campus-numeric';
       } else {
-        td(row,item.label);td(row,format.format(item.hours)+' 小时');td(row,recordsDetails(item.records));
+        td(row,member.student.college);
+        if (view==='changes') {
+          td(row,item.name);td(row,item.date);td(row,item.type+' '+format.format(item.hours)+' 小时'+(item.count>1?' × '+item.count:''));td(row,time(item.seenAt));
+        } else {
+          td(row,item.label);td(row,format.format(item.hours)+' 小时');td(row,recordsDetails(item.records));
+        }
       }
       return row;
     }));
@@ -264,8 +276,13 @@ function init(root) {
     get('empty').textContent = !directoryData ? '正在加载数据。' : !directory && !valid ? '请选择有效的日期区间。' :
       directory ? '没有符合条件的在校生。' : view !== 'changes' && !period ?
         findingError || '正在计算异常…' : '没有符合条件的记录。';
-    get('count').textContent = '共 ' + format.format(items.length) + (directory?' 人':' 条') +
-      (items.length?' · 第 '+(page+1)+' 页':'');
+    get('table').hidden = !items.length;
+    get('table').scrollTop = 0;
+    get('count').textContent = '共 ' + format.format(items.length) + (directory?' 人':' 条');
+    get('pager').hidden = pages===1;
+    get('page-info').textContent = '第 '+(page+1)+' / '+format.format(pages)+' 页';
+    get('page-number').max = pages;
+    get('page-number').value = page+1;
     get('prev').disabled = page===0;
     get('next').disabled = (page+1)*pageSize >= items.length;
   }
@@ -291,11 +308,11 @@ function init(root) {
     accessKey = key;
     directoryData = source;
     const years = new Set([yearNow,...source.years]);
-    const colleges = new Set(students.map(row=>row.student.college));
+    const colleges = new Map(students.map(row=>[row.student.college,departmentText(row.profile.code)]));
     get('year').replaceChildren(...[...years].sort((a,b)=>b-a).map(year=>new Option(year+' 年',String(year))),
       new Option('自定义区间','custom'));
     get('year').value = String(yearNow);
-    for (const college of [...colleges].sort((a,b)=>a.localeCompare(b,'zh-CN'))) get('college').add(new Option(college,college));
+    for (const [college,code] of colleges) get('college').add(new Option([code,college].filter(Boolean).join(' · '),college));
     for (const stage of [...new Set(students.map(row=>row.profile.stage))]) get('stage').add(new Option(stage,stage));
     for (const year of [...new Set(students.map(row=>row.profile.year))].sort((a,b)=>b-a)) get('grade').add(new Option(year+'级',year));
     get('status').textContent = '时长更新于 ' + time(source.capturedAt) + ' · 在校名录 ' + roster.date;
@@ -322,6 +339,12 @@ function init(root) {
   });
   get('prev').addEventListener('click',()=>{page--;render();});
   get('next').addEventListener('click',()=>{page++;render();});
+  get('page-size').addEventListener('change',()=>{page=0;render();});
+  get('jump').addEventListener('submit',event=>{
+    event.preventDefault();
+    const target = get('page-number').valueAsNumber;
+    if (Number.isInteger(target)) {page=target-1;render();}
+  });
   get('student-year').addEventListener('change',()=>{studentPage=0;renderStudent();});
   get('student-prev').addEventListener('click',()=>{studentPage--;renderStudent();});
   get('student-next').addEventListener('click',()=>{studentPage++;renderStudent();});

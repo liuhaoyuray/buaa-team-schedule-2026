@@ -62,22 +62,34 @@ function fillMissingNotes(original, rows) {
   return updated ? filled : original;
 }
 
+export function restrictMonitorSnapshot(snapshot,roster) {
+  const scope = buildVolunteerCampusScope(snapshot,roster);
+  const retained = new Set(scope.students.map(([uid])=>uid));
+  return {scope,snapshot:{...snapshot,
+    members:snapshot.members.filter(([uid])=>retained.has(uid)),
+    links:snapshot.links.filter(([uid])=>retained.has(uid)),
+    changes:snapshot.changes.filter(([uid])=>retained.has(uid)),
+  }};
+}
+
 export async function mergeMonitorBatch(previous, roster, batch, digest, now = new Date()) {
   if (previous?.schema !== 1 || previous.group !== publishGroup ||
       !timestamp(previous.capturedAt) || !Array.isArray(previous.links) || !Array.isArray(previous.changes) ||
       batch?.group !== publishGroup || !Array.isArray(batch.members)) {
     throw Error('当前采集批次或线上快照格式不符合本团体要求。');
   }
+  const originalCount = previous.members.length;
+  previous = restrictMonitorSnapshot(previous,roster).snapshot;
   const members = new Map(previous.members.map(member=>[member[0],member]));
   const links = new Map(previous.links.map(link=>[link[0],link]));
   const owned = new Set(previous.links.map(link=>link[1]));
   const school = new Map(roster.records.filter(row=>row[5]==='current').map(row=>[row[0],row]));
   const knownNumbers = new Map(previous.knownNumbers || []);
-  const proposed = new Map(), changed = new Set(), seen = new Set();
+  const proposed = new Map(), changed = new Set(), seen = new Set(), rejected = new Set();
   const changes = [...previous.changes];
   const capturedAt = new Date(Math.max(+now,Date.parse(previous.capturedAt)+1)).toISOString();
   let latest = timestamp(previous.latest) ? previous.latest : previous.capturedAt;
-  const stats = {updated:0, unlinked:0, stale:0, invalid:batch.unverified || 0};
+  const stats = {updated:0, skipped:0, stale:0, invalid:batch.unverified || 0, removed:originalCount-previous.members.length};
   const seenAt = Number(chinaDate(capturedAt).slice(0,4));
   for (const entry of batch.members) {
     const [sourceId,submittedName,checkedAt,records,raw] = Array.isArray(entry) ? entry : [];
@@ -100,6 +112,14 @@ export async function mergeMonitorBatch(previous, roster, batch, digest, now = n
     const age = (fresh || prior[2]==null) && Number.isInteger(incomingAge) && incomingAge>=10 && incomingAge<=120
       ? incomingAge : prior?.[2] ?? null;
     const profile = volunteerProfile(raw,prior?.[5],fresh);
+    const existing = school.get(links.get(key)?.[1]);
+    if (existing && ((cleanName && nameKey(cleanName)!==nameKey(existing[1])) ||
+        (raw?.number && prior?.[5]?.number && numberKey(raw.number)!==numberKey(prior[5].number)) ||
+        (raw?.studentId && raw.studentId!==existing[0]) ||
+        ageConflict(age,{year:existing[3],stage:existing[4]},seenAt))) {
+      rejected.add(key);
+      continue;
+    }
     let rows = prior?.[4] || [];
     if (fresh) {
       const present = records.map(([title,date,hours,notes])=>{
@@ -109,7 +129,6 @@ export async function mergeMonitorBatch(previous, roster, batch, digest, now = n
       });
       rows = mergeRows(rows,present);
       changes.push(...sharedChanges(prior?.[4] || [],rows,key,checkedAt));
-      if (Date.parse(checkedAt)>Date.parse(latest)) latest = checkedAt;
     } else if (Date.parse(checkedAt)===Date.parse(prior[3])) rows = fillMissingNotes(rows,records);
     const member = [key,name,age,fresh ? checkedAt : prior[3],rows];
     if (Object.keys(profile).length) member.push(profile);
@@ -152,13 +171,16 @@ export async function mergeMonitorBatch(previous, roster, batch, digest, now = n
     changed.add(key);
   }
   const cutoff = Date.parse(capturedAt)-30*86400000;
-  const snapshot = {...previous,capturedAt,latest,members:[...members.values()],links:[...links.values()],
-    changes:changes.filter(row=>members.has(row[0]) && Date.parse(row[4]) >= cutoff)
-      .sort((a,b)=>b[4].localeCompare(a[4])).slice(0,1500)};
-  const scope = buildVolunteerCampusScope(snapshot,roster);
+  const {snapshot,scope} = restrictMonitorSnapshot({...previous,capturedAt,
+    members:[...members.values()],links:[...links.values()],changes},roster);
+  for (const row of snapshot.members) if (Date.parse(row[3])>Date.parse(latest)) latest = row[3];
+  snapshot.latest = latest;
+  snapshot.changes = snapshot.changes.filter(row=>Date.parse(row[4])>=cutoff)
+    .sort((a,b)=>b[4].localeCompare(a[4])).slice(0,1500);
   const eligible = new Set(scope.students.map(([uid])=>uid));
-  stats.updated = changed.size;
-  stats.stale = seen.size-changed.size;
-  stats.unlinked = [...seen].filter(uid=>!eligible.has(uid)).length;
+  const accepted = [...seen].filter(uid=>eligible.has(uid) && !rejected.has(uid));
+  stats.updated = accepted.filter(uid=>changed.has(uid)).length;
+  stats.stale = accepted.length-stats.updated;
+  stats.skipped = seen.size-accepted.length;
   return {snapshot,scope,stats};
 }

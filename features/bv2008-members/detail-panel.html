@@ -11,9 +11,9 @@
       <label for="detail-file">目标名单 Excel</label>
       <input id="detail-file" type="file" accept=".xlsx">
       <label id="detail-sheet-label" hidden>工作表 <select id="detail-sheet"></select></label>
-      <p class="hint">可上传在校生名单。优先按志愿者编号匹配，只有姓名时按官网完整姓名匹配。重名可补充编号或手机号。</p>
+      <p class="hint">上传含姓名、志愿者编号和学号的 Excel，即可按名单采集。</p>
       <p id="detail-saved-target" class="hint" hidden></p>
-      <div class="actions"><button type="button" data-action="match">读取并匹配名单</button></div>
+      <div class="actions"><button type="button" class="primary" data-action="match">按名单采集</button></div>
     </div>
     <details>
       <summary>补充官网成员表</summary>

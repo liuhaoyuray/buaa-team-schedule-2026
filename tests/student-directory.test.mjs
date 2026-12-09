@@ -41,6 +41,17 @@ test('protected filters match full or partial identifiers and a normalized birth
   assert.ok(!matchesStudentPrivate(undefined,'','2003-09'));
 });
 
+test('the same department uses degree, oldest class, and numeric student ID in order',()=>{
+  const entries = {records:[
+    ['20260003','新生','人文社会科学学院',2026,'本科生','current'],
+    ['20240011','高年级二','人文社会科学学院',2024,'本科生','current'],
+    ['20240002','高年级一','人文社会科学学院（公共管理学院）',2024,'本科生','current'],
+    ['20230001','研究生','人文社会科学学院（公共管理学院）',2023,'博士生','current'],
+  ]};
+  assert.deepEqual(buildStudentIndex(entries,departments).map(row=>row.id),
+    ['20240002','20240011','20260003','20230001']);
+});
+
 test('the directory shows verified volunteer numbers and dated nonregistration for current students',()=>{
   const status = {
     numbers:{'20240102':'000012345678','20191101':'000012345679'},

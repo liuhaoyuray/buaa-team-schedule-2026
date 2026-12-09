@@ -27,7 +27,7 @@ export async function applyWorkspaceUpgrade(root,template,app){
  template=template.replace('<main>','<main>'+block('BAR',bar));
  template=template.replace('<section id="queryView"',block('HOME',home)+block('GALLERY',gallery.trim())+'<section id="queryView"');
  template=template.replace('<section id="queryView"',block('LEAGUE','<section id="leagueView" class="view" aria-label="团统数据查询"><iframe class="league-frame" title="团统数据查询" src="league/index.html" loading="lazy"></iframe></section>')+'<section id="queryView"');
- const students = '<section id="studentsView" class="view" aria-label="学生信息查询"><iframe class="student-directory-frame" title="学生信息查询" src="students/index.html?v=6" loading="lazy"></iframe></section>';
+ const students = '<section id="studentsView" class="view" aria-label="学生信息查询"><iframe class="student-directory-frame" title="学生信息查询" src="students/index.html?v=7" loading="lazy"></iframe></section>';
  template=template.replace('<section id="queryView"',block('STUDENTS',students)+'<section id="queryView"');
  const volunteerMonitor = await fs.readFile(path.join(root,'features/volunteer-monitor/panel.html'),'utf8');
  template=template.replace('<section id="queryView"',block('VOLUNTEERMONITOR',volunteerMonitor)+'<section id="queryView"');
@@ -36,7 +36,7 @@ export async function applyWorkspaceUpgrade(root,template,app){
  template=template.replace('<div class="results" id="results">',block('QUERY',query)+'<div class="results" id="results">');
  template=template.replace('<div class="results" id="results"></div>','<div class="results" id="results"></div>'+block('PAGER','<div id="wsPagination" class="ws-pagination" aria-label="查询结果分页"></div>'));
  template=template.replace('<script>/*__DATA__*/</script>',block('DIALOGS',dialogs)+'<script>/*__DATA__*/</script>');
- template=template.replace('</head>',block('VOLUNTEERASSETS','<link rel="stylesheet" href="volunteer-monitor/monitor.css?v=4"><script type="module" src="volunteer-monitor/app.mjs?v=5"></script>')+'<style id="buaa-workspace-style">\n'+css+'\n</style>\n</head>');
+ template=template.replace('</head>',block('VOLUNTEERASSETS','<link rel="stylesheet" href="students/directory-ui.css"><link rel="stylesheet" href="volunteer-monitor/monitor.css?v=5"><script type="module" src="volunteer-monitor/app.mjs?v=6"></script>')+'<style id="buaa-workspace-style">\n'+css+'\n</style>\n</head>');
  app=app.replace(/\n\/\* WORKSPACE_UPGRADE_START \*\/[\s\S]*?\/\* WORKSPACE_UPGRADE_END \*\//g,'');
  const studentsTitle='"students":["学生信息查询","浏览并筛选在校学生名录。"],';
  app=app.includes('"students":[')
@@ -61,7 +61,7 @@ export async function applyWorkspaceUpgrade(root,template,app){
  for(const name of ['index.html','league.css','league.js','model.mjs','data.json'])await fs.copyFile(path.join(root,'features/league',name),path.join(root,'public/league',name));
  const studentTarget=path.join(root,'public/students');
  await fs.mkdir(studentTarget,{recursive:true});
- for(const name of ['index.html','styles.css','app.mjs','model.mjs','directory-model.mjs','private-directory.mjs','roster.json','graduate-profiles.json','volunteer-status.json']){
+ for(const name of ['index.html','styles.css','directory-ui.css','app.mjs','model.mjs','directory-model.mjs','private-directory.mjs','roster.json','graduate-profiles.json','volunteer-status.json']){
   await fs.copyFile(path.join(root,'features/students',name),path.join(studentTarget,name));
  }
  await fs.copyFile(path.join(root,'features/office/colleges.json'),path.join(studentTarget,'college-codes.json'));

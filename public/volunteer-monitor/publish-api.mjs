@@ -1,6 +1,6 @@
 import { decryptMonitorData, monitorDataKey } from './access.mjs';
-import { mergeMonitorBatch } from './publish-model.mjs?v=4';
-import { monitorChunkNames, planVolunteerMonitorView } from './view-model.mjs?v=2';
+import { mergeMonitorBatch } from './publish-model.mjs?v=5';
+import { monitorChunkNames, planVolunteerMonitorView } from './view-model.mjs?v=3';
 
 const repository = 'https://api.github.com/repos/liuhaoyuray/buaa-team-schedule-2026';
 const archivePath = '.sync/volunteer-monitor-snapshot.bin';
@@ -104,7 +104,7 @@ export async function publishMonitorBatch({batch,password,github,progress=()=>{}
     const parse = bytes=>JSON.parse(new TextDecoder().decode(bytes));
     const roster = parse(rosterBytes);
     const {snapshot,stats,scope} = await mergeMonitorBatch(previous,roster,batch,monitorDigest);
-    if (!stats.updated) return {stats};
+    if (!stats.updated && !stats.removed) return {stats};
     const prepared = await planVolunteerMonitorView(snapshot,scope,index,monitorDigest,{
       roster,departments:parse(departmentsBytes),graduateProfiles:parse(graduateBytes),
     });

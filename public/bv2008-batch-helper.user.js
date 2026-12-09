@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         志愿北京 · 批量录入助手
 // @namespace    buaa-volunteer-tools
-// @version      0.18.1
+// @version      0.19.0
 // @description  在一个工作台中添加团体和活动志愿者、录入时长，按目标名单采集个人志愿服务明细。
 // @match        https://www.bv2008.cn/*
 // @match        https://bv2008.cn/*
@@ -4345,6 +4345,8 @@ function matchDetailTargets(targets, members, officialRows, lookups) {
         if (name && (member.verifiedName ? detailNameKey(member.verifiedName)!==name
           : detailMask.test(member.name) && !matchesMaskedName(member.name,name))) {
           reason = '姓名与该编号对应的官网成员不一致';
+        } else if (!member.verifiedName && name && detailMask.test(member.name)) {
+          member = {...member,verifiedName:cleanDetailField(target.name)};
         }
       }
     } else if (!reason) {
@@ -4866,57 +4868,89 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
 
   const lookupCheckpoint = draft => 'capture:target-lookup:'+draft.id+':';
 
-  async function lookupTargets(site, first, draft, queries) {
-    const prefix = lookupCheckpoint(draft);
-    const stamp = first.total+':'+formalMemberSignature(first.items);
-    const previous = await getState(prefix+'meta');
-    if (previous?.stamp!==stamp || previous.at<Date.now()-checkpointLimit) await clearCheckpoint(prefix);
-    const saved = await dbRequest('state',store=>store.getAll(checkpointRange(prefix+'search:')));
-    const results = new Map(saved.map(lookup=>[lookup.key,lookup]));
-    await putState(prefix+'meta',{stamp,at:Date.now()});
+  async function savedTargetMembers(site,queries) {
+    const candidates = new Map();
+    function add(member) {
+      const key = 'number:'+member?.number;
+      if (!member?.uid || !queries.has(key)) return;
+      if (!candidates.has(key)) candidates.set(key,new Map());
+      const found = candidates.get(key);
+      if (!found.has(member.uid)) found.set(member.uid,member);
+    }
+    const current = Date.now()-checkpointLimit;
+    const runs = await Promise.all([loadRun('target'),loadRun('group')]);
+    for (const run of runs) if (run?.groupId===site.groupId && Date.parse(run.rosterAt || run.startedAt)>=current) {
+      run.members.forEach(add);
+    }
+    const db = await database();
+    for (const prefix of [rosterCheckpoint(site),filteredRosterCheckpoint(site)]) {
+      const [keys,values] = await new Promise((resolve,reject)=>{
+        const tx=db.transaction('state');
+        const store=tx.objectStore('state');
+        const range=checkpointRange(prefix);
+        const names=store.getAllKeys(range), records=store.getAll(range);
+        tx.oncomplete=()=>resolve([names.result,records.result]);
+        tx.onabort=()=>reject(tx.error);
+      });
+      const saved=new Map(keys.map((key,index)=>[key,values[index]]));
+      for (const [key,members] of saved) {
+        if (!Array.isArray(members)) continue;
+        const page = key.match(/^(.*?)(?:page|lookup):[^:]+$/);
+        if (page && saved.get(page[1]+'meta')?.at>=current) members.forEach(add);
+      }
+    }
+    return new Map([...candidates].flatMap(([key,members])=>members.size===1 ? [[key,{key,members:[...members.values()]}]] : []));
+  }
 
-    let done = 0;
-    for (const {key,params} of queries.values()) {
-      if (stop) throw Error(pauseReason);
-      status('查找目标名单中的人 · '+done+' / '+queries.size+' 项。');
-      if (!results.has(key)) {
-        let lookup;
+  async function lookupTargets(site, draft, queries) {
+    const prefix = lookupCheckpoint(draft);
+    const previous = await getState(prefix+'meta');
+    if (previous?.groupId!==site.groupId || previous.at<Date.now()-checkpointLimit) await clearCheckpoint(prefix);
+    const saved = await dbRequest('state',store=>store.getAll(checkpointRange(prefix+'search:')));
+    const results = await savedTargetMembers(site,queries);
+    for (const lookup of saved) if (queries.has(lookup.key)) results.set(lookup.key,lookup);
+    await putState(prefix+'meta',{groupId:site.groupId,at:Date.now()});
+    const jobs = [...queries.values()].filter(({key})=>!results.has(key));
+    let next = 0,done = results.size,failed = 0;
+    status('核对目标名单 · '+done+' / '+queries.size+' 项。');
+    async function check() {
+      while (!stop && next<jobs.length) {
+        const {key,params} = jobs[next++];
         try {
           const initial = await formalMemberPage(site,1,params);
-          if (initial.total>rosterSize*4) {
-            results.set(key,{reason:'官网查询返回过多候选，请用完整志愿者编号核对'});
-          } else {
-            const members = await readPages({
-              size:rosterSize,load:page=>page===1 ? initial : formalMemberPage(site,page,params),
-            });
-            checkMemberIds(members);
-            lookup = {key,members};
+          failed = 0;
+          if (initial.total>initial.items.length) {
+            results.set(key,{key,reason:'官网返回过多候选，请核实编号后重试。'});
+            continue;
           }
-        } catch (error) {
-          if (stop) throw error;
-          results.set(key,{reason:'官网查询失败，可重新匹配。'+error.message,retry:true});
-        }
-        if (lookup) {
+          const members = params.userNumber ? initial.items.filter(member=>member.number===params.userNumber) : initial.items;
+          checkMemberIds(members);
+          const lookup = {key,members};
           await putState(prefix+'search:'+encodeURIComponent(key),lookup);
           results.set(key,lookup);
+        } catch (error) {
+          if (stop) return;
+          results.set(key,{key,reason:'官网查询失败，可继续核对。'+error.message,retry:true});
+          if (++failed>=5) {
+            stop=true;
+            pauseReason='连续查询失败，已保存进度。请稍后继续。';
+          }
+        } finally {
+          if (!stop) status('核对目标名单 · '+(++done)+' / '+queries.size+' 项。');
         }
       }
-      done++;
     }
-    if (results.size && [...results.values()].every(lookup=>lookup.retry)) {
-      throw Error('本轮官网查询未成功，已保存目标名单。'+results.values().next().value.reason);
-    }
+    await Promise.all(Array.from({length:Math.min(concurrency,jobs.length)},check));
+    if (stop) throw Error(pauseReason);
     return results;
   }
 
   async function prepareRoster(site, draft) {
     const {entries} = await localOfficialWorkbook(site.groupId);
-    status('正在核对官网正式成员范围…');
-    const first = await formalMemberPage(site,1);
-    rosterStatus(entries.size
-      ? '已载入 '+entries.size+' 个志愿者编号，官网当前有 '+first.total+' 人。成员资格以官网查询结果为准。'
-      : '官网当前有 '+first.total+' 名正式成员。姓名脱敏时，可载入官网成员表补充完整姓名。');
     if (!draft) {
+      status('正在核对官网正式成员范围…');
+      const first = await formalMemberPage(site,1);
+      rosterStatus('官网当前有 '+first.total+' 名正式成员。');
       const members = await listMembers(site,first,entries);
       return {members,issues:[]};
     }
@@ -4925,10 +4959,8 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
       const query = detailTargetQuery(target);
       if (query) queries.set(query.key,query);
     }
-    const individual = queries.size<=160 && queries.size<Math.ceil(first.total/rosterSize);
-    const lookups = individual ? await lookupTargets(site,first,draft,queries) : null;
-    const members = lookups || !queries.size ? [] : await listMembers(site,first,entries);
-    const result = matchDetailTargets(draft.targets,members,entries,lookups);
+    const lookups = await lookupTargets(site,draft,queries);
+    const result = matchDetailTargets(draft.targets,[],entries,lookups);
     return {members:result.matches,issues:result.issues};
   }
 
@@ -4971,7 +5003,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
   }
 
   const panel = document.createElement('section');
-  panel.innerHTML = "<main class=\"detail-workspace\">\n  <header class=\"tool-intro\"><h2>志愿服务明细</h2><p class=\"hint\">核对本团体成员，采集个人志愿时长，并导出明细和核对记录。</p></header>\n  <section class=\"card\">\n    <h3>成员名单</h3>\n    <div class=\"actions\">\n      <label for=\"detail-mode\">范围</label>\n      <select id=\"detail-mode\"><option value=\"target\">匹配目标名单</option><option value=\"group\">全团正式成员</option></select>\n      <button type=\"button\" data-action=\"go\">前往正式成员页</button>\n    </div>\n    <div data-target-only>\n      <label for=\"detail-file\">目标名单 Excel</label>\n      <input id=\"detail-file\" type=\"file\" accept=\".xlsx\">\n      <label id=\"detail-sheet-label\" hidden>工作表 <select id=\"detail-sheet\"></select></label>\n      <p class=\"hint\">可上传在校生名单。优先按志愿者编号匹配，只有姓名时按官网完整姓名匹配。重名可补充编号或手机号。</p>\n      <p id=\"detail-saved-target\" class=\"hint\" hidden></p>\n      <div class=\"actions\"><button type=\"button\" data-action=\"match\">读取并匹配名单</button></div>\n    </div>\n    <details>\n      <summary>补充官网成员表</summary>\n      <p class=\"hint\">官网不显示完整姓名时，可在「正式成员」生成并下载成员表，或载入现有 Excel。</p>\n      <div class=\"actions\">\n        <button type=\"button\" data-action=\"download-roster\">下载官网成员表</button>\n        <button type=\"button\" data-action=\"import-roster\">载入已下载的成员表</button>\n        <input id=\"detail-roster-file\" type=\"file\" accept=\".xlsx\" hidden>\n      </div>\n    </details>\n    <p id=\"detail-roster-status\" class=\"hint\" role=\"status\"></p>\n  </section>\n  <section class=\"card\">\n    <h3>采集明细</h3>\n    <p id=\"detail-progress\" class=\"detail-progress\"></p>\n    <p id=\"detail-status\" role=\"status\" aria-live=\"polite\"></p>\n    <div class=\"actions\">\n      <button type=\"button\" class=\"primary\" data-action=\"start\">开始或继续采集</button>\n      <button type=\"button\" data-action=\"pause\">暂停</button>\n      <button type=\"button\" data-action=\"new\">重新采集这份名单</button>\n    </div>\n    <details id=\"detail-failed\" hidden>\n      <summary id=\"detail-failed-count\"></summary>\n      <p class=\"hint\">继续采集会补读失败及尚未采集的人员。下载文件包含完整失败记录。</p>\n      <ul id=\"detail-failed-rows\"></ul>\n    </details>\n    <details>\n      <summary>补充资料</summary>\n      <button type=\"button\" data-action=\"review\">采集官网个人资料与时长汇总</button>\n    </details>\n  </section>\n  <section class=\"card\">\n    <h3>保存结果</h3>\n    <div class=\"actions\">\n      <button type=\"button\" data-action=\"export\">下载明细文件</button>\n      <button type=\"button\" data-action=\"publish\" disabled>同步到监控平台</button>\n    </div>\n    <p id=\"detail-output-status\" role=\"status\" aria-live=\"polite\"></p>\n    <p id=\"detail-publish-next\" hidden><a target=\"_blank\" rel=\"noopener noreferrer\">打开监控发布页</a></p>\n  </section>\n  <section class=\"card\" id=\"detail-unmatched\" hidden>\n    <h3>匹配待核对</h3>\n    <p class=\"hint\" id=\"detail-unmatched-note\"></p>\n    <div class=\"table-wrap\"><table><thead><tr><th>原表行号</th><th>姓名</th><th>志愿者编号</th><th>原因</th></tr></thead><tbody id=\"detail-unmatched-rows\"></tbody></table></div>\n  </section>\n</main>\n";
+  panel.innerHTML = "<main class=\"detail-workspace\">\n  <header class=\"tool-intro\"><h2>志愿服务明细</h2><p class=\"hint\">核对本团体成员，采集个人志愿时长，并导出明细和核对记录。</p></header>\n  <section class=\"card\">\n    <h3>成员名单</h3>\n    <div class=\"actions\">\n      <label for=\"detail-mode\">范围</label>\n      <select id=\"detail-mode\"><option value=\"target\">匹配目标名单</option><option value=\"group\">全团正式成员</option></select>\n      <button type=\"button\" data-action=\"go\">前往正式成员页</button>\n    </div>\n    <div data-target-only>\n      <label for=\"detail-file\">目标名单 Excel</label>\n      <input id=\"detail-file\" type=\"file\" accept=\".xlsx\">\n      <label id=\"detail-sheet-label\" hidden>工作表 <select id=\"detail-sheet\"></select></label>\n      <p class=\"hint\">上传含姓名、志愿者编号和学号的 Excel，即可按名单采集。</p>\n      <p id=\"detail-saved-target\" class=\"hint\" hidden></p>\n      <div class=\"actions\"><button type=\"button\" class=\"primary\" data-action=\"match\">按名单采集</button></div>\n    </div>\n    <details>\n      <summary>补充官网成员表</summary>\n      <p class=\"hint\">官网不显示完整姓名时，可在「正式成员」生成并下载成员表，或载入现有 Excel。</p>\n      <div class=\"actions\">\n        <button type=\"button\" data-action=\"download-roster\">下载官网成员表</button>\n        <button type=\"button\" data-action=\"import-roster\">载入已下载的成员表</button>\n        <input id=\"detail-roster-file\" type=\"file\" accept=\".xlsx\" hidden>\n      </div>\n    </details>\n    <p id=\"detail-roster-status\" class=\"hint\" role=\"status\"></p>\n  </section>\n  <section class=\"card\">\n    <h3>采集明细</h3>\n    <p id=\"detail-progress\" class=\"detail-progress\"></p>\n    <p id=\"detail-status\" role=\"status\" aria-live=\"polite\"></p>\n    <div class=\"actions\">\n      <button type=\"button\" class=\"primary\" data-action=\"start\">开始或继续采集</button>\n      <button type=\"button\" data-action=\"pause\">暂停</button>\n      <button type=\"button\" data-action=\"new\">重新采集这份名单</button>\n    </div>\n    <details id=\"detail-failed\" hidden>\n      <summary id=\"detail-failed-count\"></summary>\n      <p class=\"hint\">继续采集会补读失败及尚未采集的人员。下载文件包含完整失败记录。</p>\n      <ul id=\"detail-failed-rows\"></ul>\n    </details>\n    <details>\n      <summary>补充资料</summary>\n      <button type=\"button\" data-action=\"review\">采集官网个人资料与时长汇总</button>\n    </details>\n  </section>\n  <section class=\"card\">\n    <h3>保存结果</h3>\n    <div class=\"actions\">\n      <button type=\"button\" data-action=\"export\">下载明细文件</button>\n      <button type=\"button\" data-action=\"publish\" disabled>同步到监控平台</button>\n    </div>\n    <p id=\"detail-output-status\" role=\"status\" aria-live=\"polite\"></p>\n    <p id=\"detail-publish-next\" hidden><a target=\"_blank\" rel=\"noopener noreferrer\">打开监控发布页</a></p>\n  </section>\n  <section class=\"card\" id=\"detail-unmatched\" hidden>\n    <h3>匹配待核对</h3>\n    <p class=\"hint\" id=\"detail-unmatched-note\"></p>\n    <div class=\"table-wrap\"><table><thead><tr><th>原表行号</th><th>姓名</th><th>志愿者编号</th><th>原因</th></tr></thead><tbody id=\"detail-unmatched-rows\"></tbody></table></div>\n  </section>\n</main>\n";
   const field = id => panel.querySelector('#detail-'+id);
   const message = field('status');
   const buttons = Object.fromEntries([...panel.querySelectorAll('[data-action]')].map(button => [button.dataset.action,button]));
@@ -5004,8 +5036,9 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     buttons['download-roster'].disabled = buttons['import-roster'].disabled = active || !pageReady;
     buttons.pause.disabled = !active || stop;
     buttons.match.disabled = active || !pageReady || (!selectedFile && !draft && !savedSource);
-    buttons.match.textContent = draft && !targetFileChanged ? '继续匹配名单' :
-      savedSource && !targetFileChanged ? '重新匹配名单' : '读取并匹配名单';
+    buttons.match.textContent = draft && !targetFileChanged ? '继续核对并采集' :
+      savedSource && !targetFileChanged ? '重新核对并采集' : '按名单采集';
+    buttons.start.hidden = target && (!run?.members.length || Boolean(matchRequired));
     buttons.start.disabled = active || !pageReady || (target && (!run?.members.length || matchRequired)) ||
       (run != null && done === run.members.length);
     buttons.export.disabled = active || !run || matchRequired;
@@ -5094,6 +5127,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
       ? ' 其中 '+verified+' 人已按编号或手机号核验，可随明细提交学号。' : '';
     status('找到正式成员 ' + matches.length + ' 人，未匹配 ' + issues.length + ' 条。' + schoolSummary +
       (pendingNames ? ' 有 '+pendingNames+' 人已核准编号，可采集明细，完整姓名待补。' : ''));
+    return run;
   }
 
   async function sync(site, refresh) {
@@ -5548,7 +5582,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
       selectedFile = {name:file.name,sheets};
       field('sheet').replaceChildren(...sheets.map((sheet,index)=>new Option(sheet.name,String(index))));
       field('sheet-label').hidden = sheets.length < 2;
-      status('已读取目标名单，请点击「读取并匹配名单」。');
+      status('已读取目标名单。');
       await info();
     } catch (error) {
       if (readId === targetReadId) {
@@ -5577,7 +5611,11 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     },false,rosterStatus);
   });
   buttons.go.addEventListener('click',()=>{location.hash='/volunteerManage/myMembers';});
-  buttons.match.addEventListener('click',()=>locked(async ()=>prepareTarget(await siteApi()),true));
+  buttons.match.addEventListener('click',()=>locked(async ()=>{
+    const site = await siteApi();
+    const run = await prepareTarget(site);
+    if (run.members.length && (await completed(run)).length!==run.members.length) await sync(site,false);
+  },true));
   buttons.start.addEventListener('click',()=>locked(async ()=>sync(await siteApi(),false),true));
   buttons.new.addEventListener('click',()=>locked(async ()=>sync(await siteApi(),true),true));
   buttons.pause.addEventListener('click',()=>{
@@ -5680,9 +5718,9 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
   }
 
   async function automaticSync() {
-    if (!onRoster() || active || !canAutoSync()) return;
+    if (!onRoster() || currentScope()!=='group' || active || !canAutoSync()) return;
     const [enabled,pendingManual] = await Promise.all([GM.getValue(monitorKeys.scope),getState(manualResumeKey)]);
-    if (!enabled?.enabled || pendingManual?.at>=Date.now()-checkpointLimit || active || !canAutoSync()) return;
+    if (!enabled?.enabled || pendingManual?.at>=Date.now()-checkpointLimit || currentScope()!=='group' || active || !canAutoSync()) return;
     const heartbeat = async (state, description = '') => GM.setValue(monitorKeys.progress, {
       time: new Date().toISOString(), state, description,
     });
@@ -5807,7 +5845,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
 
 (() => {
   if (document.getElementById('buaa-volunteer-batch-panel')) return;
-  const version = "0.18.1";
+  const version = "0.19.0";
   const host = document.createElement('div');
   host.id = 'buaa-volunteer-batch-panel';
   host.style.cssText = 'position:fixed;right:14px;top:68px;z-index:2147483000;max-width:calc(100vw - 28px)';

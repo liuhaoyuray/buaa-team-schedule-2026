@@ -28,9 +28,8 @@ export function buildStudentIndex(roster, departments, graduateProfiles = {}, vo
   });
   index.sort((a,b)=>
     (a.code ?? Number.MAX_SAFE_INTEGER)-(b.code ?? Number.MAX_SAFE_INTEGER) ||
-    collator.compare(a.unit,b.unit) ||
     (stageOrder.get(a.stage) ?? stageOrder.size)-(stageOrder.get(b.stage) ?? stageOrder.size) ||
-    a.year-b.year || collator.compare(a.id,b.id));
+    a.year-b.year || collator.compare(a.id,b.id) || a.id.localeCompare(b.id));
   return index;
 }
 

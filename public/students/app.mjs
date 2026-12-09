@@ -1,5 +1,5 @@
 import {validateRoster} from './model.mjs';
-import {buildStudentIndex, departmentText, matchesStudentPrivate, queryStudentIndex, studentFilterOptions, studentSourceLabels, volunteerNumberLabel} from './directory-model.mjs?v=5';
+import {buildStudentIndex, departmentText, matchesStudentPrivate, queryStudentIndex, studentFilterOptions, studentSourceLabels, volunteerNumberLabel} from './directory-model.mjs?v=6';
 import {createPrivateDirectory,privateStudentFields,privateStudentLabels} from './private-directory.mjs?v=2';
 
 const $ = id => document.getElementById(id);
@@ -76,13 +76,13 @@ function renderPage({resetScroll=false} = {}) {
   let lastUnit;
   for (const student of rows) {
     const row = document.createElement('tr');
-    if (lastUnit && lastUnit!==student.unit) row.classList.add('group-start');
+    if (lastUnit && lastUnit!==student.unit) row.classList.add('campus-group-start');
     lastUnit = student.unit;
     const nameCell = row.insertCell();
-    nameCell.className = 'student-column';
+    nameCell.className = 'campus-name-column';
     const link = document.createElement('button');
     link.type = 'button';
-    link.className = 'student-name';
+    link.className = 'student-name campus-name-link';
     link.textContent = student.name;
     link.dataset.student = student.id;
     link.setAttribute('aria-haspopup','dialog');
@@ -337,6 +337,12 @@ $('reload').addEventListener('click',loadDirectory);
 if (!ownPage) new ResizeObserver(()=>{
   parent.postMessage({type:'student-directory-height',height:Math.ceil(main.getBoundingClientRect().height)+8},location.origin);
 }).observe(main);
+if (!ownPage && parent.location.origin===location.origin) {
+  const parentBody = parent.document.body;
+  const syncTheme = ()=>{document.body.dataset.platformTheme = parentBody.dataset.platformTheme || 'day';};
+  new MutationObserver(syncTheme).observe(parentBody,{attributes:true,attributeFilter:['data-platform-theme']});
+  syncTheme();
+}
 $('back').hidden = !ownPage;
 
 if (new URLSearchParams(location.hash.slice(1)).has('access')) {

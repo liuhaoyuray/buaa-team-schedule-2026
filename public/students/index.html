@@ -6,11 +6,12 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <title>学生信息查询</title>
-  <link rel="stylesheet" href="styles.css?v=5">
+  <link rel="stylesheet" href="directory-ui.css">
+  <link rel="stylesheet" href="styles.css?v=6">
 </head>
-<body>
+<body class="campus-workspace">
   <main class="directory">
-    <header class="directory-header">
+    <header class="directory-header campus-surface">
       <div>
         <h1>学生信息查询</h1>
         <p id="source-status" role="status">正在读取学生名录…</p>
@@ -22,7 +23,7 @@
       </div>
     </header>
 
-    <section id="query-panel" class="directory-panel" aria-label="筛选与浏览学生" hidden>
+    <section id="query-panel" class="directory-panel campus-surface" aria-label="筛选与浏览学生" hidden>
       <div class="filters">
         <label class="search-field" for="query">姓名、学号、志愿者编号或专业代码
           <input id="query" type="search" placeholder="输入姓名或编号" autocomplete="off" maxlength="80">
@@ -61,16 +62,16 @@
       <div class="table-heading">
         <p id="notice" role="status" aria-live="polite"></p>
         <div class="table-settings">
-          <span class="sort-order">系号升序 · 本科 → 硕士 → 博士 · 高年级在前</span>
+          <span class="sort-order campus-sort">系号升序 · 本科 → 硕士 → 博士 · 高年级在前 · 同年级学号升序</span>
           <label>每页 <select id="page-size"><option>25</option><option selected>50</option><option>100</option><option>200</option></select></label>
         </div>
       </div>
       <p id="mobile-table-hint" hidden>左右滑动查看其余列，点姓名查看完整资料。</p>
-      <div id="results" class="table-wrap" tabindex="0" aria-label="学生查询结果" hidden>
+      <div id="results" class="table-wrap campus-table" tabindex="0" aria-label="学生查询结果" hidden>
         <table>
           <thead>
             <tr>
-              <th scope="col" class="student-column">姓名</th><th scope="col">学号</th><th scope="col">系号</th>
+              <th scope="col" class="campus-name-column">姓名</th><th scope="col">学号</th><th scope="col">系号</th>
               <th scope="col">学院／书院</th><th scope="col">培养层次</th><th scope="col">入学年级</th>
               <th scope="col">志愿者编号</th><th scope="col">专业</th><th scope="col">性别</th><th scope="col">学习方式</th>
               <th scope="col">专业代码</th><th scope="col">学科门类</th><th scope="col">学制</th>
@@ -112,6 +113,6 @@
       </div>
     </div>
   </dialog>
-  <script src="app.mjs?v=6" type="module"></script>
+  <script src="app.mjs?v=7" type="module"></script>
 </body>
 </html>

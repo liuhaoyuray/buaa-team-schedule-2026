@@ -228,6 +228,8 @@ export function matchDetailTargets(targets, members, officialRows, lookups) {
         if (name && (member.verifiedName ? detailNameKey(member.verifiedName)!==name
           : detailMask.test(member.name) && !matchesMaskedName(member.name,name))) {
           reason = '姓名与该编号对应的官网成员不一致';
+        } else if (!member.verifiedName && name && detailMask.test(member.name)) {
+          member = {...member,verifiedName:cleanDetailField(target.name)};
         }
       }
     } else if (!reason) {

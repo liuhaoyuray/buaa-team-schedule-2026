@@ -1,4 +1,4 @@
-import {buildStudentIndex, volunteerNumberLabel} from '../students/directory-model.mjs?v=5';
+import {buildStudentIndex, volunteerNumberLabel} from '../students/directory-model.mjs?v=6';
 
 export function buildMonitorDirectory(roster, departments, graduateProfiles, volunteerStatus, source) {
   const profiles = buildStudentIndex({

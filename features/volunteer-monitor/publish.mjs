@@ -1,5 +1,5 @@
 import { readMonitorData, unlockMonitorData } from './access.mjs';
-import { checkMonitorWriteAccess, monitorGitHubRequest, publishMonitorBatch } from './publish-api.mjs?v=5';
+import { checkMonitorWriteAccess, monitorGitHubRequest, publishMonitorBatch } from './publish-api.mjs?v=6';
 import { clearDeviceToken, readDeviceToken, rememberDeviceToken, unlockDeviceToken } from './device-publish-token.mjs';
 import { publishGroup } from './publish-model.mjs';
 
@@ -82,7 +82,7 @@ async function authorizeBeforeCollection(password,github) {
 
 function publishSummary(stats) {
   const details = [];
-  if (stats.unlinked) details.push(stats.unlinked+' 人的时长未关联在校学号');
+  if (stats.skipped) details.push(stats.skipped+' 人未通过在校学号核验，已跳过');
   if (stats.stale) details.push(stats.stale+' 人线上数据已是同一版本或更新');
   if (stats.invalid) details.push(stats.invalid+' 人资料或明细需核对');
   return details.length ? ' · '+details.join(' · ') : '';
