@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { sharedFindings, sharedMatches, sharedRecord, sharedChanges } from '../features/volunteer-monitor/shared-model.mjs';
 import { buildVolunteerCampusScope } from '../scripts/volunteer-campus-scope.mjs';
+import { buildMonitorDirectory } from '../features/volunteer-monitor/directory.mjs';
 
 const current = ['20240001','张翔','示例学院',2024,'本科生','current'];
 test('an age-24 current-roster candidate from class of 2024 stays unlinked for review', () => {
@@ -68,4 +69,42 @@ test('the campus export scope contains only confirmed current students', () => {
   ]},roster);
   assert.deepEqual(scope,{version:1,schoolDate:roster.date,snapshotAt:capturedAt,
     students:[[a,'20240001','示例甲学院']]});
+});
+
+test('the monitor starts from all current school IDs and attaches only verified volunteer records', () => {
+  const roster = {date:'2026-12-09',records:[
+    ['20240001','同名学生','示例学院',2024,'本科生','current'],
+    ['20240002','同名学生','示例学院',2024,'本科生','current'],
+    ['20240003','编号已核实','示例学院',2024,'硕士生','current'],
+    ['20240004','未注册学生','示例学院',2024,'本科生','current'],
+    ['20240005','历史成员','示例学院',2024,'本科生','historical'],
+  ]};
+  const hours = {students:[
+    ['a','志愿北京姓名','20240001','旧学院',2,15],
+    ['b','历史成员','20240005','示例学院',1,1],
+  ],unlinked:[['c','同名学生',10,50]],metadata:{a:{number:'00123456'}}};
+  const registration = {numbers:{'20240003':'00987654'},unregistered:{'20240004':'2026-12-08'}};
+  const {students,byVolunteer} = buildMonitorDirectory(roster,[],undefined,registration,hours);
+  const byStudent = new Map(students.map(row=>[row.student.id,row]));
+  assert.equal(byStudent.size,4);
+  assert.equal(byStudent.get('20240001').name,'同名学生');
+  assert.equal(byStudent.get('20240001').student.college,'示例学院');
+  assert.equal(byStudent.get('20240001').hours,15);
+  assert.equal(byStudent.get('20240002').hours,undefined);
+  assert.equal(byStudent.get('20240003').volunteerLabel,'00987654');
+  assert.equal(byStudent.get('20240003').count,undefined);
+  assert.equal(byStudent.get('20240004').volunteerLabel,'尚未注册（截至2026年12月8日）');
+  assert.deepEqual([...byVolunteer.keys()],['a']);
+});
+
+test('duplicate campus assignments do not put multiple sets of hours on a student', () => {
+  const roster = {records:[current]};
+  const source = {students:[
+    ['a','张翔','20240001','示例学院',2,6],
+    ['b','张翔','20240001','示例学院',5,22],
+  ]};
+  const {students,byVolunteer} = buildMonitorDirectory(roster,[],undefined,undefined,source);
+  assert.equal(students.length,1);
+  assert.equal(students[0].hours,undefined);
+  assert.equal(byVolunteer.size,0);
 });

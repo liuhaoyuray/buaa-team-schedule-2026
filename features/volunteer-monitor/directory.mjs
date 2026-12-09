@@ -1,0 +1,25 @@
+import {buildStudentIndex, volunteerNumberLabel} from '../students/directory-model.mjs?v=5';
+
+export function buildMonitorDirectory(roster, departments, graduateProfiles, volunteerStatus, source) {
+  const profiles = buildStudentIndex({
+    records:roster.records.filter(row=>row[5]==='current'),
+    profiles:roster.profiles,
+  },departments,graduateProfiles,volunteerStatus);
+  const recordsByStudent = new Map();
+  const volunteerCounts = new Map();
+  for (const [uid,,id,,count,hours] of source.students) {
+    recordsByStudent.set(id,recordsByStudent.has(id) ? null : {uid,count,hours});
+    volunteerCounts.set(uid,(volunteerCounts.get(uid) || 0)+1);
+  }
+  const students = profiles.map(profile=>{
+    const linked = recordsByStudent.get(profile.id);
+    const records = linked && volunteerCounts.get(linked.uid)===1 ? linked : undefined;
+    const info = records ? source.metadata?.[records.uid] : undefined;
+    return {
+      ...records,info,profile,
+      name:profile.name,student:{id:profile.id,college:profile.college},
+      volunteerLabel:info?.number || volunteerNumberLabel(profile),
+    };
+  });
+  return {students,byVolunteer:new Map(students.filter(row=>row.uid).map(row=>[row.uid,row]))};
+}

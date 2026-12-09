@@ -1,7 +1,9 @@
 import {chinaDate, dayKey, sharedRecord, recordRange} from './shared-model.mjs?v=2';
 import {readMonitorData, unlockMonitorData} from './access.mjs';
 import {createPrivateDirectory,privateStudentFields} from '../students/private-directory.mjs?v=2';
-import {departmentText} from '../students/directory-model.mjs';
+import {departmentText} from '../students/directory-model.mjs?v=5';
+import {validateRoster} from '../students/model.mjs';
+import {buildMonitorDirectory} from './directory.mjs';
 
 const root = document.getElementById('volunteer-monitorView');
 if (root) init(root);
@@ -18,10 +20,9 @@ function init(root) {
     changes:'时间为同步发现时间。',
   };
   let view = 'students', page = 0, directoryData, accessKey;
-  let matches = [], index = new Map(), cachedRange = '', cache, worker, requestId = 0, findingError = '';
+  let students = [], byVolunteer = new Map(), cachedRange = '', cache, worker, requestId = 0, findingError = '';
   let student, activeMember, studentPage = 0, studentRequest = 0;
   const privateDirectory = createPrivateDirectory(new URL('../students/index.html',import.meta.url));
-  const labelName = member=>member.name || '姓名未核实';
   const gender = value=>({1:'男',2:'女',3:'未知'}[value] || value);
   const detailFiles = new Map();
   const pageSize = 20, detailPageSize = 25;
@@ -34,10 +35,10 @@ function init(root) {
     if (css) el.className = css;
     return el;
   }
-  function td(row, value) {
+  function td(row, value, missing = '—') {
     const cell = node('td');
     if (value instanceof Node) cell.append(value);
-    else cell.textContent = value == null || value === '' ? '—' : value;
+    else cell.textContent = value == null || value === '' ? missing : value;
     row.append(cell);
     return cell;
   }
@@ -56,7 +57,7 @@ function init(root) {
   function profileFields(container,fields) {
     container.replaceChildren(...fields.map(([label,value])=>{
       const item = node('div');
-      item.append(node('dt',label),node('dd',value==null || value==='' ? '未提供' : value));
+      item.append(node('dt',label),node('dd',value ?? ''));
       return item;
     }));
   }
@@ -68,10 +69,10 @@ function init(root) {
     const status = get('private-status');
     fields.replaceChildren();
     fields.hidden = true;
-    section.hidden = !member.student;
+    section.hidden = false;
     form.hidden = privateDirectory.unlocked;
     status.textContent = '';
-    if (!member.student || !privateDirectory.unlocked) return;
+    if (!privateDirectory.unlocked) return;
     const id = member.student.id;
     try {
       const values = await privateDirectory.forStudent(id);
@@ -91,7 +92,8 @@ function init(root) {
     const year = get('student-year').value;
     const records = year ? student.records.filter(row=>dayKey(row.date).startsWith(year+'-')) : student.records;
     studentPage = Math.max(0,Math.min(studentPage,Math.ceil(records.length/detailPageSize)-1));
-    get('student-total').textContent = format.format(sum(records)) + ' 小时 · ' + format.format(records.length) + ' 条';
+    get('student-total').textContent = student.uid ? format.format(sum(records)) + ' 小时 · ' + format.format(records.length) + ' 条' : '';
+    get('student-year').disabled = !student.records.length;
     get('student-rows').replaceChildren(...records.slice(studentPage*detailPageSize,(studentPage+1)*detailPageSize).map(record=>{
       const row = node('tr');
       td(row,record.date);td(row,record.name);td(row,format.format(record.hours));td(row,record.notes);
@@ -103,7 +105,7 @@ function init(root) {
     get('student-next').disabled = (studentPage+1)*detailPageSize >= records.length;
   }
   async function readStudentRecords(member) {
-    const file = member.student ? directoryData.chunks[member.uid[0]] : directoryData.unlinkedChunks?.['u'+member.uid[0]];
+    const file = directoryData.chunks[member.uid[0]];
     if (!file) throw Error('个人明细暂不可用，请重新打开。');
     let pending = detailFiles.get(file);
     if (!pending) {
@@ -120,33 +122,36 @@ function init(root) {
     activeMember = member;
     student = null;
     studentPage = 0;
-    get('student-name').textContent = labelName(member);
-    get('student-meta').textContent = member.student ? '已核实在校' : '身份待核对';
-    const profile = member.profile || {};
+    get('student-name').textContent = member.name;
+    const profile = member.profile;
     const info = member.info || {};
     const school = member.student;
     profileFields(get('student-fields'),[
-      ['志愿者编号',info.number],['志愿北京年龄',info.age],['明细采集时间',time(info.checkedAt)],
+      ['志愿者编号',member.volunteerLabel],['志愿北京年龄',info.age],['明细采集时间',info.checkedAt && time(info.checkedAt)],
       ...(!profile.sex && info.gender ? [['志愿北京性别',gender(info.gender)]] : []),
     ]);
-    get('school-profile').hidden = !school;
-    get('school-status').hidden = Boolean(school);
-    profileFields(get('school-fields'),school ? [
+    profileFields(get('school-fields'),[
       ['学号',school.id],['系号',departmentText(profile.code)],['学院／书院',school.college],
       ['培养层次',profile.stage],['入学年级',profile.year && profile.year+'级'],
       ['专业',profile.major],['性别',profile.sex],['学习方式',profile.mode],
       ...(['硕士生','博士生'].includes(profile.stage) ? [['专业代码',profile.majorCode],['学科门类',profile.discipline],
         ['学制',profile.programYears],['入学年月',profile.admissionMonth],['学位类型',profile.degreeType],['培养方式',profile.training]] : []),
-    ] : []);
+    ]);
     get('student-year').replaceChildren(new Option('全部年份',''));
     get('student-rows').replaceChildren();
     get('student-empty').hidden = true;
     get('student-count').textContent = '';
-    get('student-total').textContent = '正在加载个人明细…';
+    get('student-total').textContent = member.uid ? '正在加载个人明细…' : '';
+    get('student-year').disabled = true;
     get('student-prev').disabled = get('student-next').disabled = true;
     const dialog = get('student');
     if (!dialog.open) dialog.showModal();
     void showPrivate(member,request);
+    if (!member.uid) {
+      student = {...member,records:[]};
+      renderStudent();
+      return;
+    }
     try {
       const records = await readStudentRecords(member);
       if (request !== studentRequest) return;
@@ -160,11 +165,11 @@ function init(root) {
     }
   }
   function studentCells(row, member) {
-    const button = node('button',labelName(member),'vm-name');
+    const button = node('button',member.name,'vm-name');
     button.type = 'button';
     button.setAttribute('aria-haspopup','dialog');
     button.addEventListener('click',()=>openStudent(member));
-    td(row,button);td(row,member.student?.id);td(row,member.student?.college);
+    td(row,button);td(row,member.student.id);td(row,member.student.college);
   }
   function compile(range) {
     const key = range.start+'/'+range.end;
@@ -172,8 +177,9 @@ function init(root) {
     cachedRange = key;
     cache = null;
     findingError = '';
-    if (!worker) {
-      worker = new Worker(new URL('findings-worker.mjs?v=2',import.meta.url),{type:'module'});
+    const initial = !worker;
+    if (initial) {
+      worker = new Worker(new URL('findings-worker.mjs?v=3',import.meta.url),{type:'module'});
       worker.addEventListener('message',({data})=>{
         if (data.id !== requestId) return;
         cache = data.result;
@@ -185,20 +191,20 @@ function init(root) {
         render();
       });
     }
-    worker.postMessage({id:++requestId,range,key:accessKey,files:Object.values(directoryData.chunks)});
+    worker.postMessage({id:++requestId,range,key:accessKey,files:Object.values(directoryData.chunks),
+      allowed:initial ? new Set(byVolunteer.keys()) : undefined});
     return null;
   }
-  function filters(member, label) {
-    const q = get('search').value.trim().toLowerCase();
+  function readFilter(directory) {
+    const q = get('search').value.normalize('NFKC').trim().toLowerCase();
     const college = get('college').value;
-    const scope = get('identity').value;
-    const stage = get('stage').value;
-    const grade = get('grade').value;
-    return (!college || member.student?.college === college) &&
-      (view!=='students' || ((!scope || Boolean(member.student)===(scope==='confirmed')) &&
-        (!stage || member.profile?.stage===stage) && (!grade || String(member.profile?.year)===grade))) &&
-      [member.name,member.student?.id,member.student?.college,member.info?.number,member.profile?.major,label]
-        .some(text=>String(text ?? '').toLowerCase().includes(q));
+    const stage = directory && get('stage').value;
+    const grade = directory && get('grade').value;
+    if (!q && !college && !stage && !grade) return null;
+    return (member,label) => (!college || member.student.college===college) &&
+      (!stage || member.profile.stage===stage) && (!grade || String(member.profile.year)===grade) &&
+      (!q || [member.name,member.student.id,member.student.college,member.volunteerLabel,member.profile.major,label]
+        .some(text=>String(text ?? '').normalize('NFKC').toLowerCase().includes(q)));
   }
 
   function render() {
@@ -209,6 +215,7 @@ function init(root) {
     get('search').placeholder = directory ? '姓名、学号、志愿者编号或专业' : '姓名、学号或活动';
     get('rule').textContent = limits[view];
     get('rule').hidden = !limits[view];
+    const filter = readFilter(directory);
     const range = {start:get('start').value,end:get('end').value};
     const valid = Boolean(dayKey(range.start) && dayKey(range.end) && range.start <= range.end);
     const period = !directory && directoryData && valid ? compile(range) : null;
@@ -217,18 +224,18 @@ function init(root) {
     }
     let items = [];
     if (directory) {
-      items = matches.filter(member=>filters(member)).map(member=>({member}));
+      items = filter ? students.filter(member=>filter(member)) : students;
     } else if (valid && view === 'changes') {
       items = (directoryData?.changes || []).flatMap(([uid,name,date,hours,seenAt,type,count])=>{
-        const member = index.get(uid);
-        return member && recordRange({date},range) && filters(member,name)
+        const member = byVolunteer.get(uid);
+        return member && recordRange({date},range) && (!filter || filter(member,name))
           ? [{member,name,date,hours,seenAt,type,count}] : [];
       });
     } else if (period) {
-      items = period[view].map(hit=>({...hit,member:index.get(hit.uid)}))
-        .filter(hit=>hit.member && filters(hit.member,hit.label));
+      items = period[view].map(hit=>({...hit,member:byVolunteer.get(hit.uid)}))
+        .filter(hit=>hit.member && (!filter || filter(hit.member,hit.label)));
     }
-    const columns = directory ? ['姓名','学号','学院／书院','培养层次','入学年级','志愿者编号','身份状态','明细条数','累计时长（小时）'] :
+    const columns = directory ? ['姓名','学号','学院／书院','培养层次','入学年级','志愿者编号','明细条数','累计时长（小时）'] :
       view === 'changes' ? ['姓名','学号','学院','活动','参与日期','变化','发现时间'] :
       ['姓名','学号','学院',view==='activity'?'活动':'参与日期','累计时长','明细'];
     const heading = node('tr');
@@ -239,11 +246,13 @@ function init(root) {
     page = Math.max(0,Math.min(page,Math.ceil(items.length/pageSize)-1));
     get('rows').replaceChildren(...items.slice(page*pageSize,(page+1)*pageSize).map(item=>{
       const row = node('tr');
-      studentCells(row,item.member);
+      const member = directory ? item : item.member;
+      studentCells(row,member);
       if (directory) {
-        td(row,item.member.profile?.stage);td(row,item.member.profile?.year && item.member.profile.year+'级');
-        td(row,item.member.info?.number);td(row,item.member.student ? '已核实在校' : '待核对');
-        td(row,format.format(item.member.count));td(row,format.format(item.member.hours));
+        td(row,member.profile.stage);td(row,member.profile.year && member.profile.year+'级');
+        td(row,member.volunteerLabel,'');
+        td(row,member.count==null ? '' : format.format(member.count),'');
+        td(row,member.hours==null ? '' : format.format(member.hours),'');
       } else if (view==='changes') {
         td(row,item.name);td(row,item.date);td(row,item.type+' '+format.format(item.hours)+' 小时'+(item.count>1?' × '+item.count:''));td(row,time(item.seenAt));
       } else {
@@ -253,7 +262,7 @@ function init(root) {
     }));
     get('empty').hidden = Boolean(items.length);
     get('empty').textContent = !directoryData ? '正在加载数据。' : !directory && !valid ? '请选择有效的日期区间。' :
-      directory ? '没有符合条件的人员。' : view !== 'changes' && !period ?
+      directory ? '没有符合条件的在校生。' : view !== 'changes' && !period ?
         findingError || '正在计算异常…' : '没有符合条件的记录。';
     get('count').textContent = '共 ' + format.format(items.length) + (directory?' 人':' 条') +
       (items.length?' · 第 '+(page+1)+' 页':'');
@@ -261,27 +270,35 @@ function init(root) {
     get('next').disabled = (page+1)*pageSize >= items.length;
   }
 
+  async function schoolFile(name) {
+    const response = await fetch(new URL('../students/'+name,import.meta.url),{cache:'no-cache'});
+    if (!response.ok) throw Error('暂时无法读取在校名录。');
+    return response.json();
+  }
+
   async function load(password) {
-    const {key,value:source} = await unlockMonitorData(import.meta.url,'directory.bin',password);
+    const [{key,value:source},rawRoster,departments,graduate,volunteer] = await Promise.all([
+      unlockMonitorData(import.meta.url,'directory.bin',password),
+      schoolFile('roster.json'),schoolFile('college-codes.json'),
+      schoolFile('graduate-profiles.json').catch(()=>null),schoolFile('volunteer-status.json').catch(()=>null),
+    ]);
     if (source.version!==1 || !Array.isArray(source.students) || !Array.isArray(source.changes) ||
         !Array.isArray(source.years) || !source.chunks) throw Error('发布格式异常。');
+    const roster = validateRoster(rawRoster);
+    const directory = buildMonitorDirectory(roster,departments,graduate?.version===1 ? graduate.profiles : undefined,
+      volunteer?.version===1 ? volunteer : undefined,source);
+    ({students,byVolunteer} = directory);
     accessKey = key;
-    const profiles = new Map((source.profiles || []).map(profile=>[profile.id,profile]));
-    matches = [
-      ...source.students.map(([uid,name,id,college,count,hours])=>({uid,name,count,hours,student:{id,college},profile:profiles.get(id),info:source.metadata?.[uid]})),
-      ...(source.unlinked || []).map(([uid,name,count,hours])=>({uid,name,count,hours,info:source.metadata?.[uid]})),
-    ];
-    index = new Map(matches.map(member=>[member.uid,member]));
     directoryData = source;
     const years = new Set([yearNow,...source.years]);
-    const colleges = new Set(source.students.map(row=>row[3]));
+    const colleges = new Set(students.map(row=>row.student.college));
     get('year').replaceChildren(...[...years].sort((a,b)=>b-a).map(year=>new Option(year+' 年',String(year))),
       new Option('自定义区间','custom'));
     get('year').value = String(yearNow);
     for (const college of [...colleges].sort((a,b)=>a.localeCompare(b,'zh-CN'))) get('college').add(new Option(college,college));
-    for (const stage of [...new Set([...profiles.values()].map(profile=>profile.stage).filter(Boolean))]) get('stage').add(new Option(stage,stage));
-    for (const year of [...new Set([...profiles.values()].map(profile=>profile.year).filter(Boolean))].sort((a,b)=>b-a)) get('grade').add(new Option(year+'级',year));
-    get('status').textContent = '时长更新于 ' + time(source.capturedAt) + (source.schoolDate ? ' · 在校名录 ' + source.schoolDate : '');
+    for (const stage of [...new Set(students.map(row=>row.profile.stage))]) get('stage').add(new Option(stage,stage));
+    for (const year of [...new Set(students.map(row=>row.profile.year))].sort((a,b)=>b-a)) get('grade').add(new Option(year+'级',year));
+    get('status').textContent = '时长更新于 ' + time(source.capturedAt) + ' · 在校名录 ' + roster.date;
     render();
   }
 
@@ -292,7 +309,7 @@ function init(root) {
     page=0;
     render();
   });
-  for (const name of ['start','end','college','search','identity','grade','stage']) get(name).addEventListener('input',()=>{
+  for (const name of ['start','end','college','search','grade','stage']) get(name).addEventListener('input',()=>{
     if (name==='start' || name==='end') get('year').value='custom';
     page=0;
     render();

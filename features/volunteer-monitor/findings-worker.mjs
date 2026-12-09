@@ -2,17 +2,19 @@ import { sharedRecord, dayKey, sharedFindings } from './shared-model.mjs';
 import {readMonitorData} from './access.mjs';
 
 let recordsTask;
-async function loadRecords(files,key) {
+let allowedStudents;
+async function loadRecords(files,key,allowed) {
   const chunks = await Promise.all(files.map(file=>readMonitorData(import.meta.url,'records/'+file,key)));
-  return chunks.flat().map(([uid,rows])=>[uid,rows.map(raw=>{
+  return chunks.flat().filter(([uid])=>allowed.has(uid)).map(([uid,rows])=>[uid,rows.map(raw=>{
     const row = sharedRecord(raw);
     return {...row, normalizedDate:dayKey(row.date)};
   })]);
 }
 
-self.addEventListener('message',async ({data:{id,range,files,key}})=>{
+self.addEventListener('message',async ({data:{id,range,files,key,allowed}})=>{
   try {
-    recordsTask ||= loadRecords(files,key).catch(error=>{recordsTask=null;throw error;});
+    if (allowed) allowedStudents = allowed;
+    recordsTask ||= loadRecords(files,key,allowedStudents).catch(error=>{recordsTask=null;throw error;});
     const records = await recordsTask;
     const result = {activity:[],day:[],observed:0};
     for (const [uid,all] of records) {

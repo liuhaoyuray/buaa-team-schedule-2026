@@ -21,7 +21,6 @@
       <label data-vm-period>开始日期<input id="vm-start" type="date"></label>
       <label data-vm-period>结束日期<input id="vm-end" type="date"></label>
       <label>学院<select id="vm-college"><option value="">全部学院</option></select></label>
-      <label data-vm-directory>身份范围<select id="vm-identity"><option value="">全部已同步人员</option><option value="confirmed">已核实在校</option><option value="unlinked">身份待核对</option></select></label>
       <label data-vm-directory>培养层次<select id="vm-stage"><option value="">全部层次</option></select></label>
       <label data-vm-directory>入学年级<select id="vm-grade"><option value="">全部年级</option></select></label>
       <label>搜索<input id="vm-search" type="search" placeholder="姓名、学号或活动"></label>
@@ -29,7 +28,7 @@
   </section>
   <section class="card vm-results" aria-label="监控结果">
     <div class="quick vm-tabs" aria-label="结果类型">
-      <button type="button" data-vm-tab="students" aria-pressed="true">人员与时长</button>
+      <button type="button" data-vm-tab="students" aria-pressed="true">在校生与时长</button>
       <button type="button" data-vm-tab="activity" aria-pressed="false">单活动超过 50 小时</button>
       <button type="button" data-vm-tab="day" aria-pressed="false">同一参与日超过 10 小时</button>
       <button type="button" data-vm-tab="changes" aria-pressed="false">最近变化</button>
@@ -41,12 +40,11 @@
   </section>
   <dialog id="vm-student" class="vm-student" aria-labelledby="vm-student-name">
     <div class="vm-student-head">
-      <div><h2 id="vm-student-name"></h2><p class="muted" id="vm-student-meta"></p></div>
+      <h2 id="vm-student-name"></h2>
       <form method="dialog"><button type="submit">关闭</button></form>
     </div>
     <dl id="vm-student-fields" class="vm-profile"></dl>
-    <p id="vm-school-status" class="muted" hidden>核验学号后可查看在校生档案。</p>
-    <section id="vm-school-profile" aria-labelledby="vm-school-title" hidden>
+    <section id="vm-school-profile" aria-labelledby="vm-school-title">
       <h3 id="vm-school-title">在校生档案</h3>
       <dl id="vm-school-fields" class="vm-profile"></dl>
       <div id="vm-private" class="vm-private" hidden>
