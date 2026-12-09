@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         志愿北京 · 批量录入助手
 // @namespace    buaa-volunteer-tools
-// @version      0.18.0
+// @version      0.18.1
 // @description  在一个工作台中添加团体和活动志愿者、录入时长，按目标名单采集个人志愿服务明细。
 // @match        https://www.bv2008.cn/*
 // @match        https://bv2008.cn/*
@@ -4130,6 +4130,29 @@ function cleanDetailField(value) {
 
 const sameDetailName = (left,right) => detailNameKey(left)===detailNameKey(right);
 
+function indexDetailPhones(officialRows) {
+  const owners = new Map();
+  for (const [number,{phone,mobile}] of officialRows) {
+    for (const value of [phone,mobile].map(detailPhoneKey)) {
+      if (!/^1[3-9]\d{9}$/.test(value)) continue;
+      const ids = owners.get(value) || new Set();
+      ids.add(formalNumber(number));
+      owners.set(value,ids);
+    }
+  }
+  return owners;
+}
+
+function verifiedCampusTarget(member,target,name,phoneOwners) {
+  const studentId = formalNumber(cleanDetailField(target?.studentId));
+  const number = formalNumber(member.number);
+  if (!studentId || !number || !name || (target.name && !sameDetailName(target.name,name))) return undefined;
+  if (target.id) return number===formalNumber(target.id) ? {studentId,identityMethod:'roster-number'} : undefined;
+  const owners = phoneOwners.get(detailPhoneKey(target.phone));
+  if (target.name && owners?.size===1 && owners.has(number)) return {studentId,identityMethod:'roster-contact'};
+  return undefined;
+}
+
 function fullDetailName(member,official) {
   const raw = member?.name;
   const live = cleanDetailField(raw);
@@ -4294,6 +4317,7 @@ function indexDetailMembers(members, officialRows) {
 
 function matchDetailTargets(targets, members, officialRows, lookups) {
   const fullIndex = lookups ? null : indexDetailMembers(members,officialRows);
+  const phoneOwners = indexDetailPhones(officialRows);
   const indexes = new Map();
   const selected = new Set();
   const matches = [];
@@ -4344,7 +4368,8 @@ function matchDetailTargets(targets, members, officialRows, lookups) {
     }
     selected.add(member.uid);
     const {phones:unused,...record} = member;
-    matches.push({...record,targetRow:target.row,targetNumberVerified:Boolean(target.id && member.verifiedName),
+    const identity = verifiedCampusTarget(member,target,member.verifiedName,phoneOwners);
+    matches.push({...record,targetRow:target.row,identityMethod:identity?.identityMethod,
       studentId:member.verifiedName ? target.studentId : '',school:member.verifiedName ? target.school : ''});
   }
   return {matches,issues};
@@ -5005,7 +5030,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     const issues = scope === 'target' && !targetFileChanged && !draft ? run?.issues || [] : [];
     const source = field('saved-target');
     source.textContent = draft ? '已保留待匹配名单《'+draft.inputName+'》。' :
-      run?.inputName ? '《'+run.inputName+'》 · 已匹配 '+run.members.length+' / '+(run.listed ?? run.members.length)+' 行' : '';
+      run?.inputName ? '《'+run.inputName+'》 · 找到正式成员 '+run.members.length+' / '+(run.listed ?? run.members.length)+' 行' : '';
     source.hidden = !source.textContent;
     field('progress').textContent = run && run.members.length && !(scope==='target' && (targetFileChanged || draft))
       ? '明细采集 ' + done + ' / ' + run.members.length + ' 人'
@@ -5054,7 +5079,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     const reuse = overlap>0;
     const run = {id:reuse ? previous.id : crypto.randomUUID(),groupId:site.groupId,scope:'target',
       startedAt:reuse ? previous.startedAt : new Date().toISOString(),
-      inputName:draft.inputName,sheet:draft.sheet,members:matches,issues,listed:draft.targets.length};
+      inputName:draft.inputName,sheet:draft.sheet,targetSourceId:draft.id,members:matches,issues,listed:draft.targets.length};
     await writeStores(['state'],tx=>{
       const store = tx.objectStore('state');
       store.put(run,runKey('target'));
@@ -5064,7 +5089,10 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     });
     targetFileChanged = false;
     const pendingNames = matches.filter(member=>!member.verifiedName).length;
-    status('匹配完成。已匹配 ' + matches.length + ' 人，待核对 ' + issues.length + ' 条。' +
+    const verified = matches.filter(member=>member.identityMethod).length;
+    const schoolSummary = draft.targets.some(target=>target.studentId)
+      ? ' 其中 '+verified+' 人已按编号或手机号核验，可随明细提交学号。' : '';
+    status('找到正式成员 ' + matches.length + ' 人，未匹配 ' + issues.length + ' 条。' + schoolSummary +
       (pendingNames ? ' 有 '+pendingNames+' 人已核准编号，可采集明细，完整姓名待补。' : ''));
   }
 
@@ -5316,22 +5344,31 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
 
   async function stageMonitorBatch(id,run,expectedState) {
     if (!run) throw Error('请先完成本团体的明细采集。');
-    const snapshots = await dbRequest(storeFor(run),store=>store.index('runId').getAll(sameRun(run.id)));
+    const [snapshots,{entries},source] = await Promise.all([
+      dbRequest(storeFor(run),store=>store.index('runId').getAll(sameRun(run.id))),
+      localOfficialWorkbook(run.groupId),
+      run.scope==='target' ? getState(targetSourceKey) : undefined,
+    ]);
     const results = new Map(snapshots.map(snapshot=>[snapshot.uid,snapshot]));
     if (!results.size) throw Error('本轮还没有已采集的明细。');
-    const {entries} = await localOfficialWorkbook(run.groupId);
+    const sameSource = source && source.groupId===run.groupId && source.inputName===run.inputName && source.sheet===run.sheet &&
+      (!run.targetSourceId || source.id===run.targetSourceId);
+    const targets = new Map(sameSource ? source.targets.map(target=>[target.row,target]) : []);
+    const phoneOwners = indexDetailPhones(entries);
     const members = [];
     for (const member of run.members) {
       const result = results.get(member.uid);
       if (!result) continue;
       const name = verifiedNameForExport(member,entries.get(member.number));
+      const identity = verifiedCampusTarget(member,targets.get(member.targetRow),name,phoneOwners) ||
+        (member.targetNumberVerified && member.studentId && name ? {studentId:member.studentId,identityMethod:'roster-number'} : undefined);
       members.push([member.uid,name,result.checkedAt,result.records.map(row=>[row.name,row.date,row.hours,row.notes]),{
         number:member.number,age:member.age,gender:member.gender,joinedAt:member.joinedAt,
-        groupHours:member.groupHours,studentId:member.targetNumberVerified && name ? member.studentId : undefined,
+        groupHours:member.groupHours,...identity,
       }]);
     }
     if (!members.length) throw Error('当前名单还没有已采集的明细。');
-    const json = new Blob([JSON.stringify({group:groupName,members})]);
+    const json = new Blob([JSON.stringify({group:groupName,scope:run.scope,members})]);
     const compressed = new Uint8Array(await new Response(
       json.stream().pipeThrough(new CompressionStream('gzip')),
     ).arrayBuffer());
@@ -5770,7 +5807,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
 
 (() => {
   if (document.getElementById('buaa-volunteer-batch-panel')) return;
-  const version = "0.18.0";
+  const version = "0.18.1";
   const host = document.createElement('div');
   host.id = 'buaa-volunteer-batch-panel';
   host.style.cssText = 'position:fixed;right:14px;top:68px;z-index:2147483000;max-width:calc(100vw - 28px)';

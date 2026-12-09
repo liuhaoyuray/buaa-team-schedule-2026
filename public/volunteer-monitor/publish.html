@@ -7,7 +7,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://api.github.com; form-action 'none'; base-uri 'none'">
   <title>同步到学生志愿时长监控</title>
   <link rel="stylesheet" href="publish.css?v=2">
-  <script type="module" src="publish.mjs?v=4"></script>
+  <script type="module" src="publish.mjs?v=5"></script>
 </head>
 <body>
   <main>
@@ -19,7 +19,6 @@
       <p id="status" role="status" aria-live="polite">正在读取插件采集批次…</p>
       <p id="batch-summary" hidden></p>
       <div id="credentials" hidden>
-        <p>本次同步已采集的志愿时长明细。校内身份未核实的人员可在看板的「身份待核对」范围查看。</p>
         <label for="password">监控平台访问密码</label>
         <input id="password" type="password" autocomplete="off" required>
         <div id="new-token">

@@ -81,6 +81,19 @@ test('new volunteers keep their hours, while linking campus details requires uni
   assert.ok(!duplicate.scope.students.some(([,sid])=>sid==='02600003'));
 });
 
+test('a re-upload adds a contact-verified campus link without re-reading activity records',async ()=>{
+  const {ids,roster,previous} = await fixture();
+  const older = {...previous,members:previous.members.map((row,index)=>index===2 ? [...row,{number:'0003'}] : row)};
+  const batch={group,scope:'target',members:[
+    ['unknown','陈三',first,[],{number:'0003',studentId:'02600003',identityMethod:'roster-contact'}],
+  ]};
+  const {snapshot,scope,stats} = await mergeMonitorBatch(older,roster,batch,monitorDigest,new Date(next));
+  assert.deepEqual(stats,{updated:1,unlinked:0,stale:0,invalid:0});
+  assert.deepEqual(snapshot.members,older.members);
+  assert.deepEqual(snapshot.links.at(-1),[ids[2],'02600003','roster-contact']);
+  assert.ok(scope.students.some(([uid])=>uid===ids[2]));
+});
+
 test('publication remerges on a concurrent push and commits only encrypted monitor data',async ()=>{
   const {roster,previous,batch,ids} = await fixture();
   const protection = createMonitorProtection('fixture-password',Buffer.alloc(16,2));

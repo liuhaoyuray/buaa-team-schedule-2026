@@ -1,5 +1,5 @@
 import { readMonitorData, unlockMonitorData } from './access.mjs';
-import { checkMonitorWriteAccess, monitorGitHubRequest, publishMonitorBatch } from './publish-api.mjs?v=3';
+import { checkMonitorWriteAccess, monitorGitHubRequest, publishMonitorBatch } from './publish-api.mjs?v=4';
 import { clearDeviceToken, readDeviceToken, rememberDeviceToken, unlockDeviceToken } from './device-publish-token.mjs';
 import { publishGroup } from './publish-model.mjs';
 
@@ -64,7 +64,8 @@ async function readBatch(draft) {
   const json = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
   const batch = await new Response(json).json();
   if (batch?.group!==publishGroup || !batch.members?.length) throw Error('采集批次格式异常。');
-  field('batch-summary').textContent = '本轮采集批次共有 '+batch.members.length+' 人。';
+  const range = batch.scope==='target' ? '目标名单' : batch.scope==='group' ? '全团采集' : '本轮采集';
+  field('batch-summary').textContent = range+'批次共有 '+batch.members.length+' 人。';
   field('batch-summary').hidden = false;
   return batch;
 }
@@ -81,7 +82,7 @@ async function authorizeBeforeCollection(password,github) {
 
 function publishSummary(stats) {
   const details = [];
-  if (stats.unlinked) details.push(stats.unlinked+' 人的校内身份待核对');
+  if (stats.unlinked) details.push(stats.unlinked+' 人的时长未关联在校学号');
   if (stats.stale) details.push(stats.stale+' 人线上数据已是同一版本或更新');
   if (stats.invalid) details.push(stats.invalid+' 人资料或明细需核对');
   return details.length ? ' · '+details.join(' · ') : '';

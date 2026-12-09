@@ -1,5 +1,5 @@
-import { buildVolunteerCampusScope } from './campus-scope.mjs?v=2';
-import {ageConflict, chinaDate, dayKey, sharedChanges} from './shared-model.mjs';
+import { buildVolunteerCampusScope } from './campus-scope.mjs?v=3';
+import {ageConflict, chinaDate, dayKey, sharedChanges} from './shared-model.mjs?v=3';
 
 export const publishGroup = '北京航空航天大学志愿者联合会';
 const nameKey = name => String(name ?? '').normalize('NFKC').replace(/[\s\u200b-\u200d\ufeff]+/g,'');
@@ -116,17 +116,20 @@ export async function mergeMonitorBatch(previous, roster, batch, digest, now = n
       changed.add(key);
     }
     const student = school.get(raw?.studentId);
+    const method = raw?.identityMethod || 'roster-number';
     if (student && profile.number && raw.number===profile.number && !links.has(key) &&
+        (method==='roster-number' || method==='roster-contact') &&
         !owned.has(student[0]) && nameKey(cleanName)===nameKey(name) && nameKey(name)===nameKey(student[1]) &&
         !ageConflict(age,{year:student[3],stage:student[4]},seenAt)) {
       if (!proposed.has(student[0])) proposed.set(student[0],[]);
-      proposed.get(student[0]).push(key);
+      proposed.get(student[0]).push([key,method]);
     }
   }
-  for (const [id,keys] of proposed) {
-    if (keys.length!==1) continue;
-    links.set(keys[0],[keys[0],id,'roster-number']);
-    changed.add(keys[0]);
+  for (const [id,claims] of proposed) {
+    if (claims.length!==1) continue;
+    const [[key,method]] = claims;
+    links.set(key,[key,id,method]);
+    changed.add(key);
   }
   const cutoff = Date.parse(capturedAt)-30*86400000;
   const snapshot = {...previous,capturedAt,latest,members:[...members.values()],links:[...links.values()],

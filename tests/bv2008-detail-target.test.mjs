@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
-import {detailTargetQuery,matchDetailTargets,readDetailTargetSheets} from '../features/bv2008-members/detail-target.mjs';
+import {detailTargetQuery,indexDetailPhones,matchDetailTargets,readDetailTargetSheets,verifiedCampusTarget} from '../features/bv2008-members/detail-target.mjs';
 
 test('current membership is keyed by number, while linking school fields requires a verified name', () => {
   const roster = [
@@ -29,8 +29,22 @@ test('current membership is keyed by number, while linking school fields require
   assert.deepEqual(matches.map(({uid,verifiedName,targetRow,studentId})=>[uid,verifiedName,targetRow,studentId]),
     [['one','王小明',3,'02001'],['masked','',5,''],['conflict','张一',6,undefined]]);
   assert.equal(matches[1].school,'');
+  assert.equal(matches[0].identityMethod,'roster-contact');
   assert.deepEqual(issues.map(({row})=>row),[2,4,7,8]);
   assert.match(issues.at(-1).reason,/姓名.*不一致/);
+});
+
+test('an already collected member can recover a school link from the saved target and official contact',()=>{
+  const member = {number:'0001',studentId:'02600003'};
+  const target = {name:'陈三',studentId:'02600003',phone:'13800000003'};
+  const official = new Map([['0001',{mobile:'13800000003'}],['0002',{mobile:'13800000004'}]]);
+  assert.deepEqual(verifiedCampusTarget(member,target,'陈三',indexDetailPhones(official)),{
+    studentId:'02600003',identityMethod:'roster-contact',
+  });
+  assert.equal(verifiedCampusTarget(member,{...target,phone:''},'陈三',indexDetailPhones(official)),undefined);
+  assert.equal(verifiedCampusTarget(member,target,'王三',indexDetailPhones(official)),undefined);
+  official.get('0002').phone = target.phone;
+  assert.equal(verifiedCampusTarget(member,target,'陈三',indexDetailPhones(official)),undefined);
 });
 
 test('a partial export cannot create members, and one failed official lookup does not discard other results',()=>{

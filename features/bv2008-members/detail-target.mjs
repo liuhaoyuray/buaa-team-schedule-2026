@@ -13,6 +13,29 @@ export function cleanDetailField(value) {
 
 export const sameDetailName = (left,right) => detailNameKey(left)===detailNameKey(right);
 
+export function indexDetailPhones(officialRows) {
+  const owners = new Map();
+  for (const [number,{phone,mobile}] of officialRows) {
+    for (const value of [phone,mobile].map(detailPhoneKey)) {
+      if (!/^1[3-9]\d{9}$/.test(value)) continue;
+      const ids = owners.get(value) || new Set();
+      ids.add(formalNumber(number));
+      owners.set(value,ids);
+    }
+  }
+  return owners;
+}
+
+export function verifiedCampusTarget(member,target,name,phoneOwners) {
+  const studentId = formalNumber(cleanDetailField(target?.studentId));
+  const number = formalNumber(member.number);
+  if (!studentId || !number || !name || (target.name && !sameDetailName(target.name,name))) return undefined;
+  if (target.id) return number===formalNumber(target.id) ? {studentId,identityMethod:'roster-number'} : undefined;
+  const owners = phoneOwners.get(detailPhoneKey(target.phone));
+  if (target.name && owners?.size===1 && owners.has(number)) return {studentId,identityMethod:'roster-contact'};
+  return undefined;
+}
+
 export function fullDetailName(member,official) {
   const raw = member?.name;
   const live = cleanDetailField(raw);
@@ -177,6 +200,7 @@ function indexDetailMembers(members, officialRows) {
 
 export function matchDetailTargets(targets, members, officialRows, lookups) {
   const fullIndex = lookups ? null : indexDetailMembers(members,officialRows);
+  const phoneOwners = indexDetailPhones(officialRows);
   const indexes = new Map();
   const selected = new Set();
   const matches = [];
@@ -227,7 +251,8 @@ export function matchDetailTargets(targets, members, officialRows, lookups) {
     }
     selected.add(member.uid);
     const {phones:unused,...record} = member;
-    matches.push({...record,targetRow:target.row,targetNumberVerified:Boolean(target.id && member.verifiedName),
+    const identity = verifiedCampusTarget(member,target,member.verifiedName,phoneOwners);
+    matches.push({...record,targetRow:target.row,identityMethod:identity?.identityMethod,
       studentId:member.verifiedName ? target.studentId : '',school:member.verifiedName ? target.school : ''});
   }
   return {matches,issues};

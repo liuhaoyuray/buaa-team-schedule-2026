@@ -601,7 +601,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     const issues = scope === 'target' && !targetFileChanged && !draft ? run?.issues || [] : [];
     const source = field('saved-target');
     source.textContent = draft ? '已保留待匹配名单《'+draft.inputName+'》。' :
-      run?.inputName ? '《'+run.inputName+'》 · 已匹配 '+run.members.length+' / '+(run.listed ?? run.members.length)+' 行' : '';
+      run?.inputName ? '《'+run.inputName+'》 · 找到正式成员 '+run.members.length+' / '+(run.listed ?? run.members.length)+' 行' : '';
     source.hidden = !source.textContent;
     field('progress').textContent = run && run.members.length && !(scope==='target' && (targetFileChanged || draft))
       ? '明细采集 ' + done + ' / ' + run.members.length + ' 人'
@@ -650,7 +650,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     const reuse = overlap>0;
     const run = {id:reuse ? previous.id : crypto.randomUUID(),groupId:site.groupId,scope:'target',
       startedAt:reuse ? previous.startedAt : new Date().toISOString(),
-      inputName:draft.inputName,sheet:draft.sheet,members:matches,issues,listed:draft.targets.length};
+      inputName:draft.inputName,sheet:draft.sheet,targetSourceId:draft.id,members:matches,issues,listed:draft.targets.length};
     await writeStores(['state'],tx=>{
       const store = tx.objectStore('state');
       store.put(run,runKey('target'));
@@ -660,7 +660,10 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     });
     targetFileChanged = false;
     const pendingNames = matches.filter(member=>!member.verifiedName).length;
-    status('匹配完成。已匹配 ' + matches.length + ' 人，待核对 ' + issues.length + ' 条。' +
+    const verified = matches.filter(member=>member.identityMethod).length;
+    const schoolSummary = draft.targets.some(target=>target.studentId)
+      ? ' 其中 '+verified+' 人已按编号或手机号核验，可随明细提交学号。' : '';
+    status('找到正式成员 ' + matches.length + ' 人，未匹配 ' + issues.length + ' 条。' + schoolSummary +
       (pendingNames ? ' 有 '+pendingNames+' 人已核准编号，可采集明细，完整姓名待补。' : ''));
   }
 
@@ -912,22 +915,31 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
 
   async function stageMonitorBatch(id,run,expectedState) {
     if (!run) throw Error('请先完成本团体的明细采集。');
-    const snapshots = await dbRequest(storeFor(run),store=>store.index('runId').getAll(sameRun(run.id)));
+    const [snapshots,{entries},source] = await Promise.all([
+      dbRequest(storeFor(run),store=>store.index('runId').getAll(sameRun(run.id))),
+      localOfficialWorkbook(run.groupId),
+      run.scope==='target' ? getState(targetSourceKey) : undefined,
+    ]);
     const results = new Map(snapshots.map(snapshot=>[snapshot.uid,snapshot]));
     if (!results.size) throw Error('本轮还没有已采集的明细。');
-    const {entries} = await localOfficialWorkbook(run.groupId);
+    const sameSource = source && source.groupId===run.groupId && source.inputName===run.inputName && source.sheet===run.sheet &&
+      (!run.targetSourceId || source.id===run.targetSourceId);
+    const targets = new Map(sameSource ? source.targets.map(target=>[target.row,target]) : []);
+    const phoneOwners = indexDetailPhones(entries);
     const members = [];
     for (const member of run.members) {
       const result = results.get(member.uid);
       if (!result) continue;
       const name = verifiedNameForExport(member,entries.get(member.number));
+      const identity = verifiedCampusTarget(member,targets.get(member.targetRow),name,phoneOwners) ||
+        (member.targetNumberVerified && member.studentId && name ? {studentId:member.studentId,identityMethod:'roster-number'} : undefined);
       members.push([member.uid,name,result.checkedAt,result.records.map(row=>[row.name,row.date,row.hours,row.notes]),{
         number:member.number,age:member.age,gender:member.gender,joinedAt:member.joinedAt,
-        groupHours:member.groupHours,studentId:member.targetNumberVerified && name ? member.studentId : undefined,
+        groupHours:member.groupHours,...identity,
       }]);
     }
     if (!members.length) throw Error('当前名单还没有已采集的明细。');
-    const json = new Blob([JSON.stringify({group:groupName,members})]);
+    const json = new Blob([JSON.stringify({group:groupName,scope:run.scope,members})]);
     const compressed = new Uint8Array(await new Response(
       json.stream().pipeThrough(new CompressionStream('gzip')),
     ).arrayBuffer());

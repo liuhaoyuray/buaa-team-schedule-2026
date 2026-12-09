@@ -1,4 +1,4 @@
-import { sharedMatches } from './shared-model.mjs?v=2';
+import { sharedMatches } from './shared-model.mjs?v=3';
 
 export function buildVolunteerCampusScope(snapshot, roster) {
   if (snapshot?.schema !== 1 || !Array.isArray(snapshot.members) ||

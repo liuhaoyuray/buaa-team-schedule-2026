@@ -28,7 +28,7 @@ const previous = await readProtectedMonitorSnapshot(root,password).catch(error =
 });
 if (previous && (previous.schema !== 1 || previous.group !== group ||
     Date.parse(input.createdAt) < Date.parse(previous.capturedAt))) throw Error('Unexpected group or older snapshot.');
-const linkMethods = new Set(['cup-number','cup-college','campus-account','auto-age-sex','auto-age','roster-number']);
+const linkMethods = new Set(['cup-number','cup-college','campus-account','auto-age-sex','auto-age','roster-number','roster-contact']);
 const toKey = value => createHash('sha256').update('buaa-published-hours\u0000' + value).digest('hex').slice(0, 24);
 const saneText = (value, length) => typeof value === 'string' && value.length <= length;
 const before = new Map((previous?.members || []).map(member => [member[0],member]));

@@ -22,7 +22,7 @@ export function ageConflict(age, student, observationYear) {
   return null;
 }
 
-const identityMethods = new Set(['cup-number','cup-college','campus-account','auto-age-sex','auto-age','roster-number']);
+const identityMethods = new Set(['cup-number','cup-college','campus-account','auto-age-sex','auto-age','roster-number','roster-contact']);
 
 export function sharedMatches(school, members, snapshotAsOf, links = []) {
   const official = new Map(links.filter(([,sid,method]) => typeof sid === 'string' && identityMethods.has(method))
