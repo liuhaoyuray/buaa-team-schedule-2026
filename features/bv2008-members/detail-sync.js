@@ -915,21 +915,19 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     const snapshots = await dbRequest(storeFor(run),store=>store.index('runId').getAll(sameRun(run.id)));
     const results = new Map(snapshots.map(snapshot=>[snapshot.uid,snapshot]));
     if (!results.size) throw Error('本轮还没有已采集的明细。');
-    const {entries,warning} = await localOfficialWorkbook(run.groupId);
+    const {entries} = await localOfficialWorkbook(run.groupId);
     const members = [];
-    let unverified = 0;
     for (const member of run.members) {
       const result = results.get(member.uid);
       if (!result) continue;
       const name = verifiedNameForExport(member,entries.get(member.number));
-      if (!name) {
-        unverified++;
-        continue;
-      }
-      members.push([member.uid,name,result.checkedAt,result.records.map(row=>[row.name,row.date,row.hours])]);
+      members.push([member.uid,name,result.checkedAt,result.records.map(row=>[row.name,row.date,row.hours,row.notes]),{
+        number:member.number,age:member.age,gender:member.gender,joinedAt:member.joinedAt,
+        groupHours:member.groupHours,studentId:member.targetNumberVerified && name ? member.studentId : undefined,
+      }]);
     }
-    if (!members.length) throw Error('已采集人员的完整姓名尚未核实。'+(warning ? ' '+warning : ''));
-    const json = new Blob([JSON.stringify({group:groupName,members,unverified})]);
+    if (!members.length) throw Error('当前名单还没有已采集的明细。');
+    const json = new Blob([JSON.stringify({group:groupName,members})]);
     const compressed = new Uint8Array(await new Response(
       json.stream().pipeThrough(new CompressionStream('gzip')),
     ).arrayBuffer());

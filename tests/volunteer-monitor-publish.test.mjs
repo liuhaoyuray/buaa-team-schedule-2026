@@ -36,23 +36,49 @@ async function fixture() {
   return {ids,roster,previous,batch};
 }
 
-test('publication merges only fresh confirmed students and retains earlier activity metadata',async ()=>{
+test('publication merges fresh details for everyone and retains earlier activity metadata',async ()=>{
   const {ids,roster,previous,batch} = await fixture();
   const {snapshot,stats} = await mergeMonitorBatch(previous,roster,batch,monitorDigest,new Date(next));
-  assert.deepEqual(stats,{updated:1,unlinked:1,stale:1,invalid:1});
+  assert.deepEqual(stats,{updated:2,unlinked:1,stale:1,invalid:1});
   assert.deepEqual(snapshot.members[0],[ids[0],'王一',19,second,[
     ['原活动','2026-11-10',3,'原录入团体','原活动ID','原发布单位'],
     ['新活动','2026-11-11',20,'','',''],
   ]]);
-  assert.deepEqual(snapshot.members.slice(1),previous.members.slice(1));
+  assert.deepEqual(snapshot.members[1],previous.members[1]);
+  assert.equal(snapshot.members[2][4][0][0],'不发布');
   assert.deepEqual(snapshot.links,previous.links);
-  assert.equal(snapshot.changes.length,1);
+  assert.equal(snapshot.changes.length,2);
   assert.equal(snapshot.changes[0][1],'新活动');
   const behavior = await mergeMonitorBatch(previous,roster,{
     group,members:[['one','王一',second,[['Bad','2026-02-30',1]]]],
   },monitorDigest,new Date(next));
   assert.equal(behavior.stats.invalid,1);
   assert.equal(behavior.stats.updated,0);
+});
+
+test('new volunteers keep their hours, while linking campus details requires unique matching evidence',async()=>{
+  const {previous,roster} = await fixture();
+  const records = [['示例活动','2026-11-11',2,'示例备注']];
+  const batch={group,members:[
+    ['blank','',second,records,{number:'0001',studentId:'02600003'}],
+    ['new','陈三',second,records,{number:'0002',studentId:'02600003',age:19}],
+    ['rename','仅同名待核对',second,records,{number:'0003'}],
+  ]};
+  const {snapshot,scope,stats} = await mergeMonitorBatch(previous,roster,batch,monitorDigest,new Date(next));
+  const blank = await key('blank'), newId = await key('new');
+  assert.equal(stats.updated,3);
+  assert.ok(scope.students.some(([uid])=>uid===newId));
+  assert.ok(!scope.students.some(([uid])=>uid===blank));
+  assert.equal(snapshot.members.find(row=>row[0]===blank)[4][0][6],'示例备注');
+  const {index,records:chunks} = await planVolunteerMonitorView(snapshot,scope,null,monitorDigest,{roster});
+  assert.ok(index.unlinked.some(([uid])=>uid===blank));
+  assert.equal(index.metadata[blank].number,'0001');
+  assert.equal(index.profiles.find(profile=>profile.id==='02600003').year,2026);
+  assert.ok(chunks.get(index.unlinkedChunks['u'+blank[0]]).some(([uid])=>uid===blank));
+  const duplicate = await mergeMonitorBatch(previous,roster,{group,members:[
+    batch.members[1],['same-claim','陈三',second,records,{number:'0004',studentId:'02600003'}],
+  ]},monitorDigest,new Date(next));
+  assert.ok(!duplicate.scope.students.some(([,sid])=>sid==='02600003'));
 });
 
 test('publication remerges on a concurrent push and commits only encrypted monitor data',async ()=>{
@@ -80,6 +106,8 @@ test('publication remerges on a concurrent push and commits only encrypted monit
       assert.ok(endpoint.endsWith('?ref='+commitId(head+1)));
       if (endpoint.includes(protectedArchive)) return versions[head][0];
       if (endpoint.includes(directory)) return versions[head][1];
+      if (endpoint.includes('college-codes.json')) return new TextEncoder().encode('[]');
+      if (endpoint.includes('graduate-profiles.json')) return new TextEncoder().encode('{}');
       return new TextEncoder().encode(JSON.stringify(roster));
     }
     if (endpoint==='/git/blobs') {
@@ -101,7 +129,7 @@ test('publication remerges on a concurrent push and commits only encrypted monit
     return {};
   };
   const result = await publishMonitorBatch({batch,password:'fixture-password',github});
-  assert.equal(result.stats.updated,1);
+  assert.equal(result.stats.updated,2);
   assert.equal(commits.length,2);
   assert.deepEqual(commits.map(commit=>commit.parents[0]),[commitId(1),commitId(2)]);
   const staged = trees[1].tree;
@@ -110,5 +138,6 @@ test('publication remerges on a concurrent push and commits only encrypted monit
   assert.equal(final.members[1][4][0][0],'另一台电脑提交');
   const view = protection.decode('directory.bin',blobs.get(staged.find(file=>file.path===directory).sha));
   assert.equal(view.students.length,2);
+  assert.equal(view.unlinked.length,1);
   for (const file of staged) assert.ok(file.path===protectedArchive || file.path.startsWith('public/volunteer-monitor/'));
 });

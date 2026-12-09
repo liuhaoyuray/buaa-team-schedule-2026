@@ -22,7 +22,7 @@ export function ageConflict(age, student, observationYear) {
   return null;
 }
 
-const identityMethods = new Set(['cup-number','cup-college','campus-account','auto-age-sex','auto-age']);
+const identityMethods = new Set(['cup-number','cup-college','campus-account','auto-age-sex','auto-age','roster-number']);
 
 export function sharedMatches(school, members, snapshotAsOf, links = []) {
   const official = new Map(links.filter(([,sid,method]) => typeof sid === 'string' && identityMethods.has(method))
@@ -48,8 +48,8 @@ const normalTitle = text => String(text ?? '').normalize('NFKC').replace(/[\s\u2
 const round = value => Math.round(value * 1000000) / 1000000;
 
 export function sharedRecord(row) {
-  const [name, date, hours, recordingGroup = '', activityId = '', publisher = ''] = row;
-  return {name, date, hours, recordingGroup, activityId, publisher};
+  const [name, date, hours, recordingGroup = '', activityId = '', publisher = '', notes = ''] = row;
+  return {name, date, hours, recordingGroup, activityId, publisher, ...(notes ? {notes} : {})};
 }
 
 export function recordRange(row, range) {

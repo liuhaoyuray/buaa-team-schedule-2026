@@ -21,12 +21,15 @@
       <label data-vm-period>开始日期<input id="vm-start" type="date"></label>
       <label data-vm-period>结束日期<input id="vm-end" type="date"></label>
       <label>学院<select id="vm-college"><option value="">全部学院</option></select></label>
+      <label data-vm-directory>身份范围<select id="vm-identity"><option value="">全部已同步人员</option><option value="confirmed">已核实在校</option><option value="unlinked">身份待核对</option></select></label>
+      <label data-vm-directory>培养层次<select id="vm-stage"><option value="">全部层次</option></select></label>
+      <label data-vm-directory>入学年级<select id="vm-grade"><option value="">全部年级</option></select></label>
       <label>搜索<input id="vm-search" type="search" placeholder="姓名、学号或活动"></label>
     </div>
   </section>
   <section class="card vm-results" aria-label="监控结果">
     <div class="quick vm-tabs" aria-label="结果类型">
-      <button type="button" data-vm-tab="students" aria-pressed="true">学生时长</button>
+      <button type="button" data-vm-tab="students" aria-pressed="true">人员与时长</button>
       <button type="button" data-vm-tab="activity" aria-pressed="false">单活动超过 50 小时</button>
       <button type="button" data-vm-tab="day" aria-pressed="false">同一参与日超过 10 小时</button>
       <button type="button" data-vm-tab="changes" aria-pressed="false">最近变化</button>
@@ -41,11 +44,20 @@
       <div><h2 id="vm-student-name"></h2><p class="muted" id="vm-student-meta"></p></div>
       <form method="dialog"><button type="submit">关闭</button></form>
     </div>
+    <dl id="vm-student-fields" class="vm-profile"></dl>
+    <section id="vm-private" class="vm-private" hidden>
+      <form id="vm-private-form">
+        <label>敏感资料密码 <input id="vm-private-password" type="password" autocomplete="current-password" required></label>
+        <button type="submit">查看身份证号等资料</button>
+      </form>
+      <p id="vm-private-status" class="muted" role="status"></p>
+      <dl id="vm-private-fields" class="vm-profile" hidden></dl>
+    </section>
     <div class="vm-student-tools">
       <label>明细年份<select id="vm-student-year"><option value="">全部年份</option></select></label>
       <p id="vm-student-total" role="status"></p>
     </div>
-    <div class="vm-table"><table><thead><tr><th scope="col">参与日期</th><th scope="col">活动名称</th><th scope="col">时长</th></tr></thead>
+    <div class="vm-table"><table><thead><tr><th scope="col">参与日期</th><th scope="col">活动名称</th><th scope="col">时长</th><th scope="col">备注</th></tr></thead>
       <tbody id="vm-student-rows"></tbody></table></div>
     <p class="muted vm-empty" id="vm-student-empty" hidden>该范围暂无时长明细。</p>
     <div class="vm-pager"><span class="muted" id="vm-student-count"></span>

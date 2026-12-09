@@ -28,7 +28,7 @@ const previous = await readProtectedMonitorSnapshot(root,password).catch(error =
 });
 if (previous && (previous.schema !== 1 || previous.group !== group ||
     Date.parse(input.createdAt) < Date.parse(previous.capturedAt))) throw Error('Unexpected group or older snapshot.');
-const linkMethods = new Set(['cup-number','cup-college','campus-account','auto-age-sex','auto-age']);
+const linkMethods = new Set(['cup-number','cup-college','campus-account','auto-age-sex','auto-age','roster-number']);
 const toKey = value => createHash('sha256').update('buaa-published-hours\u0000' + value).digest('hex').slice(0, 24);
 const saneText = (value, length) => typeof value === 'string' && value.length <= length;
 const before = new Map((previous?.members || []).map(member => [member[0],member]));
@@ -75,7 +75,7 @@ for (const [sourceId,name,age,checkedAt,records] of input.members) {
     continue;
   }
   if (old) changes.push(...sharedChanges(old[4],entries,key,checkedAt));
-  after.set(key,[key,name,age,checkedAt,entries]);
+  after.set(key,[key,name,age,checkedAt,entries,...(old?.[5] ? [old[5]] : [])]);
 }
 for (const sourceId of newLinks.keys()) if (!seen.has(toKey(sourceId))) throw Error('Academic identity link has no source member.');
 const members = [...after.values()];

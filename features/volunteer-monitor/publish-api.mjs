@@ -1,13 +1,12 @@
 import { decryptMonitorData, monitorDataKey } from './access.mjs';
-import { buildVolunteerCampusScope } from './campus-scope.mjs';
-import { mergeMonitorBatch } from './publish-model.mjs';
-import { planVolunteerMonitorView } from './view-model.mjs';
+import { mergeMonitorBatch } from './publish-model.mjs?v=2';
+import { monitorChunkNames, planVolunteerMonitorView } from './view-model.mjs?v=2';
 
 const repository = 'https://api.github.com/repos/liuhaoyuray/buaa-team-schedule-2026';
 const archivePath = '.sync/volunteer-monitor-snapshot.bin';
 const publicDirectory = 'public/volunteer-monitor/';
 const encoder = new TextEncoder();
-const chunkName = /^[0-9a-f]-[0-9a-f]{16}\.bin$/;
+const chunkName = /^u?[0-9a-f]-[0-9a-f]{16}\.bin$/;
 const sha = /^[0-9a-f]{40}$/;
 
 export async function monitorDigest(text) {
@@ -78,13 +77,13 @@ export async function publishMonitorBatch({batch,password,github,progress=()=>{}
   let passwordKey;
   let passwordSalt;
   for (let attempt=0;attempt<3;attempt++) {
-    progress(attempt ? '仓库已有新提交，正在合并到最新版本…' : '正在读取线上数据并核对已确认的在校生…');
+    progress(attempt ? '仓库已有新提交，正在合并到最新版本…' : '正在读取线上数据并合并采集结果…');
     const {object:{sha:head}} = await github('/git/ref/heads/main');
     if (!sha.test(head)) throw Error('无法读取 GitHub 主分支。');
     const file = path => github('/contents/'+path+'?ref='+head,{raw:true});
-    const [base,archive,directory,rosterBytes] = await Promise.all([
+    const [base,archive,directory,rosterBytes,departmentsBytes,graduateBytes] = await Promise.all([
       github('/git/commits/'+head),file(archivePath),file(publicDirectory+'directory.bin'),
-      file('features/students/roster.json'),
+      file('features/students/roster.json'),file('public/students/college-codes.json'),file('features/students/graduate-profiles.json'),
     ]);
     if (archive.length<45 || directory.length<45) throw Error('线上监控文件格式异常。');
     const salt = archive.subarray(0,16);
@@ -102,12 +101,14 @@ export async function publishMonitorBatch({batch,password,github,progress=()=>{}
       if (error.name==='OperationError') throw Error('监控平台访问密码不正确，或线上数据正在切换。');
       throw error;
     }
-    const roster = JSON.parse(new TextDecoder().decode(rosterBytes));
-    const {snapshot,stats} = await mergeMonitorBatch(previous,roster,batch,monitorDigest);
+    const parse = bytes=>JSON.parse(new TextDecoder().decode(bytes));
+    const roster = parse(rosterBytes);
+    const {snapshot,stats,scope} = await mergeMonitorBatch(previous,roster,batch,monitorDigest);
     if (!stats.updated) return {stats};
-    const scope = buildVolunteerCampusScope(snapshot,roster);
-    const prepared = await planVolunteerMonitorView(snapshot,scope,index,monitorDigest);
-    const oldNames = new Set([...Object.values(index.chunks),...(index.previousFiles || [])]);
+    const prepared = await planVolunteerMonitorView(snapshot,scope,index,monitorDigest,{
+      roster,departments:parse(departmentsBytes),graduateProfiles:parse(graduateBytes),
+    });
+    const oldNames = new Set([...monitorChunkNames(index),...(index.previousFiles || [])]);
     const retained = new Set([...prepared.records.keys(),...prepared.index.previousFiles]);
     const writes = [[archivePath,'snapshot.bin',snapshot],
       [publicDirectory+'directory.bin','directory.bin',prepared.index],
@@ -117,11 +118,13 @@ export async function publishMonitorBatch({batch,password,github,progress=()=>{}
     }
     progress('正在加密并提交 '+stats.updated+' 人的时长明细…');
     const tree = [];
-    for (const [path,name,value] of writes) {
-      const bytes = await encodeMonitorBytes(name,value,salt,passwordKey);
-      const {sha:blobSha} = await github('/git/blobs',{method:'POST',data:{content:toBase64(bytes),encoding:'base64'}});
-      if (!sha.test(blobSha)) throw Error('GitHub 未返回有效的文件版本。');
-      tree.push({path,mode:'100644',type:'blob',sha:blobSha});
+    for (let offset=0;offset<writes.length;offset+=4) {
+      tree.push(...await Promise.all(writes.slice(offset,offset+4).map(async ([path,name,value])=>{
+        const bytes = await encodeMonitorBytes(name,value,salt,passwordKey);
+        const {sha:blobSha} = await github('/git/blobs',{method:'POST',data:{content:toBase64(bytes),encoding:'base64'}});
+        if (!sha.test(blobSha)) throw Error('GitHub 未返回有效的文件版本。');
+        return {path,mode:'100644',type:'blob',sha:blobSha};
+      })));
     }
     for (const name of oldNames) {
       if (chunkName.test(name) && !retained.has(name)) {

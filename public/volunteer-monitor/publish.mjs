@@ -1,5 +1,5 @@
 import { readMonitorData, unlockMonitorData } from './access.mjs';
-import { checkMonitorWriteAccess, monitorGitHubRequest, publishMonitorBatch } from './publish-api.mjs?v=2';
+import { checkMonitorWriteAccess, monitorGitHubRequest, publishMonitorBatch } from './publish-api.mjs?v=3';
 import { clearDeviceToken, readDeviceToken, rememberDeviceToken, unlockDeviceToken } from './device-publish-token.mjs';
 import { publishGroup } from './publish-model.mjs';
 
@@ -81,7 +81,7 @@ async function authorizeBeforeCollection(password,github) {
 
 function publishSummary(stats) {
   const details = [];
-  if (stats.unlinked) details.push(stats.unlinked+' 人未核实在校身份或姓名有变化');
+  if (stats.unlinked) details.push(stats.unlinked+' 人的校内身份待核对');
   if (stats.stale) details.push(stats.stale+' 人线上数据已是同一版本或更新');
   if (stats.invalid) details.push(stats.invalid+' 人资料或明细需核对');
   return details.length ? ' · '+details.join(' · ') : '';
@@ -197,7 +197,7 @@ async function openPublisher() {
       const result = await publishMonitorBatch({batch:readyBatch,password,github,progress:notice});
       const details = publishSummary(result.stats);
       if (!result.capturedAt) {
-        notice('本次没有需要发布的记录'+details+'。');
+        notice('本次没有可更新的记录'+details+'。');
         if (automatic) {
           field('credentials').hidden = true;
           passwordField.value = tokenField.value = '';

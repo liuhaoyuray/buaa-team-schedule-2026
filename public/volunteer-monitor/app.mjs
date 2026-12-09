@@ -1,5 +1,7 @@
-import {chinaDate, dayKey, sharedRecord, recordRange} from './shared-model.mjs';
+import {chinaDate, dayKey, sharedRecord, recordRange} from './shared-model.mjs?v=2';
 import {readMonitorData, unlockMonitorData} from './access.mjs';
+import {createPrivateDirectory} from '../students/private-directory.mjs';
+import {departmentText} from '../students/directory-model.mjs';
 
 const root = document.getElementById('volunteer-monitorView');
 if (root) init(root);
@@ -17,7 +19,10 @@ function init(root) {
   };
   let view = 'students', page = 0, directoryData, accessKey;
   let matches = [], index = new Map(), cachedRange = '', cache, worker, requestId = 0, findingError = '';
-  let student, studentPage = 0, studentRequest = 0;
+  let student, activeMember, studentPage = 0, studentRequest = 0;
+  const privateDirectory = createPrivateDirectory(new URL('../students/index.html',import.meta.url));
+  const labelName = member=>member.name || '姓名未核实';
+  const gender = value=>({1:'男',2:'女',3:'未知'}[value] || value);
   const detailFiles = new Map();
   const pageSize = 20, detailPageSize = 25;
   const sum = records => records.reduce((hours,row)=>hours+row.hours,0);
@@ -48,6 +53,37 @@ function init(root) {
     details.append(list);
     return details;
   }
+  function profileFields(container,fields) {
+    container.replaceChildren(...fields.map(([label,value])=>{
+      const item = node('div');
+      item.append(node('dt',label),node('dd',value==null || value==='' ? '未提供' : value));
+      return item;
+    }));
+  }
+
+  async function showPrivate(member,request) {
+    const section = get('private');
+    const fields = get('private-fields');
+    const form = get('private-form');
+    const status = get('private-status');
+    fields.replaceChildren();
+    fields.hidden = true;
+    section.hidden = !member.student;
+    form.hidden = privateDirectory.unlocked;
+    status.textContent = '';
+    if (!member.student || !privateDirectory.unlocked) return;
+    const id = member.student.id;
+    try {
+      const {fields:read,failed} = await privateDirectory.forStudents([id]);
+      if (request!==studentRequest || !get('student').open) return;
+      if (failed.has(id)) throw Error('暂时无法读取敏感资料。');
+      const [certificate,birth,phone] = read.get(id) || [];
+      profileFields(fields,[['身份证号',certificate],['出生日期',birth],['联系电话',phone]]);
+      fields.hidden = false;
+    } catch {
+      if (request===studentRequest) status.textContent = '暂时无法读取敏感资料。';
+    }
+  }
   function renderStudent() {
     if (!student) return;
     const year = get('student-year').value;
@@ -56,7 +92,7 @@ function init(root) {
     get('student-total').textContent = format.format(sum(records)) + ' 小时 · ' + format.format(records.length) + ' 条';
     get('student-rows').replaceChildren(...records.slice(studentPage*detailPageSize,(studentPage+1)*detailPageSize).map(record=>{
       const row = node('tr');
-      td(row,record.date);td(row,record.name);td(row,format.format(record.hours));
+      td(row,record.date);td(row,record.name);td(row,format.format(record.hours));td(row,record.notes);
       return row;
     }));
     get('student-empty').hidden = records.length > 0;
@@ -65,7 +101,8 @@ function init(root) {
     get('student-next').disabled = (studentPage+1)*detailPageSize >= records.length;
   }
   async function readStudentRecords(member) {
-    const file = directoryData.chunks[member.uid[0]];
+    const file = member.student ? directoryData.chunks[member.uid[0]] : directoryData.unlinkedChunks?.['u'+member.uid[0]];
+    if (!file) throw Error('个人明细暂不可用，请重新打开。');
     let pending = detailFiles.get(file);
     if (!pending) {
       pending = readMonitorData(import.meta.url,'records/'+file,accessKey)
@@ -78,10 +115,24 @@ function init(root) {
   }
   async function openStudent(member) {
     const request = ++studentRequest;
+    activeMember = member;
     student = null;
     studentPage = 0;
-    get('student-name').textContent = member.name;
-    get('student-meta').textContent = [member.student.id,member.student.college].join(' · ');
+    get('student-name').textContent = labelName(member);
+    get('student-meta').textContent = member.student ? '已核实在校' : '身份待核对';
+    const profile = member.profile || {};
+    const info = member.info || {};
+    const school = member.student;
+    profileFields(get('student-fields'),[
+      ['志愿者编号',info.number],
+      ...(school ? [['学号',school.id],['系号',departmentText(profile.code)],['学院／书院',school.college],
+        ['培养层次',profile.stage],['入学年级',profile.year && profile.year+'级'],['专业',profile.major],
+        ['学习方式',profile.mode]] : []),
+      ['性别',profile.sex || gender(info.gender)],['志愿北京年龄',info.age],['加入团体时间',info.joinedAt],
+      ['本团体时长（小时）',info.groupHours],['明细采集时间',time(info.checkedAt)],
+      ...(['硕士生','博士生'].includes(profile.stage) ? [['专业代码',profile.majorCode],['学科门类',profile.discipline],
+        ['学制',profile.programYears],['入学年月',profile.admissionMonth],['学位类型',profile.degreeType],['培养方式',profile.training]] : []),
+    ]);
     get('student-year').replaceChildren(new Option('全部年份',''));
     get('student-rows').replaceChildren();
     get('student-empty').hidden = true;
@@ -90,6 +141,7 @@ function init(root) {
     get('student-prev').disabled = get('student-next').disabled = true;
     const dialog = get('student');
     if (!dialog.open) dialog.showModal();
+    void showPrivate(member,request);
     try {
       const records = await readStudentRecords(member);
       if (request !== studentRequest) return;
@@ -103,11 +155,11 @@ function init(root) {
     }
   }
   function studentCells(row, member) {
-    const button = node('button',member.name,'vm-name');
+    const button = node('button',labelName(member),'vm-name');
     button.type = 'button';
     button.setAttribute('aria-haspopup','dialog');
     button.addEventListener('click',()=>openStudent(member));
-    td(row,button);td(row,member.student.id);td(row,member.student.college);
+    td(row,button);td(row,member.student?.id);td(row,member.student?.college);
   }
   function compile(range) {
     const key = range.start+'/'+range.end;
@@ -134,15 +186,22 @@ function init(root) {
   function filters(member, label) {
     const q = get('search').value.trim().toLowerCase();
     const college = get('college').value;
-    return (!college || member.student.college === college) &&
-      [member.name,member.student.id,member.student.college,label].some(text=>String(text ?? '').toLowerCase().includes(q));
+    const scope = get('identity').value;
+    const stage = get('stage').value;
+    const grade = get('grade').value;
+    return (!college || member.student?.college === college) &&
+      (view!=='students' || ((!scope || Boolean(member.student)===(scope==='confirmed')) &&
+        (!stage || member.profile?.stage===stage) && (!grade || String(member.profile?.year)===grade))) &&
+      [member.name,member.student?.id,member.student?.college,member.info?.number,member.profile?.major,label]
+        .some(text=>String(text ?? '').toLowerCase().includes(q));
   }
 
   function render() {
     const directory = view === 'students';
     get('stats').hidden = directory;
     for (const item of root.querySelectorAll('[data-vm-period]')) item.hidden = directory;
-    get('search').placeholder = directory ? '姓名、学号或学院' : '姓名、学号或活动';
+    for (const item of root.querySelectorAll('[data-vm-directory]')) item.hidden = !directory;
+    get('search').placeholder = directory ? '姓名、学号、志愿者编号或专业' : '姓名、学号或活动';
     get('rule').textContent = limits[view];
     get('rule').hidden = !limits[view];
     const range = {start:get('start').value,end:get('end').value};
@@ -164,7 +223,7 @@ function init(root) {
       items = period[view].map(hit=>({...hit,member:index.get(hit.uid)}))
         .filter(hit=>hit.member && filters(hit.member,hit.label));
     }
-    const columns = directory ? ['姓名','学号','学院','明细条数','累计时长（小时）'] :
+    const columns = directory ? ['姓名','学号','学院／书院','培养层次','入学年级','志愿者编号','身份状态','明细条数','累计时长（小时）'] :
       view === 'changes' ? ['姓名','学号','学院','活动','参与日期','变化','发现时间'] :
       ['姓名','学号','学院',view==='activity'?'活动':'参与日期','累计时长','明细'];
     const heading = node('tr');
@@ -177,6 +236,8 @@ function init(root) {
       const row = node('tr');
       studentCells(row,item.member);
       if (directory) {
+        td(row,item.member.profile?.stage);td(row,item.member.profile?.year && item.member.profile.year+'级');
+        td(row,item.member.info?.number);td(row,item.member.student ? '已核实在校' : '待核对');
         td(row,format.format(item.member.count));td(row,format.format(item.member.hours));
       } else if (view==='changes') {
         td(row,item.name);td(row,item.date);td(row,item.type+' '+format.format(item.hours)+' 小时'+(item.count>1?' × '+item.count:''));td(row,time(item.seenAt));
@@ -187,7 +248,7 @@ function init(root) {
     }));
     get('empty').hidden = Boolean(items.length);
     get('empty').textContent = !directoryData ? '正在加载数据。' : !directory && !valid ? '请选择有效的日期区间。' :
-      directory ? '没有符合条件的学生。' : view !== 'changes' && !period ?
+      directory ? '没有符合条件的人员。' : view !== 'changes' && !period ?
         findingError || '正在计算异常…' : '没有符合条件的记录。';
     get('count').textContent = '共 ' + format.format(items.length) + (directory?' 人':' 条') +
       (items.length?' · 第 '+(page+1)+' 页':'');
@@ -200,15 +261,21 @@ function init(root) {
     if (source.version!==1 || !Array.isArray(source.students) || !Array.isArray(source.changes) ||
         !Array.isArray(source.years) || !source.chunks) throw Error('发布格式异常。');
     accessKey = key;
-    matches = source.students.map(([uid,name,id,college,count,hours])=>({uid,name,count,hours,student:{id,college}}));
+    const profiles = new Map((source.profiles || []).map(profile=>[profile.id,profile]));
+    matches = [
+      ...source.students.map(([uid,name,id,college,count,hours])=>({uid,name,count,hours,student:{id,college},profile:profiles.get(id),info:source.metadata?.[uid]})),
+      ...(source.unlinked || []).map(([uid,name,count,hours])=>({uid,name,count,hours,info:source.metadata?.[uid]})),
+    ];
     index = new Map(matches.map(member=>[member.uid,member]));
     directoryData = source;
     const years = new Set([yearNow,...source.years]);
-    const colleges = new Set(matches.map(member=>member.student.college));
+    const colleges = new Set(source.students.map(row=>row[3]));
     get('year').replaceChildren(...[...years].sort((a,b)=>b-a).map(year=>new Option(year+' 年',String(year))),
       new Option('自定义区间','custom'));
     get('year').value = String(yearNow);
     for (const college of [...colleges].sort((a,b)=>a.localeCompare(b,'zh-CN'))) get('college').add(new Option(college,college));
+    for (const stage of [...new Set([...profiles.values()].map(profile=>profile.stage).filter(Boolean))]) get('stage').add(new Option(stage,stage));
+    for (const year of [...new Set([...profiles.values()].map(profile=>profile.year).filter(Boolean))].sort((a,b)=>b-a)) get('grade').add(new Option(year+'级',year));
     get('status').textContent = '时长更新于 ' + time(source.capturedAt) + (source.schoolDate ? ' · 在校名录 ' + source.schoolDate : '');
     render();
   }
@@ -220,7 +287,7 @@ function init(root) {
     page=0;
     render();
   });
-  for (const name of ['start','end','college','search']) get(name).addEventListener('input',()=>{
+  for (const name of ['start','end','college','search','identity','grade','stage']) get(name).addEventListener('input',()=>{
     if (name==='start' || name==='end') get('year').value='custom';
     page=0;
     render();
@@ -236,6 +303,30 @@ function init(root) {
   get('student-year').addEventListener('change',()=>{studentPage=0;renderStudent();});
   get('student-prev').addEventListener('click',()=>{studentPage--;renderStudent();});
   get('student-next').addEventListener('click',()=>{studentPage++;renderStudent();});
+  get('student').addEventListener('close',()=>{
+    studentRequest++;
+    activeMember = student = null;
+    get('private-fields').replaceChildren();
+    get('private-password').value = '';
+  });
+  get('private-form').addEventListener('submit',async event=>{
+    event.preventDefault();
+    const member = activeMember;
+    const request = studentRequest;
+    const field = get('private-password');
+    if (!member?.student || field.disabled) return;
+    field.disabled = true;
+    const password = field.value;
+    field.value = '';
+    try {
+      if (await privateDirectory.unlock(member.student.id,password) && request===studentRequest) await showPrivate(member,request);
+    } catch (error) {
+      if (request===studentRequest) get('private-status').textContent = error.name==='OperationError'
+        ? '密码不正确。' : '敏感资料暂不可用。';
+    } finally {
+      field.disabled = false;
+    }
+  });
   render();
   get('access-form').addEventListener('submit',async event=>{
     event.preventDefault();

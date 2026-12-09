@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         志愿北京 · 批量录入助手
 // @namespace    buaa-volunteer-tools
-// @version      0.17.1
+// @version      0.18.0
 // @description  在一个工作台中添加团体和活动志愿者、录入时长，按目标名单采集个人志愿服务明细。
 // @match        https://www.bv2008.cn/*
 // @match        https://bv2008.cn/*
@@ -4344,7 +4344,7 @@ function matchDetailTargets(targets, members, officialRows, lookups) {
     }
     selected.add(member.uid);
     const {phones:unused,...record} = member;
-    matches.push({...record,targetRow:target.row,
+    matches.push({...record,targetRow:target.row,targetNumberVerified:Boolean(target.id && member.verifiedName),
       studentId:member.verifiedName ? target.studentId : '',school:member.verifiedName ? target.school : ''});
   }
   return {matches,issues};
@@ -5319,21 +5319,19 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     const snapshots = await dbRequest(storeFor(run),store=>store.index('runId').getAll(sameRun(run.id)));
     const results = new Map(snapshots.map(snapshot=>[snapshot.uid,snapshot]));
     if (!results.size) throw Error('本轮还没有已采集的明细。');
-    const {entries,warning} = await localOfficialWorkbook(run.groupId);
+    const {entries} = await localOfficialWorkbook(run.groupId);
     const members = [];
-    let unverified = 0;
     for (const member of run.members) {
       const result = results.get(member.uid);
       if (!result) continue;
       const name = verifiedNameForExport(member,entries.get(member.number));
-      if (!name) {
-        unverified++;
-        continue;
-      }
-      members.push([member.uid,name,result.checkedAt,result.records.map(row=>[row.name,row.date,row.hours])]);
+      members.push([member.uid,name,result.checkedAt,result.records.map(row=>[row.name,row.date,row.hours,row.notes]),{
+        number:member.number,age:member.age,gender:member.gender,joinedAt:member.joinedAt,
+        groupHours:member.groupHours,studentId:member.targetNumberVerified && name ? member.studentId : undefined,
+      }]);
     }
-    if (!members.length) throw Error('已采集人员的完整姓名尚未核实。'+(warning ? ' '+warning : ''));
-    const json = new Blob([JSON.stringify({group:groupName,members,unverified})]);
+    if (!members.length) throw Error('当前名单还没有已采集的明细。');
+    const json = new Blob([JSON.stringify({group:groupName,members})]);
     const compressed = new Uint8Array(await new Response(
       json.stream().pipeThrough(new CompressionStream('gzip')),
     ).arrayBuffer());
@@ -5772,7 +5770,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
 
 (() => {
   if (document.getElementById('buaa-volunteer-batch-panel')) return;
-  const version = "0.17.1";
+  const version = "0.18.0";
   const host = document.createElement('div');
   host.id = 'buaa-volunteer-batch-panel';
   host.style.cssText = 'position:fixed;right:14px;top:68px;z-index:2147483000;max-width:calc(100vw - 28px)';

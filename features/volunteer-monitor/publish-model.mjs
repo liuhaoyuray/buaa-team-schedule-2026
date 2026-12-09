@@ -1,5 +1,5 @@
-import { buildVolunteerCampusScope } from './campus-scope.mjs';
-import { dayKey, sharedChanges } from './shared-model.mjs';
+import { buildVolunteerCampusScope } from './campus-scope.mjs?v=2';
+import {ageConflict, chinaDate, dayKey, sharedChanges} from './shared-model.mjs';
 
 export const publishGroup = '北京航空航天大学志愿者联合会';
 const nameKey = name => String(name ?? '').normalize('NFKC').replace(/[\s\u200b-\u200d\ufeff]+/g,'');
@@ -16,54 +16,126 @@ function groupMonitorRows(records) {
   return groups;
 }
 
+function volunteerProfile(raw, prior = {}, fresh = false) {
+  const number = /^[A-Za-z0-9-]{1,30}$/.test(raw?.number || '') ? raw.number : '';
+  const profile = {...prior};
+  if (number && !profile.number) profile.number = number;
+  for (const field of ['joinedAt','gender','groupHours']) {
+    const value = raw?.[field];
+    if ((typeof value==='string' || Number.isFinite(value)) && String(value).length<=64 && value!=='' &&
+        (fresh || !Object.hasOwn(profile,field))) profile[field] = value;
+  }
+  return profile;
+}
+
+function mergeRows(original, rows) {
+  const oldByRecord = groupMonitorRows(original);
+  const available = new Map();
+  for (const [id,group] of groupMonitorRows(rows)) {
+    const old = oldByRecord.get(id) || [];
+    // With fewer indistinguishable rows, there is no basis for choosing which activity ID survived.
+    if (old.length<=group.length || old.every(row=>JSON.stringify(row)===JSON.stringify(old[0]))) {
+      available.set(id,[...old].reverse());
+    }
+  }
+  return rows.map(row=>{
+    const prior = available.get(recordKey(row))?.pop();
+    if (!prior) return row;
+    return row[6]===undefined ? prior : [...prior.slice(0,3),prior[3] || '',prior[4] || '',prior[5] || '',row[6]];
+  });
+}
+
+function fillMissingNotes(original, rows) {
+  if (!rows.some(row=>typeof row[3]==='string' && row[3])) return original;
+  const incoming = groupMonitorRows(rows.map(([title,date,hours,notes])=>[title,dayKey(date),hours,notes]));
+  let updated = false;
+  const groups = groupMonitorRows(original);
+  const filled = original.map(row=>{
+    const key = recordKey(row);
+    const matches = incoming.get(key);
+    const notes = matches?.[0][3];
+    if (row[6] || matches?.length!==1 || groups.get(key).length!==1 || typeof notes!=='string' || !notes) return row;
+    updated = true;
+    return [row[0],row[1],row[2],row[3] || '',row[4] || '',row[5] || '',notes.slice(0,4000)];
+  });
+  return updated ? filled : original;
+}
+
 export async function mergeMonitorBatch(previous, roster, batch, digest, now = new Date()) {
   if (previous?.schema !== 1 || previous.group !== publishGroup ||
       !timestamp(previous.capturedAt) || !Array.isArray(previous.links) || !Array.isArray(previous.changes) ||
       batch?.group !== publishGroup || !Array.isArray(batch.members)) {
     throw Error('当前采集批次或线上快照格式不符合本团体要求。');
   }
-  const eligible = new Set(buildVolunteerCampusScope(previous,roster).students.map(([uid])=>uid));
   const members = new Map(previous.members.map(member=>[member[0],member]));
+  const links = new Map(previous.links.map(link=>[link[0],link]));
+  const owned = new Set(previous.links.map(link=>link[1]));
+  const school = new Map(roster.records.filter(row=>row[5]==='current').map(row=>[row[0],row]));
+  const proposed = new Map(), changed = new Set(), seen = new Set();
   const changes = [...previous.changes];
   const capturedAt = new Date(Math.max(+now,Date.parse(previous.capturedAt)+1)).toISOString();
   let latest = timestamp(previous.latest) ? previous.latest : previous.capturedAt;
   const stats = {updated:0, unlinked:0, stale:0, invalid:batch.unverified || 0};
-  for (const [sourceId,name,checkedAt,records] of batch.members) {
-    const key = (await digest('buaa-published-hours\u0000'+sourceId)).slice(0,24);
-    const prior = members.get(key);
-    if (!prior || !eligible.has(key) || nameKey(name) !== nameKey(prior[1])) {
-      stats.unlinked++;
-      continue;
-    }
-    if (!timestamp(checkedAt) || !Array.isArray(records) || records.some(row=>
-      !Array.isArray(row) || typeof row[0] !== 'string' || row[0].length > 1000 ||
-      !dayKey(row[1]) || !Number.isFinite(row[2]) || row[2] < 0)) {
+  const seenAt = Number(chinaDate(capturedAt).slice(0,4));
+  for (const entry of batch.members) {
+    const [sourceId,submittedName,checkedAt,records,raw] = Array.isArray(entry) ? entry : [];
+    if (typeof sourceId!=='string' || !sourceId.trim() || sourceId.length>160 ||
+        typeof submittedName!=='string' || submittedName.length>128 ||
+        !timestamp(checkedAt) || !Array.isArray(records) || records.some(row=>
+          !Array.isArray(row) || typeof row[0]!=='string' || row[0].length>1000 ||
+          !dayKey(row[1]) || !Number.isFinite(row[2]) || row[2]<0)) {
       stats.invalid++;
       continue;
     }
-    if (Date.parse(checkedAt) <= Date.parse(prior[3])) {
-      stats.stale++;
-      continue;
+    const key = (await digest('buaa-published-hours\u0000'+sourceId)).slice(0,24);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const prior = members.get(key);
+    const fresh = !prior || Date.parse(checkedAt)>Date.parse(prior[3]);
+    const cleanName = /^[^*＊✱×•●]+$/.test(submittedName) ? submittedName.trim() : '';
+    const name = fresh ? cleanName || prior?.[1] || '' : prior[1] || cleanName;
+    const incomingAge = Number(raw?.age);
+    const age = (fresh || prior[2]==null) && Number.isInteger(incomingAge) && incomingAge>=10 && incomingAge<=120
+      ? incomingAge : prior?.[2] ?? null;
+    const profile = volunteerProfile(raw,prior?.[5],fresh);
+    let rows = prior?.[4] || [];
+    if (fresh) {
+      const present = records.map(([title,date,hours,notes])=>{
+        const row = [title,dayKey(date),hours,'','',''];
+        if (typeof notes==='string' && notes) row.push(notes.slice(0,4000));
+        return row;
+      });
+      rows = mergeRows(rows,present);
+      changes.push(...sharedChanges(prior?.[4] || [],rows,key,checkedAt));
+      if (Date.parse(checkedAt)>Date.parse(latest)) latest = checkedAt;
+    } else if (Date.parse(checkedAt)===Date.parse(prior[3])) rows = fillMissingNotes(rows,records);
+    const member = [key,name,age,fresh ? checkedAt : prior[3],rows];
+    if (Object.keys(profile).length) member.push(profile);
+    if (fresh || rows!==prior[4] || name!==prior[1] || age!==prior[2] || JSON.stringify(profile)!==JSON.stringify(prior[5] || {})) {
+      members.set(key,member);
+      changed.add(key);
     }
-    const present = records.map(([title,date,hours])=>[title,dayKey(date),hours,'','','']);
-    const oldByRecord = groupMonitorRows(prior[4]);
-    const available = new Map();
-    for (const [id,rows] of groupMonitorRows(present)) {
-      const old = oldByRecord.get(id) || [];
-      // With fewer indistinguishable rows, there is no basis for choosing which activity ID survived.
-      if (old.length <= rows.length || old.every(row=>JSON.stringify(row)===JSON.stringify(old[0]))) {
-        available.set(id,[...old].reverse());
-      }
+    const student = school.get(raw?.studentId);
+    if (student && profile.number && raw.number===profile.number && !links.has(key) &&
+        !owned.has(student[0]) && nameKey(cleanName)===nameKey(name) && nameKey(name)===nameKey(student[1]) &&
+        !ageConflict(age,{year:student[3],stage:student[4]},seenAt)) {
+      if (!proposed.has(student[0])) proposed.set(student[0],[]);
+      proposed.get(student[0]).push(key);
     }
-    const ordered = present.map(row=>available.get(recordKey(row))?.pop() || row);
-    changes.push(...sharedChanges(prior[4],ordered,key,checkedAt));
-    members.set(key,[key,prior[1],prior[2],checkedAt,ordered]);
-    if (Date.parse(checkedAt) > Date.parse(latest)) latest = checkedAt;
-    stats.updated++;
+  }
+  for (const [id,keys] of proposed) {
+    if (keys.length!==1) continue;
+    links.set(keys[0],[keys[0],id,'roster-number']);
+    changed.add(keys[0]);
   }
   const cutoff = Date.parse(capturedAt)-30*86400000;
-  const snapshot = {...previous,capturedAt,latest,members:[...members.values()],
+  const snapshot = {...previous,capturedAt,latest,members:[...members.values()],links:[...links.values()],
     changes:changes.filter(row=>members.has(row[0]) && Date.parse(row[4]) >= cutoff)
       .sort((a,b)=>b[4].localeCompare(a[4])).slice(0,1500)};
-  return {snapshot,stats};
+  const scope = buildVolunteerCampusScope(snapshot,roster);
+  const eligible = new Set(scope.students.map(([uid])=>uid));
+  stats.updated = changed.size;
+  stats.stale = seen.size-changed.size;
+  stats.unlinked = [...seen].filter(uid=>!eligible.has(uid)).length;
+  return {snapshot,scope,stats};
 }

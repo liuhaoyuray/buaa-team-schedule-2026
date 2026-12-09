@@ -227,7 +227,7 @@ export function matchDetailTargets(targets, members, officialRows, lookups) {
     }
     selected.add(member.uid);
     const {phones:unused,...record} = member;
-    matches.push({...record,targetRow:target.row,
+    matches.push({...record,targetRow:target.row,targetNumberVerified:Boolean(target.id && member.verifiedName),
       studentId:member.verifiedName ? target.studentId : '',school:member.verifiedName ? target.school : ''});
   }
   return {matches,issues};
