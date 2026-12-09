@@ -10,7 +10,7 @@
     "photos": [
       {
         "caption": "志愿服务小组合影",
-        "file": "images/changping-marathon-2026/01.webp",
+        "file": "images/changping-marathon-2026/01.webp?v=2a843485b1",
         "thumb": "images/changping-marathon-2026/01-thumb.webp"
       }
     ]
@@ -26,18 +26,28 @@
     "photos": [
       {
         "caption": "北航志愿者集体合影",
-        "file": "images/beijing-marathon-2026/01.webp",
+        "file": "images/beijing-marathon-2026/01.webp?v=a3158bf5f2",
         "thumb": "images/beijing-marathon-2026/01-thumb.webp"
       },
       {
         "caption": "志愿者准备赛道补给",
-        "file": "images/beijing-marathon-2026/02.webp",
+        "file": "images/beijing-marathon-2026/02.webp?v=b268064a19",
         "thumb": "images/beijing-marathon-2026/02-thumb.webp"
       },
       {
         "caption": "赛道补给站现场服务",
-        "file": "images/beijing-marathon-2026/03.webp",
+        "file": "images/beijing-marathon-2026/03.webp?v=3e681a0122",
         "thumb": "images/beijing-marathon-2026/03-thumb.webp"
+      },
+      {
+        "caption": "赛道补给点志愿者",
+        "file": "images/beijing-marathon-2026/04.webp",
+        "thumb": "images/beijing-marathon-2026/04-thumb.webp"
+      },
+      {
+        "caption": "补给点志愿者为跑者递送补给",
+        "file": "images/beijing-marathon-2026/05.webp",
+        "thumb": "images/beijing-marathon-2026/05-thumb.webp"
       }
     ]
   },
@@ -111,8 +121,18 @@
       },
       {
         "caption": "大会场馆内志愿者合影",
-        "file": "images/world-robot-conference-2026/02.webp",
+        "file": "images/world-robot-conference-2026/02.webp?v=dffd0ed0b6",
         "thumb": "images/world-robot-conference-2026/02-thumb.webp"
+      },
+      {
+        "caption": "机器人大会四中队志愿者合影",
+        "file": "images/world-robot-conference-2026/03.webp",
+        "thumb": "images/world-robot-conference-2026/03-thumb.webp"
+      },
+      {
+        "caption": "机器人赛场志愿服务小组合影",
+        "file": "images/world-robot-conference-2026/04.webp",
+        "thumb": "images/world-robot-conference-2026/04-thumb.webp"
       }
     ]
   },
@@ -146,27 +166,27 @@
     "photos": [
       {
         "caption": "北航青年主题团课活动现场",
-        "file": "images/youth-lecture-2026/01.webp",
+        "file": "images/youth-lecture-2026/01.webp?v=aa81c2201a",
         "thumb": "images/youth-lecture-2026/01-thumb.webp"
       },
       {
         "caption": "主题团课观众席",
-        "file": "images/youth-lecture-2026/02.webp",
+        "file": "images/youth-lecture-2026/02.webp?v=bf127ec511",
         "thumb": "images/youth-lecture-2026/02-thumb.webp"
       },
       {
         "caption": "开场舞蹈《我心中的红》",
-        "file": "images/youth-lecture-2026/03.webp",
+        "file": "images/youth-lecture-2026/03.webp?v=467c616432",
         "thumb": "images/youth-lecture-2026/03-thumb.webp"
       },
       {
         "caption": "五四奖章颁奖现场",
-        "file": "images/youth-lecture-2026/04.webp",
+        "file": "images/youth-lecture-2026/04.webp?v=97a0f3715a",
         "thumb": "images/youth-lecture-2026/04-thumb.webp"
       },
       {
         "caption": "活动结束后集体合影",
-        "file": "images/youth-lecture-2026/05.webp",
+        "file": "images/youth-lecture-2026/05.webp?v=48a33010bf",
         "thumb": "images/youth-lecture-2026/05-thumb.webp"
       }
     ]
@@ -208,22 +228,22 @@
     "photos": [
       {
         "caption": "北航志愿者在天安门前合影",
-        "file": "images/anniversary-2025/01.webp",
+        "file": "images/anniversary-2025/01.webp?v=a26f4cb25f",
         "thumb": "images/anniversary-2025/01-thumb.webp"
       },
       {
         "caption": "北航全体志愿者在田径场合影",
-        "file": "images/anniversary-2025/02.webp",
+        "file": "images/anniversary-2025/02.webp?v=6e571cbb9d",
         "thumb": "images/anniversary-2025/02-thumb.webp"
       },
       {
         "caption": "北航志愿者在新主楼台阶前合影",
-        "file": "images/anniversary-2025/03.webp",
+        "file": "images/anniversary-2025/03.webp?v=ea3000e48b",
         "thumb": "images/anniversary-2025/03-thumb.webp"
       },
       {
         "caption": "志愿者和广场合唱团演员慰问活动合影",
-        "file": "images/anniversary-2025/04.webp",
+        "file": "images/anniversary-2025/04.webp?v=78c146358c",
         "thumb": "images/anniversary-2025/04-thumb.webp"
       },
       {
@@ -233,12 +253,12 @@
       },
       {
         "caption": "白色制服志愿者小组合影",
-        "file": "images/anniversary-2025/06.webp",
+        "file": "images/anniversary-2025/06.webp?v=966f70b4e0",
         "thumb": "images/anniversary-2025/06-thumb.webp"
       },
       {
         "caption": "蓝色制服志愿者小组合影",
-        "file": "images/anniversary-2025/07.webp",
+        "file": "images/anniversary-2025/07.webp?v=31ab7f4555",
         "thumb": "images/anniversary-2025/07-thumb.webp"
       },
       {
@@ -253,17 +273,17 @@
       },
       {
         "caption": "九三清晨街道服务现场",
-        "file": "images/anniversary-2025/10.webp",
+        "file": "images/anniversary-2025/10.webp?v=aab061772b",
         "thumb": "images/anniversary-2025/10-thumb.webp"
       },
       {
         "caption": "现场服务小组合影",
-        "file": "images/anniversary-2025/11.webp",
+        "file": "images/anniversary-2025/11.webp?v=15f1f375c7",
         "thumb": "images/anniversary-2025/11-thumb.webp"
       },
       {
         "caption": "岗位服务小组合影",
-        "file": "images/anniversary-2025/12.webp",
+        "file": "images/anniversary-2025/12.webp?v=3359a055e0",
         "thumb": "images/anniversary-2025/12-thumb.webp"
       },
       {
@@ -273,7 +293,7 @@
       },
       {
         "caption": "出发前核对保障材料",
-        "file": "images/anniversary-2025/14.webp",
+        "file": "images/anniversary-2025/14.webp?v=8f617c3b90",
         "thumb": "images/anniversary-2025/14-thumb.webp"
       },
       {
@@ -294,17 +314,17 @@
     "photos": [
       {
         "caption": "北航志愿者舞台合影",
-        "file": "images/dance-festival-2025/01.webp",
+        "file": "images/dance-festival-2025/01.webp?v=66d25e6a5f",
         "thumb": "images/dance-festival-2025/01-thumb.webp"
       },
       {
         "caption": "全体工作人员合影",
-        "file": "images/dance-festival-2025/02.webp",
+        "file": "images/dance-festival-2025/02.webp?v=1fe0c97079",
         "thumb": "images/dance-festival-2025/02-thumb.webp"
       },
       {
         "caption": "舞蹈节演出人员与志愿者合影",
-        "file": "images/dance-festival-2025/03.webp",
+        "file": "images/dance-festival-2025/03.webp?v=dc996274d8",
         "thumb": "images/dance-festival-2025/03-thumb.webp"
       }
     ]
@@ -325,12 +345,12 @@
       },
       {
         "caption": "北航志愿者在赛道服务点合影",
-        "file": "images/beijing-marathon-2025/02.webp",
+        "file": "images/beijing-marathon-2025/02.webp?v=aa5b09be46",
         "thumb": "images/beijing-marathon-2025/02-thumb.webp"
       },
       {
         "caption": "马拉松志愿者在补给站服务",
-        "file": "images/beijing-marathon-2025/03.webp",
+        "file": "images/beijing-marathon-2025/03.webp?v=619d00f491",
         "thumb": "images/beijing-marathon-2025/03-thumb.webp"
       }
     ]
@@ -346,12 +366,12 @@
     "photos": [
       {
         "caption": "赛事里程标志旁志愿者合影",
-        "file": "images/haidian-marathon-2025/01.webp",
+        "file": "images/haidian-marathon-2025/01.webp?v=99f478d92b",
         "thumb": "images/haidian-marathon-2025/01-thumb.webp"
       },
       {
         "caption": "赛道路段志愿者合影",
-        "file": "images/haidian-marathon-2025/02.webp",
+        "file": "images/haidian-marathon-2025/02.webp?v=2cc34152e3",
         "thumb": "images/haidian-marathon-2025/02-thumb.webp"
       }
     ]
@@ -368,12 +388,12 @@
     "photos": [
       {
         "caption": "北京站迎新接站志愿者合影",
-        "file": "images/station-welcome-2025/01.webp",
+        "file": "images/station-welcome-2025/01.webp?v=c3c7aefb39",
         "thumb": "images/station-welcome-2025/01-thumb.webp"
       },
       {
         "caption": "迎新接站现场与新生合影",
-        "file": "images/station-welcome-2025/02.webp",
+        "file": "images/station-welcome-2025/02.webp?v=afb68400e4",
         "thumb": "images/station-welcome-2025/02-thumb.webp"
       }
     ]
@@ -388,8 +408,24 @@
     "photos": [
       {
         "caption": "毕业生晚会现场合影",
-        "file": "images/graduation-2025/01.webp",
+        "file": "images/graduation-2025/01.webp?v=29264db631",
         "thumb": "images/graduation-2025/01-thumb.webp"
+      }
+    ]
+  },
+  {
+    "id": "teaching-team-2025",
+    "year": 2025,
+    "title": "第27届研究生支教团",
+    "aliases": [
+      "研支团",
+      "支教"
+    ],
+    "photos": [
+      {
+        "caption": "北航第27届研究生支教团集体合影",
+        "file": "images/teaching-team-2025/01.webp",
+        "thumb": "images/teaching-team-2025/01-thumb.webp"
       }
     ]
   },
@@ -404,17 +440,17 @@
     "photos": [
       {
         "caption": "体育服务专题展区北航志愿者合影",
-        "file": "images/trade-fair-2024/01.webp",
+        "file": "images/trade-fair-2024/01.webp?v=b0782be8fe",
         "thumb": "images/trade-fair-2024/01-thumb.webp"
       },
       {
         "caption": "展区志愿者现场合影",
-        "file": "images/trade-fair-2024/02.webp",
+        "file": "images/trade-fair-2024/02.webp?v=55596ad5ee",
         "thumb": "images/trade-fair-2024/02-thumb.webp"
       },
       {
         "caption": "2024服贸会北京分会场志愿服务台",
-        "file": "images/trade-fair-2024/03.webp",
+        "file": "images/trade-fair-2024/03.webp?v=03a3a0ca82",
         "thumb": "images/trade-fair-2024/03-thumb.webp"
       }
     ]
@@ -430,7 +466,7 @@
     "photos": [
       {
         "caption": "揭榜挂帅专项赛北航志愿者合影",
-        "file": "images/challenge-cup-2024/01.webp",
+        "file": "images/challenge-cup-2024/01.webp?v=2eb02e59bc",
         "thumb": "images/challenge-cup-2024/01-thumb.webp"
       },
       {
@@ -452,7 +488,7 @@
     "photos": [
       {
         "caption": "北航第26届研究生支教团集体合影",
-        "file": "images/teaching-team-2024/01.webp",
+        "file": "images/teaching-team-2024/01.webp?v=6172f8b092",
         "thumb": "images/teaching-team-2024/01-thumb.webp"
       },
       {
@@ -462,7 +498,7 @@
       },
       {
         "caption": "山西中阳分团合影",
-        "file": "images/teaching-team-2024/03.webp",
+        "file": "images/teaching-team-2024/03.webp?v=2e6edbd527",
         "thumb": "images/teaching-team-2024/03-thumb.webp"
       },
       {
@@ -483,58 +519,74 @@
     ]
   },
   {
+    "id": "learn-from-lei-feng-2023",
+    "year": 2023,
+    "title": "学雷锋志愿服务活动",
+    "aliases": [
+      "学雷锋",
+      "志愿服务"
+    ],
+    "photos": [
+      {
+        "caption": "北航志愿者学雷锋活动合影",
+        "file": "images/learn-from-lei-feng-2023/01.webp",
+        "thumb": "images/learn-from-lei-feng-2023/01-thumb.webp"
+      }
+    ]
+  },
+  {
     "id": "winter-games-2022",
     "year": 2022,
     "title": "北京冬奥会及测试活动志愿服务",
     "photos": [
       {
         "caption": "冬奥会场馆通信中心志愿者团队",
-        "file": "images/winter-games-2022/01.webp",
+        "file": "images/winter-games-2022/01.webp?v=5ed1058f70",
         "thumb": "images/winter-games-2022/01-thumb.webp"
       },
       {
         "caption": "冬奥会志愿者出征仪式",
-        "file": "images/winter-games-2022/02.webp",
+        "file": "images/winter-games-2022/02.webp?v=12c35f7092",
         "thumb": "images/winter-games-2022/02-thumb.webp"
       },
       {
         "caption": "国家高山滑雪中心环外团队队形合影",
-        "file": "images/winter-games-2022/03.webp",
+        "file": "images/winter-games-2022/03.webp?v=ba50840b61",
         "thumb": "images/winter-games-2022/03-thumb.webp"
       },
       {
         "caption": "看台志愿者现场助威",
-        "file": "images/winter-games-2022/04.webp",
+        "file": "images/winter-games-2022/04.webp?v=16e96582bc",
         "thumb": "images/winter-games-2022/04-thumb.webp"
       },
       {
         "caption": "交通志愿者在班车场站服务",
-        "file": "images/winter-games-2022/05.webp",
+        "file": "images/winter-games-2022/05.webp?v=22ac917aef",
         "thumb": "images/winter-games-2022/05-thumb.webp"
       },
       {
         "caption": "冬残奥会志愿者合影",
-        "file": "images/winter-games-2022/06.webp",
+        "file": "images/winter-games-2022/06.webp?v=3af9165336",
         "thumb": "images/winter-games-2022/06-thumb.webp"
       },
       {
         "caption": "志愿者演练操作福祉车",
-        "file": "images/winter-games-2022/07.webp",
+        "file": "images/winter-games-2022/07.webp?v=42f5d3c11b",
         "thumb": "images/winter-games-2022/07-thumb.webp"
       },
       {
         "caption": "赛时交通志愿服务",
-        "file": "images/winter-games-2022/08.webp",
+        "file": "images/winter-games-2022/08.webp?v=1d8d582f20",
         "thumb": "images/winter-games-2022/08-thumb.webp"
       },
       {
         "caption": "国家高山滑雪中心环外工作团队合影",
-        "file": "images/winter-games-2022/09.webp",
+        "file": "images/winter-games-2022/09.webp?v=4aa6ed5c10",
         "thumb": "images/winter-games-2022/09-thumb.webp"
       },
       {
         "caption": "北航学生在冬奥会闭幕式举花",
-        "file": "images/winter-games-2022/10.webp",
+        "file": "images/winter-games-2022/10.webp?v=b58191c9f5",
         "thumb": "images/winter-games-2022/10-thumb.webp"
       },
       {
@@ -559,7 +611,7 @@
       },
       {
         "caption": "延庆会展中心外团队合影",
-        "file": "images/winter-games-2022/15.webp",
+        "file": "images/winter-games-2022/15.webp?v=115577d540",
         "thumb": "images/winter-games-2022/15-thumb.webp"
       },
       {
@@ -574,12 +626,12 @@
       },
       {
         "caption": "志愿者在楼梯通道欢送观众",
-        "file": "images/winter-games-2022/18.webp",
+        "file": "images/winter-games-2022/18.webp?v=4b52c52104",
         "thumb": "images/winter-games-2022/18-thumb.webp"
       },
       {
         "caption": "高山滑雪志愿者引导观众",
-        "file": "images/winter-games-2022/19.webp",
+        "file": "images/winter-games-2022/19.webp?v=05a4349f06",
         "thumb": "images/winter-games-2022/19-thumb.webp"
       },
       {
@@ -589,32 +641,32 @@
       },
       {
         "caption": "志愿者前往服务岗位",
-        "file": "images/winter-games-2022/21.webp",
+        "file": "images/winter-games-2022/21.webp?v=ebf9d241da",
         "thumb": "images/winter-games-2022/21-thumb.webp"
       },
       {
         "caption": "竞赛区志愿者工作合影",
-        "file": "images/winter-games-2022/22.webp",
+        "file": "images/winter-games-2022/22.webp?v=5133d6429a",
         "thumb": "images/winter-games-2022/22-thumb.webp"
       },
       {
         "caption": "志愿者布置场馆志愿者之家",
-        "file": "images/winter-games-2022/23.webp",
+        "file": "images/winter-games-2022/23.webp?v=ec6ec701be",
         "thumb": "images/winter-games-2022/23-thumb.webp"
       },
       {
         "caption": "大雪后场馆志愿者合影",
-        "file": "images/winter-games-2022/24.webp",
+        "file": "images/winter-games-2022/24.webp?v=e7c924ce44",
         "thumb": "images/winter-games-2022/24-thumb.webp"
       },
       {
         "caption": "志愿者参加残障人士服务培训",
-        "file": "images/winter-games-2022/25.webp",
+        "file": "images/winter-games-2022/25.webp?v=cd0478723b",
         "thumb": "images/winter-games-2022/25-thumb.webp"
       },
       {
         "caption": "志愿者与巴赫互动交流",
-        "file": "images/winter-games-2022/26.webp",
+        "file": "images/winter-games-2022/26.webp?v=782936c0d6",
         "thumb": "images/winter-games-2022/26-thumb.webp"
       },
       {
@@ -624,22 +676,22 @@
       },
       {
         "caption": "阪泉综合服务中心岗位引导",
-        "file": "images/winter-games-2022/28.webp",
+        "file": "images/winter-games-2022/28.webp?v=fd3d4846ee",
         "thumb": "images/winter-games-2022/28-thumb.webp"
       },
       {
         "caption": "高山滑雪场馆赛道服务合影",
-        "file": "images/winter-games-2022/29.webp",
+        "file": "images/winter-games-2022/29.webp?v=cceca2a381",
         "thumb": "images/winter-games-2022/29-thumb.webp"
       },
       {
         "caption": "冬奥志愿者驻地北航志愿者团队合影",
-        "file": "images/winter-games-2022/30.webp",
+        "file": "images/winter-games-2022/30.webp?v=467c1f4fcc",
         "thumb": "images/winter-games-2022/30-thumb.webp"
       },
       {
         "caption": "高山滑雪中心志愿者影像汇编",
-        "file": "images/winter-games-2022/31.webp",
+        "file": "images/winter-games-2022/31.webp?v=e263d065b9",
         "thumb": "images/winter-games-2022/31-thumb.webp"
       }
     ]
@@ -656,37 +708,37 @@
       },
       {
         "caption": "庆祝大会观众区服务现场",
-        "file": "images/centenary-2021/02.webp",
+        "file": "images/centenary-2021/02.webp?v=c0dc2d60fa",
         "thumb": "images/centenary-2021/02-thumb.webp"
       },
       {
         "caption": "建党百年庆祝大会志愿者集体合影",
-        "file": "images/centenary-2021/03.webp",
+        "file": "images/centenary-2021/03.webp?v=9491d976c6",
         "thumb": "images/centenary-2021/03-thumb.webp"
       },
       {
         "caption": "会场志愿者合影",
-        "file": "images/centenary-2021/04.webp",
+        "file": "images/centenary-2021/04.webp?v=a6715c22ef",
         "thumb": "images/centenary-2021/04-thumb.webp"
       },
       {
         "caption": "天安门广场庆祝活动团队合影",
-        "file": "images/centenary-2021/05.webp",
+        "file": "images/centenary-2021/05.webp?v=958d6b84bc",
         "thumb": "images/centenary-2021/05-thumb.webp"
       },
       {
         "caption": "庆祝大会志愿者在广场列队",
-        "file": "images/centenary-2021/06.webp",
+        "file": "images/centenary-2021/06.webp?v=a036940b11",
         "thumb": "images/centenary-2021/06-thumb.webp"
       },
       {
         "caption": "庆祝活动夜间服务合影",
-        "file": "images/centenary-2021/07.webp",
+        "file": "images/centenary-2021/07.webp?v=f78dd536d9",
         "thumb": "images/centenary-2021/07-thumb.webp"
       },
       {
         "caption": "服务团队在场馆集合",
-        "file": "images/centenary-2021/08.webp",
+        "file": "images/centenary-2021/08.webp?v=84875c7bf1",
         "thumb": "images/centenary-2021/08-thumb.webp"
       },
       {
@@ -701,7 +753,7 @@
       },
       {
         "caption": "北航志愿者在新主楼前合影",
-        "file": "images/centenary-2021/11.webp",
+        "file": "images/centenary-2021/11.webp?v=a5e0c8e21b",
         "thumb": "images/centenary-2021/11-thumb.webp"
       }
     ]
@@ -713,22 +765,22 @@
     "photos": [
       {
         "caption": "国家会议中心北航志愿者合影",
-        "file": "images/trade-fair-2020/01.webp",
+        "file": "images/trade-fair-2020/01.webp?v=e1b42767b6",
         "thumb": "images/trade-fair-2020/01-thumb.webp"
       },
       {
         "caption": "专题论坛会场服务",
-        "file": "images/trade-fair-2020/02.webp",
+        "file": "images/trade-fair-2020/02.webp?v=e784dd77d9",
         "thumb": "images/trade-fair-2020/02-thumb.webp"
       },
       {
         "caption": "服贸会服务结束后合影",
-        "file": "images/trade-fair-2020/03.webp",
+        "file": "images/trade-fair-2020/03.webp?v=ba1a0ffc67",
         "thumb": "images/trade-fair-2020/03-thumb.webp"
       },
       {
         "caption": "展会入馆查验志愿服务",
-        "file": "images/trade-fair-2020/04.webp",
+        "file": "images/trade-fair-2020/04.webp?v=ba9ae412b2",
         "thumb": "images/trade-fair-2020/04-thumb.webp"
       },
       {
@@ -745,17 +797,17 @@
     "photos": [
       {
         "caption": "论坛志愿者队伍合影",
-        "file": "images/belt-road-2019/01.webp",
+        "file": "images/belt-road-2019/01.webp?v=587fac060d",
         "thumb": "images/belt-road-2019/01-thumb.webp"
       },
       {
         "caption": "论坛服务团队合影",
-        "file": "images/belt-road-2019/02.webp",
+        "file": "images/belt-road-2019/02.webp?v=e4e8a1a912",
         "thumb": "images/belt-road-2019/02-thumb.webp"
       },
       {
         "caption": "第二届论坛志愿者展板前合影",
-        "file": "images/belt-road-2019/03.webp",
+        "file": "images/belt-road-2019/03.webp?v=0b86b14226",
         "thumb": "images/belt-road-2019/03-thumb.webp"
       }
     ]
@@ -767,32 +819,32 @@
     "photos": [
       {
         "caption": "亚洲文明对话大会志愿者合影",
-        "file": "images/asian-dialogue-2019/01.webp",
+        "file": "images/asian-dialogue-2019/01.webp?v=d0c7762b32",
         "thumb": "images/asian-dialogue-2019/01-thumb.webp"
       },
       {
         "caption": "志愿者现场引导",
-        "file": "images/asian-dialogue-2019/02.webp",
+        "file": "images/asian-dialogue-2019/02.webp?v=6bd1459023",
         "thumb": "images/asian-dialogue-2019/02-thumb.webp"
       },
       {
         "caption": "大会场馆志愿者合影",
-        "file": "images/asian-dialogue-2019/03.webp",
+        "file": "images/asian-dialogue-2019/03.webp?v=fecd9ca509",
         "thumb": "images/asian-dialogue-2019/03-thumb.webp"
       },
       {
         "caption": "会场服务台工作",
-        "file": "images/asian-dialogue-2019/04.webp",
+        "file": "images/asian-dialogue-2019/04.webp?v=e78ac12c82",
         "thumb": "images/asian-dialogue-2019/04-thumb.webp"
       },
       {
         "caption": "大会咨询台现场服务",
-        "file": "images/asian-dialogue-2019/05.webp",
+        "file": "images/asian-dialogue-2019/05.webp?v=894add36f6",
         "thumb": "images/asian-dialogue-2019/05-thumb.webp"
       },
       {
         "caption": "会场通道引导服务",
-        "file": "images/asian-dialogue-2019/06.webp",
+        "file": "images/asian-dialogue-2019/06.webp?v=7949094683",
         "thumb": "images/asian-dialogue-2019/06-thumb.webp"
       }
     ]
@@ -809,67 +861,67 @@
       },
       {
         "caption": "加纳馆志愿者合影",
-        "file": "images/expo-2019/02.webp",
+        "file": "images/expo-2019/02.webp?v=f4302b40ee",
         "thumb": "images/expo-2019/02-thumb.webp"
       },
       {
         "caption": "志愿者整装待发",
-        "file": "images/expo-2019/03.webp",
+        "file": "images/expo-2019/03.webp?v=108f9a8ee1",
         "thumb": "images/expo-2019/03-thumb.webp"
       },
       {
         "caption": "场馆岗位服务现场",
-        "file": "images/expo-2019/04.webp",
+        "file": "images/expo-2019/04.webp?v=c73756777b",
         "thumb": "images/expo-2019/04-thumb.webp"
       },
       {
         "caption": "志愿者服务结束后留影",
-        "file": "images/expo-2019/05.webp",
+        "file": "images/expo-2019/05.webp?v=d205020b7b",
         "thumb": "images/expo-2019/05-thumb.webp"
       },
       {
         "caption": "展馆志愿者岗位集结",
-        "file": "images/expo-2019/06.webp",
+        "file": "images/expo-2019/06.webp?v=3c8378e444",
         "thumb": "images/expo-2019/06-thumb.webp"
       },
       {
         "caption": "摩尔多瓦展区服务",
-        "file": "images/expo-2019/07.webp",
+        "file": "images/expo-2019/07.webp?v=cdb948434d",
         "thumb": "images/expo-2019/07-thumb.webp"
       },
       {
         "caption": "展馆签到服务",
-        "file": "images/expo-2019/08.webp",
+        "file": "images/expo-2019/08.webp?v=b087ecf7d8",
         "thumb": "images/expo-2019/08-thumb.webp"
       },
       {
         "caption": "展区现场咨询交流",
-        "file": "images/expo-2019/09.webp",
+        "file": "images/expo-2019/09.webp?v=0c8d127133",
         "thumb": "images/expo-2019/09-thumb.webp"
       },
       {
         "caption": "预约服务区合影",
-        "file": "images/expo-2019/10.webp",
+        "file": "images/expo-2019/10.webp?v=c33687abfb",
         "thumb": "images/expo-2019/10-thumb.webp"
       },
       {
         "caption": "园区咨询服务台",
-        "file": "images/expo-2019/11.webp",
+        "file": "images/expo-2019/11.webp?v=e000b1ab01",
         "thumb": "images/expo-2019/11-thumb.webp"
       },
       {
         "caption": "参观预约服务台",
-        "file": "images/expo-2019/12.webp",
+        "file": "images/expo-2019/12.webp?v=53ef12b308",
         "thumb": "images/expo-2019/12-thumb.webp"
       },
       {
         "caption": "展馆游客服务",
-        "file": "images/expo-2019/13.webp",
+        "file": "images/expo-2019/13.webp?v=e604fe2b88",
         "thumb": "images/expo-2019/13-thumb.webp"
       },
       {
         "caption": "园区道路现场引导",
-        "file": "images/expo-2019/14.webp",
+        "file": "images/expo-2019/14.webp?v=87c199c41c",
         "thumb": "images/expo-2019/14-thumb.webp"
       },
       {
@@ -879,27 +931,27 @@
       },
       {
         "caption": "世园会志愿者校旗合影",
-        "file": "images/expo-2019/16.webp",
+        "file": "images/expo-2019/16.webp?v=4ec2024532",
         "thumb": "images/expo-2019/16-thumb.webp"
       },
       {
         "caption": "日本展馆志愿者合影",
-        "file": "images/expo-2019/17.webp",
+        "file": "images/expo-2019/17.webp?v=0fbc9c9a05",
         "thumb": "images/expo-2019/17-thumb.webp"
       },
       {
         "caption": "展馆门前志愿者合影",
-        "file": "images/expo-2019/18.webp",
+        "file": "images/expo-2019/18.webp?v=f0db2c74bd",
         "thumb": "images/expo-2019/18-thumb.webp"
       },
       {
         "caption": "园区现场问询",
-        "file": "images/expo-2019/19.webp",
+        "file": "images/expo-2019/19.webp?v=f4bb11b77e",
         "thumb": "images/expo-2019/19-thumb.webp"
       },
       {
         "caption": "展馆内交流与服务",
-        "file": "images/expo-2019/20.webp",
+        "file": "images/expo-2019/20.webp?v=e07b75b3ef",
         "thumb": "images/expo-2019/20-thumb.webp"
       }
     ]
@@ -911,27 +963,27 @@
     "photos": [
       {
         "caption": "国庆70周年庆祝活动志愿者合影",
-        "file": "images/national-day-2019/01.webp",
+        "file": "images/national-day-2019/01.webp?v=3e28996471",
         "thumb": "images/national-day-2019/01-thumb.webp"
       },
       {
         "caption": "志愿者在前门东大街集合",
-        "file": "images/national-day-2019/02.webp",
+        "file": "images/national-day-2019/02.webp?v=cf76d9bbfe",
         "thumb": "images/national-day-2019/02-thumb.webp"
       },
       {
         "caption": "志愿者动员会合影",
-        "file": "images/national-day-2019/03.webp",
+        "file": "images/national-day-2019/03.webp?v=591a001a92",
         "thumb": "images/national-day-2019/03-thumb.webp"
       },
       {
         "caption": "场务物品整理",
-        "file": "images/national-day-2019/04.webp",
+        "file": "images/national-day-2019/04.webp?v=5b516947c5",
         "thumb": "images/national-day-2019/04-thumb.webp"
       },
       {
         "caption": "志愿服务结束后现场留影",
-        "file": "images/national-day-2019/05.webp",
+        "file": "images/national-day-2019/05.webp?v=9577434c69",
         "thumb": "images/national-day-2019/05-thumb.webp"
       },
       {
@@ -946,17 +998,17 @@
       },
       {
         "caption": "夜间志愿者合影",
-        "file": "images/national-day-2019/08.webp",
+        "file": "images/national-day-2019/08.webp?v=8e9f0dbe78",
         "thumb": "images/national-day-2019/08-thumb.webp"
       },
       {
         "caption": "志愿者在广场与岗位标识合影",
-        "file": "images/national-day-2019/09.webp",
+        "file": "images/national-day-2019/09.webp?v=d5820cde7a",
         "thumb": "images/national-day-2019/09-thumb.webp"
       },
       {
         "caption": "广场分区引导服务",
-        "file": "images/national-day-2019/10.webp",
+        "file": "images/national-day-2019/10.webp?v=d761df9ef1",
         "thumb": "images/national-day-2019/10-thumb.webp"
       },
       {
@@ -976,12 +1028,12 @@
       },
       {
         "caption": "庆祝活动志愿者在人民大会堂前合影",
-        "file": "images/national-day-2019/14.webp",
+        "file": "images/national-day-2019/14.webp?v=ce2331a0a9",
         "thumb": "images/national-day-2019/14-thumb.webp"
       },
       {
         "caption": "庆祝活动嘉宾验票服务",
-        "file": "images/national-day-2019/15.webp",
+        "file": "images/national-day-2019/15.webp?v=1700474bf5",
         "thumb": "images/national-day-2019/15-thumb.webp"
       }
     ]
@@ -1003,12 +1055,12 @@
       },
       {
         "caption": "挑战杯大会优秀志愿者颁奖现场",
-        "file": "images/challenge-cup-2019/03.webp",
+        "file": "images/challenge-cup-2019/03.webp?v=9cfb3ef41c",
         "thumb": "images/challenge-cup-2019/03-thumb.webp"
       },
       {
         "caption": "新闻发布会领导和志愿者代表合影",
-        "file": "images/challenge-cup-2019/04.webp",
+        "file": "images/challenge-cup-2019/04.webp?v=5d2a54721a",
         "thumb": "images/challenge-cup-2019/04-thumb.webp"
       }
     ]
@@ -1020,27 +1072,27 @@
     "photos": [
       {
         "caption": "北京国际电影节志愿者合影",
-        "file": "images/film-2018/01.webp",
+        "file": "images/film-2018/01.webp?v=911d68426e",
         "thumb": "images/film-2018/01-thumb.webp"
       },
       {
         "caption": "电影节会场布置",
-        "file": "images/film-2018/02.webp",
+        "file": "images/film-2018/02.webp?v=399d9b4860",
         "thumb": "images/film-2018/02-thumb.webp"
       },
       {
         "caption": "场馆现场沟通",
-        "file": "images/film-2018/03.webp",
+        "file": "images/film-2018/03.webp?v=d8c5d34bf6",
         "thumb": "images/film-2018/03-thumb.webp"
       },
       {
         "caption": "电影节志愿者现场通信联络",
-        "file": "images/film-2018/04.webp",
+        "file": "images/film-2018/04.webp?v=333fc9fbee",
         "thumb": "images/film-2018/04-thumb.webp"
       },
       {
         "caption": "电影节会场志愿者协助沟通",
-        "file": "images/film-2018/05.webp",
+        "file": "images/film-2018/05.webp?v=ea3a822fe9",
         "thumb": "images/film-2018/05-thumb.webp"
       }
     ]
@@ -1064,22 +1116,22 @@
     "photos": [
       {
         "caption": "志愿者出征仪式合影",
-        "file": "images/belt-road-2017/01.webp",
+        "file": "images/belt-road-2017/01.webp?v=f711f7c473",
         "thumb": "images/belt-road-2017/01-thumb.webp"
       },
       {
         "caption": "酒店接待岗位志愿者",
-        "file": "images/belt-road-2017/02.webp",
+        "file": "images/belt-road-2017/02.webp?v=5efb3617f7",
         "thumb": "images/belt-road-2017/02-thumb.webp"
       },
       {
         "caption": "志愿者誓师大会现场",
-        "file": "images/belt-road-2017/03.webp",
+        "file": "images/belt-road-2017/03.webp?v=97c08328d6",
         "thumb": "images/belt-road-2017/03-thumb.webp"
       },
       {
         "caption": "酒店交通岗位现场服务",
-        "file": "images/belt-road-2017/04.webp",
+        "file": "images/belt-road-2017/04.webp?v=7f5eb42c82",
         "thumb": "images/belt-road-2017/04-thumb.webp"
       },
       {
@@ -1089,37 +1141,37 @@
       },
       {
         "caption": "颐和园志愿服务团队合影",
-        "file": "images/belt-road-2017/06.webp",
+        "file": "images/belt-road-2017/06.webp?v=d116d27036",
         "thumb": "images/belt-road-2017/06-thumb.webp"
       },
       {
         "caption": "志愿者参加岗位培训",
-        "file": "images/belt-road-2017/07.webp",
+        "file": "images/belt-road-2017/07.webp?v=dd899ad6ca",
         "thumb": "images/belt-road-2017/07-thumb.webp"
       },
       {
         "caption": "论坛志愿者总结表彰现场",
-        "file": "images/belt-road-2017/08.webp",
+        "file": "images/belt-road-2017/08.webp?v=7917e26366",
         "thumb": "images/belt-road-2017/08-thumb.webp"
       },
       {
         "caption": "颐和园涉外志愿服务",
-        "file": "images/belt-road-2017/09.webp",
+        "file": "images/belt-road-2017/09.webp?v=7ca328b1c1",
         "thumb": "images/belt-road-2017/09-thumb.webp"
       },
       {
         "caption": "志愿者强化训练营开营仪式",
-        "file": "images/belt-road-2017/10.webp",
+        "file": "images/belt-road-2017/10.webp?v=9b736f2543",
         "thumb": "images/belt-road-2017/10-thumb.webp"
       },
       {
         "caption": "香格里拉酒店咨询台服务",
-        "file": "images/belt-road-2017/11.webp",
+        "file": "images/belt-road-2017/11.webp?v=2b96619e88",
         "thumb": "images/belt-road-2017/11-thumb.webp"
       },
       {
         "caption": "景区窗口指路服务",
-        "file": "images/belt-road-2017/12.webp",
+        "file": "images/belt-road-2017/12.webp?v=b953d5f356",
         "thumb": "images/belt-road-2017/12-thumb.webp"
       },
       {
@@ -1129,7 +1181,7 @@
       },
       {
         "caption": "高峰论坛服务台志愿者",
-        "file": "images/belt-road-2017/14.webp",
+        "file": "images/belt-road-2017/14.webp?v=44f4ac5db0",
         "thumb": "images/belt-road-2017/14-thumb.webp"
       },
       {
@@ -1146,37 +1198,37 @@
     "photos": [
       {
         "caption": "航天日志愿者合影",
-        "file": "images/space-day-2016/01.webp",
+        "file": "images/space-day-2016/01.webp?v=25a4e58bd1",
         "thumb": "images/space-day-2016/01-thumb.webp"
       },
       {
         "caption": "展厅现场引导",
-        "file": "images/space-day-2016/02.webp",
+        "file": "images/space-day-2016/02.webp?v=dfe5925bc4",
         "thumb": "images/space-day-2016/02-thumb.webp"
       },
       {
         "caption": "志愿者与参观者交流",
-        "file": "images/space-day-2016/03.webp",
+        "file": "images/space-day-2016/03.webp?v=833c3b6c77",
         "thumb": "images/space-day-2016/03-thumb.webp"
       },
       {
         "caption": "航天展厅活动现场",
-        "file": "images/space-day-2016/04.webp",
+        "file": "images/space-day-2016/04.webp?v=b17f1de89c",
         "thumb": "images/space-day-2016/04-thumb.webp"
       },
       {
         "caption": "航天日会场志愿者合影",
-        "file": "images/space-day-2016/05.webp",
+        "file": "images/space-day-2016/05.webp?v=50f2d0b31d",
         "thumb": "images/space-day-2016/05-thumb.webp"
       },
       {
         "caption": "展厅志愿者讲解",
-        "file": "images/space-day-2016/06.webp",
+        "file": "images/space-day-2016/06.webp?v=e8f1248465",
         "thumb": "images/space-day-2016/06-thumb.webp"
       },
       {
         "caption": "展板前志愿者为观众介绍",
-        "file": "images/space-day-2016/07.webp",
+        "file": "images/space-day-2016/07.webp?v=7a7abc1619",
         "thumb": "images/space-day-2016/07-thumb.webp"
       }
     ]
@@ -1208,7 +1260,7 @@
       },
       {
         "caption": "场馆环境保障",
-        "file": "images/beijing-2008/05.webp",
+        "file": "images/beijing-2008/05.webp?v=076899d3eb",
         "thumb": "images/beijing-2008/05-thumb.webp"
       },
       {
@@ -1233,22 +1285,22 @@
       },
       {
         "caption": "语言服务岗位志愿者",
-        "file": "images/beijing-2008/10.webp",
+        "file": "images/beijing-2008/10.webp?v=044ab957b5",
         "thumb": "images/beijing-2008/10-thumb.webp"
       },
       {
         "caption": "志愿者运行中心团队合影",
-        "file": "images/beijing-2008/11.webp",
+        "file": "images/beijing-2008/11.webp?v=de48b89afb",
         "thumb": "images/beijing-2008/11-thumb.webp"
       },
       {
         "caption": "场馆通信设备保障",
-        "file": "images/beijing-2008/12.webp",
+        "file": "images/beijing-2008/12.webp?v=41b9c4adf9",
         "thumb": "images/beijing-2008/12-thumb.webp"
       },
       {
         "caption": "场馆安检协助",
-        "file": "images/beijing-2008/13.webp",
+        "file": "images/beijing-2008/13.webp?v=5867f08872",
         "thumb": "images/beijing-2008/13-thumb.webp"
       },
       {
@@ -1258,12 +1310,12 @@
       },
       {
         "caption": "场馆服务台工作",
-        "file": "images/beijing-2008/15.webp",
+        "file": "images/beijing-2008/15.webp?v=26d6c2a6e5",
         "thumb": "images/beijing-2008/15-thumb.webp"
       },
       {
         "caption": "比赛场馆颁奖仪式准备",
-        "file": "images/beijing-2008/16.webp",
+        "file": "images/beijing-2008/16.webp?v=7873a07df6",
         "thumb": "images/beijing-2008/16-thumb.webp"
       },
       {
@@ -1273,22 +1325,22 @@
       },
       {
         "caption": "举重比赛现场保障",
-        "file": "images/beijing-2008/18.webp",
+        "file": "images/beijing-2008/18.webp?v=2bc5cc18a3",
         "thumb": "images/beijing-2008/18-thumb.webp"
       },
       {
         "caption": "场馆礼宾业务接待",
-        "file": "images/beijing-2008/19.webp",
+        "file": "images/beijing-2008/19.webp?v=163a0f0598",
         "thumb": "images/beijing-2008/19-thumb.webp"
       },
       {
         "caption": "奥运比赛场馆礼宾团队",
-        "file": "images/beijing-2008/20.webp",
+        "file": "images/beijing-2008/20.webp?v=1444b4a31c",
         "thumb": "images/beijing-2008/20-thumb.webp"
       },
       {
         "caption": "场馆志愿者轮班休息",
-        "file": "images/beijing-2008/21.webp",
+        "file": "images/beijing-2008/21.webp?v=9efabd30c9",
         "thumb": "images/beijing-2008/21-thumb.webp"
       },
       {

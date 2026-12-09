@@ -109,7 +109,7 @@ async function load() {
   loading = true;
   status.textContent = '正在读取相册…';
   try {
-    const response = await fetch(mediaURL('albums.json'));
+    const response = await fetch(mediaURL('albums.json'), { cache: 'no-cache' });
     if (!response.ok) throw new Error('读取相册失败');
     const catalog = await response.json();
     albums = catalog.sort((first, second) => second.year - first.year);
