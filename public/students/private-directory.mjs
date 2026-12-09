@@ -10,6 +10,14 @@ async function fileFor(id) {
 
 const asMap = value => new Map(value.map(([id,...fields])=>[id,fields]));
 
+export const privateStudentLabels = Object.freeze(['身份证号','出生日期','联系电话']);
+
+export function privateStudentFields(values) {
+  return privateStudentLabels.map((label,index)=>[
+    label,String(values?.[index] ?? '').trim() || '在校名录未登记',
+  ]);
+}
+
 export function createPrivateDirectory(base) {
   let key;
   let generation = 0;
@@ -60,6 +68,13 @@ export function createPrivateDirectory(base) {
       buckets.set(file,Promise.resolve(asMap(decoded.value)));
       key = decoded.key;
       return true;
+    },
+    async forStudent(id) {
+      const opening = generation;
+      const file = await fileFor(id);
+      const rows = await read(file);
+      if (opening!==generation) throw Error('敏感资料已锁定。');
+      return rows.get(id);
     },
     async forStudents(ids) {
       const files = await Promise.all(ids.map(fileFor));

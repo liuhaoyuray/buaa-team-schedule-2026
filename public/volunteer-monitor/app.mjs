@@ -1,6 +1,6 @@
 import {chinaDate, dayKey, sharedRecord, recordRange} from './shared-model.mjs?v=2';
 import {readMonitorData, unlockMonitorData} from './access.mjs';
-import {createPrivateDirectory} from '../students/private-directory.mjs';
+import {createPrivateDirectory,privateStudentFields} from '../students/private-directory.mjs?v=2';
 import {departmentText} from '../students/directory-model.mjs';
 
 const root = document.getElementById('volunteer-monitorView');
@@ -74,11 +74,13 @@ function init(root) {
     if (!member.student || !privateDirectory.unlocked) return;
     const id = member.student.id;
     try {
-      const {fields:read,failed} = await privateDirectory.forStudents([id]);
+      const values = await privateDirectory.forStudent(id);
       if (request!==studentRequest || !get('student').open) return;
-      if (failed.has(id)) throw Error('暂时无法读取敏感资料。');
-      const [certificate,birth,phone] = read.get(id) || [];
-      profileFields(fields,[['身份证号',certificate],['出生日期',birth],['联系电话',phone]]);
+      if (!values) {
+        status.textContent = '在校名录暂未找到该学号的敏感资料。';
+        return;
+      }
+      profileFields(fields,privateStudentFields(values));
       fields.hidden = false;
     } catch {
       if (request===studentRequest) status.textContent = '暂时无法读取敏感资料。';
@@ -124,15 +126,18 @@ function init(root) {
     const info = member.info || {};
     const school = member.student;
     profileFields(get('student-fields'),[
-      ['志愿者编号',info.number],
-      ...(school ? [['学号',school.id],['系号',departmentText(profile.code)],['学院／书院',school.college],
-        ['培养层次',profile.stage],['入学年级',profile.year && profile.year+'级'],['专业',profile.major],
-        ['学习方式',profile.mode]] : []),
-      ['性别',profile.sex || gender(info.gender)],['志愿北京年龄',info.age],['加入团体时间',info.joinedAt],
-      ['本团体时长（小时）',info.groupHours],['明细采集时间',time(info.checkedAt)],
+      ['志愿者编号',info.number],['志愿北京年龄',info.age],['明细采集时间',time(info.checkedAt)],
+      ...(!profile.sex && info.gender ? [['志愿北京性别',gender(info.gender)]] : []),
+    ]);
+    get('school-profile').hidden = !school;
+    get('school-status').hidden = Boolean(school);
+    profileFields(get('school-fields'),school ? [
+      ['学号',school.id],['系号',departmentText(profile.code)],['学院／书院',school.college],
+      ['培养层次',profile.stage],['入学年级',profile.year && profile.year+'级'],
+      ['专业',profile.major],['性别',profile.sex],['学习方式',profile.mode],
       ...(['硕士生','博士生'].includes(profile.stage) ? [['专业代码',profile.majorCode],['学科门类',profile.discipline],
         ['学制',profile.programYears],['入学年月',profile.admissionMonth],['学位类型',profile.degreeType],['培养方式',profile.training]] : []),
-    ]);
+    ] : []);
     get('student-year').replaceChildren(new Option('全部年份',''));
     get('student-rows').replaceChildren();
     get('student-empty').hidden = true;

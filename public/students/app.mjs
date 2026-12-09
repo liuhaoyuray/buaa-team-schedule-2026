@@ -1,12 +1,11 @@
 import {validateRoster} from './model.mjs';
 import {buildStudentIndex, departmentText, matchesStudentPrivate, queryStudentIndex, studentFilterOptions, studentSourceLabels} from './directory-model.mjs?v=4';
-import {createPrivateDirectory} from './private-directory.mjs';
+import {createPrivateDirectory,privateStudentFields,privateStudentLabels} from './private-directory.mjs?v=2';
 
 const $ = id => document.getElementById(id);
 const selectorIds = ['query','unit','stage','year','major','sex','mode','source','discipline','degreeType','training','programYears','admissionMonth'];
 const numberFormat = new Intl.NumberFormat('zh-CN');
 const privateDirectory = createPrivateDirectory(import.meta.url);
-const privateLabels = ['身份证号','出生日期','联系电话'];
 const graduateLabels = [
   ['专业代码','majorCode'],['学科门类','discipline'],['学制','programYears'],
   ['入学年月','admissionMonth'],['学位类型','degreeType'],['培养方式','training'],
@@ -100,7 +99,7 @@ function renderPage({resetScroll=false} = {}) {
     if (includeSource) cell(row,studentSourceLabels[student.source]);
     if (privateDirectory.unlocked) {
       const sensitive = student.source==='current'?'读取中…':'未提供';
-      const cells = privateLabels.map(()=>cell(row,sensitive,'secret-number'));
+      const cells = privateStudentLabels.map(()=>cell(row,sensitive,'secret-number'));
       if (student.source==='current') privateCells.set(student.id,cells);
     }
     list.append(row);
@@ -189,11 +188,13 @@ async function showDetailPrivate(student) {
   }
   status.textContent = '正在读取敏感资料…';
   try {
-    const {fields,failed} = await privateDirectory.forStudents([student.id]);
+    const values = await privateDirectory.forStudent(student.id);
     if (revision!==detailRevision || !modal.open) return;
-    if (failed.has(student.id)) throw Error('暂时无法读取敏感资料。');
-    const values = fields.get(student.id) || [];
-    details($('detail-private-fields'),privateLabels.map((label,i)=>[label,values[i]]));
+    if (!values) {
+      status.textContent = '在校名录暂未找到该学号的敏感资料。';
+      return;
+    }
+    details($('detail-private-fields'),privateStudentFields(values));
     $('detail-private-fields').hidden = false;
     status.textContent = '';
   } catch {
