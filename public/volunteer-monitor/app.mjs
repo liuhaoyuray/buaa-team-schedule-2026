@@ -3,7 +3,7 @@ import {readMonitorData, unlockMonitorData} from './access.mjs';
 import {createPrivateDirectory,privateStudentFields} from '../students/private-directory.mjs?v=2';
 import {departmentText} from '../students/directory-model.mjs?v=6';
 import {validateRoster} from '../students/model.mjs';
-import {buildMonitorDirectory} from './directory.mjs?v=2';
+import {buildMonitorDirectory} from './directory.mjs?v=3';
 
 const root = document.getElementById('volunteer-monitorView');
 if (root) init(root);

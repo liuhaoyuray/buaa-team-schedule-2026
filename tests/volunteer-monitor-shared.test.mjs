@@ -90,6 +90,7 @@ test('the monitor starts from all current school IDs and attaches only verified 
   assert.equal(byStudent.get('20240001').name,'同名学生');
   assert.equal(byStudent.get('20240001').student.college,'示例学院');
   assert.equal(byStudent.get('20240001').hours,15);
+  assert.equal(byStudent.get('20240001').volunteerLabel,'');
   assert.equal(byStudent.get('20240002').hours,undefined);
   assert.equal(byStudent.get('20240003').volunteerLabel,'00987654');
   assert.equal(byStudent.get('20240003').count,undefined);

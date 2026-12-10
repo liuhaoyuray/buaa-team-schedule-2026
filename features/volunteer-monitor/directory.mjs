@@ -18,7 +18,7 @@ export function buildMonitorDirectory(roster, departments, graduateProfiles, vol
     return {
       ...records,info,profile,
       name:profile.name,student:{id:profile.id,college:profile.college},
-      volunteerLabel:info?.number || volunteerNumberLabel(profile),
+      volunteerLabel:volunteerStatus ? volunteerNumberLabel(profile) : info?.number || '',
     };
   });
   return {students,byVolunteer:new Map(students.filter(row=>row.uid).map(row=>[row.uid,row]))};
