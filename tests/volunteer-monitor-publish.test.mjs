@@ -4,7 +4,7 @@ import { createMonitorProtection } from '../scripts/volunteer-monitor-protection
 import { buildVolunteerCampusScope } from '../features/volunteer-monitor/campus-scope.mjs';
 import { planVolunteerMonitorView } from '../features/volunteer-monitor/view-model.mjs';
 import { mergeMonitorBatch, publishGroup } from '../features/volunteer-monitor/publish-model.mjs';
-import { monitorDigest, publishMonitorBatch } from '../features/volunteer-monitor/publish-api.mjs';
+import { monitorDigest, monitorGitHubRequest, publishMonitorBatch } from '../features/volunteer-monitor/publish-api.mjs';
 
 const first = '2026-11-11T00:00:00Z';
 const second = '2026-11-12T00:00:00Z';
@@ -183,4 +183,17 @@ test('publication remerges on a concurrent push and commits only encrypted monit
   assert.equal(view.unlinked,undefined);
   assert.equal(final.members.length,2);
   for (const file of staged) assert.ok(file.path===protectedArchive || file.path.startsWith('public/volunteer-monitor/'));
+});
+
+test('a transient blob upload timeout retries the same content-addressed request', async () => {
+  const seen = [];
+  const data = {content:'cGF5bG9hZA==',encoding:'base64'};
+  const github = monitorGitHubRequest('fixture',async (url, options)=>{
+    seen.push([url,options.method,options.body]);
+    if (seen.length===1) throw new DOMException('signal timed out','TimeoutError');
+    return Response.json({sha:'1'.repeat(40)});
+  });
+  assert.deepEqual(await github('/git/blobs',{method:'POST',data}),{sha:'1'.repeat(40)});
+  assert.equal(seen.length,2);
+  assert.deepEqual(seen[0],seen[1]);
 });

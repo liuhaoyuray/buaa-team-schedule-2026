@@ -39,29 +39,52 @@ function toBase64(bytes) {
 
 export function monitorGitHubRequest(token, request = fetch) {
   return async function github(endpoint, {method='GET',data,raw=false} = {}) {
-    const response = await request(repository+endpoint,{
-      method,headers:{
-        Accept:raw?'application/vnd.github.raw+json':'application/vnd.github+json',
-        Authorization:'Bearer '+token,'X-GitHub-Api-Version':'2022-11-28',
-        ...(data?{'Content-Type':'application/json'}:{}),
-      },body:data?JSON.stringify(data):undefined,cache:'no-store',credentials:'omit',redirect:'error',
-      signal:AbortSignal.timeout(60000),
-    });
-    if (!response.ok) {
-      const messages = {
-        401:'GitHub 写入令牌无效或已过期。',
-        403:'GitHub 拒绝访问。请核对令牌对该仓库的 Contents 读写权限。',
-        404:'GitHub 上的文件不可读，请核对仓库权限。',
-        429:'GitHub 暂时限制了请求频率，请稍后重试。',
-      };
-      if (response.status===403 && response.headers.get('x-ratelimit-remaining')==='0') {
-        throw Error(messages[429]);
+    const uploadingBlob = method==='POST' && endpoint==='/git/blobs';
+    const timeout = uploadingBlob ? 180000 : 90000;
+    const maxAttempts = method==='GET' || uploadingBlob ? 2 : 1;
+    const body = data ? JSON.stringify(data) : undefined;
+    for (let attempt=1; ; attempt++) {
+      try {
+        const response = await request(repository+endpoint,{
+          method,headers:{
+            Accept:raw?'application/vnd.github.raw+json':'application/vnd.github+json',
+            Authorization:'Bearer '+token,'X-GitHub-Api-Version':'2022-11-28',
+            ...(data?{'Content-Type':'application/json'}:{}),
+          },body,cache:'no-store',credentials:'omit',redirect:'error',
+          signal:AbortSignal.timeout(timeout),
+        });
+        if (!response.ok) {
+          const messages = {
+            401:'GitHub 写入令牌无效或已过期。',
+            403:'GitHub 拒绝访问。请核对令牌对该仓库的 Contents 读写权限。',
+            404:'GitHub 上的文件不可读，请核对仓库权限。',
+            429:'GitHub 暂时限制了请求频率，请稍后重试。',
+          };
+          if (response.status===403 && response.headers.get('x-ratelimit-remaining')==='0') {
+            throw Error(messages[429]);
+          }
+          const error = Error(messages[response.status] || 'GitHub 提交失败（'+response.status+'）。');
+          error.status = response.status;
+          error.temporary = [408,500,502,503,504].includes(response.status);
+          if (error.temporary) await response.body?.cancel().catch(()=>{});
+          throw error;
+        }
+        return raw ? new Uint8Array(await response.arrayBuffer()) : await response.json();
+      } catch (cause) {
+        const timedOut = cause.name==='TimeoutError' || cause.name==='AbortError';
+        const networkError = cause instanceof TypeError;
+        const temporary = timedOut || networkError || cause.temporary;
+        if (temporary && attempt<maxAttempts) {
+          await new Promise(resolve=>setTimeout(resolve,750));
+          continue;
+        }
+        if (!timedOut && !networkError) throw cause;
+        const action = uploadingBlob ? '上传时长数据' : method==='GET' ? '读取线上数据' : '提交发布版本';
+        const error = Error('GitHub '+action+(timedOut ? '超时' : '时网络中断')+'。已采集数据可直接重试同步。',{cause});
+        error.temporary = true;
+        throw error;
       }
-      const error = Error(messages[response.status] || 'GitHub 提交失败（'+response.status+'）。');
-      error.status = response.status;
-      throw error;
     }
-    return raw ? new Uint8Array(await response.arrayBuffer()) : response.json();
   };
 }
 
@@ -116,21 +139,23 @@ export async function publishMonitorBatch({batch,password,github,progress=()=>{}
     for (const [name,rows] of prepared.records) {
       if (!oldNames.has(name)) writes.push([publicDirectory+'records/'+name,'records/'+name,rows]);
     }
-    progress('正在加密并提交 '+stats.updated+' 人的时长明细…');
+    progress('正在加密并上传 '+stats.updated+' 人的时长明细（0/'+writes.length+' 个文件）…');
     const tree = [];
-    for (let offset=0;offset<writes.length;offset+=4) {
-      tree.push(...await Promise.all(writes.slice(offset,offset+4).map(async ([path,name,value])=>{
+    for (let offset=0;offset<writes.length;offset+=2) {
+      tree.push(...await Promise.all(writes.slice(offset,offset+2).map(async ([path,name,value])=>{
         const bytes = await encodeMonitorBytes(name,value,salt,passwordKey);
         const {sha:blobSha} = await github('/git/blobs',{method:'POST',data:{content:toBase64(bytes),encoding:'base64'}});
         if (!sha.test(blobSha)) throw Error('GitHub 未返回有效的文件版本。');
         return {path,mode:'100644',type:'blob',sha:blobSha};
       })));
+      progress('正在上传时长明细（'+tree.length+'/'+writes.length+' 个文件）…');
     }
     for (const name of oldNames) {
       if (chunkName.test(name) && !retained.has(name)) {
         tree.push({path:publicDirectory+'records/'+name,mode:'100644',type:'blob',sha:null});
       }
     }
+    progress('时长文件上传完成，正在提交发布版本…');
     const newTree = await github('/git/trees',{method:'POST',data:{base_tree:base.tree.sha,tree}});
     const commit = await github('/git/commits',{method:'POST',data:{
       message:'同步学生志愿时长监控',tree:newTree.sha,parents:[head],
@@ -139,10 +164,10 @@ export async function publishMonitorBatch({batch,password,github,progress=()=>{}
       await github('/git/refs/heads/main',{method:'PATCH',data:{sha:commit.sha,force:false}});
       return {stats,capturedAt:snapshot.capturedAt,key:passwordKey};
     } catch (error) {
-      if (![409,422].includes(error.status) || attempt===2) throw error;
+      if (![409,422].includes(error.status) && !error.temporary) throw error;
       const {object} = await github('/git/ref/heads/main');
       if (object.sha===commit.sha) return {stats,capturedAt:snapshot.capturedAt,key:passwordKey};
-      if (object.sha===head) throw error;
+      if (attempt===2 || (object.sha===head && !error.temporary)) throw error;
     }
   }
 }
