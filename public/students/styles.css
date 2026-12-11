@@ -1,5 +1,5 @@
 :root {
-  font: 14px/1.52 system-ui, "Microsoft YaHei", sans-serif;
+  font: 14px/1.52 var(--glass-font, system-ui, sans-serif);
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }

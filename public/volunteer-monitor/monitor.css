@@ -1,4 +1,4 @@
-.monitor-page { margin: 0; min-height: 100dvh; font: 14px/1.55 system-ui, "Microsoft YaHei", sans-serif; }
+.monitor-page { margin: 0; min-height: 100dvh; font: 14px/1.55 var(--glass-font, system-ui, sans-serif); }
 .monitor-page *, .monitor-page *::before, .monitor-page *::after { box-sizing: border-box; }
 .monitor-page main { width: 100%; max-width: 1500px; margin: 0 auto; padding: clamp(18px, 4vw, 46px) clamp(12px, 3vw, 42px) 36px; }
 .monitor-page main:has(#vm-access:not([hidden])) { max-width: 500px; padding-top: clamp(40px, 13vh, 125px); }
