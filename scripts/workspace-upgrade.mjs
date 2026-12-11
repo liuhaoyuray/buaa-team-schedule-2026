@@ -36,7 +36,7 @@ export async function applyWorkspaceUpgrade(root,template,app){
  template=template.replace('<div class="results" id="results">',block('QUERY',query)+'<div class="results" id="results">');
  template=template.replace('<div class="results" id="results"></div>','<div class="results" id="results"></div>'+block('PAGER','<div id="wsPagination" class="ws-pagination" aria-label="查询结果分页"></div>'));
  template=template.replace('<script>/*__DATA__*/</script>',block('DIALOGS',dialogs)+'<script>/*__DATA__*/</script>');
- template=template.replace('</head>',block('VOLUNTEERASSETS','<link rel="stylesheet" href="students/directory-ui.css"><link rel="stylesheet" href="volunteer-monitor/monitor.css?v=7"><script type="module" src="volunteer-monitor/app.mjs?v=10"></script>')+'<style id="buaa-workspace-style">\n'+css+'\n</style>\n</head>');
+ template=template.replace('</head>',block('VOLUNTEERASSETS','<link rel="stylesheet" href="students/directory-ui.css"><link rel="stylesheet" href="volunteer-monitor/monitor.css?v=7"><script type="module" src="volunteer-monitor/app.mjs?v=11"></script>')+'<style id="buaa-workspace-style">\n'+css+'\n</style>\n</head>');
  app=app.replace(/\n\/\* WORKSPACE_UPGRADE_START \*\/[\s\S]*?\/\* WORKSPACE_UPGRADE_END \*\//g,'');
  const studentsTitle='"students":["学生信息查询","浏览并筛选在校学生名录。"],';
  app=app.includes('"students":[')
@@ -73,7 +73,7 @@ export async function applyWorkspaceUpgrade(root,template,app){
  await fs.copyFile(path.join(root,'features/office/colleges.json'),path.join(studentTarget,'college-codes.json'));
  const monitorTarget=path.join(root,'public/volunteer-monitor');
  await fs.mkdir(monitorTarget,{recursive:true});
- for(const name of ['index.html','monitor.css','app.mjs','directory.mjs','model.mjs','shared-model.mjs','findings-worker.mjs','access.mjs','campus-scope.mjs','view-model.mjs','publish.html','publish.css','publish.mjs','publish-api.mjs','publish-model.mjs','device-publish-token.mjs'])await fs.copyFile(path.join(root,'features/volunteer-monitor',name),path.join(monitorTarget,name));
+ for(const name of ['index.html','monitor.css','app.mjs','directory.mjs','model.mjs','shared-model.mjs','findings-worker.mjs','access.mjs','record-files.mjs','campus-scope.mjs','view-model.mjs','publish.html','publish.css','publish.mjs','publish-api.mjs','publish-model.mjs','device-publish-token.mjs'])await fs.copyFile(path.join(root,'features/volunteer-monitor',name),path.join(monitorTarget,name));
  const rosterTarget=path.join(root,'public/teaching-roster');
  await fs.mkdir(rosterTarget,{recursive:true});
  for(const name of ['index.html','roster.css','roster.js','data.json']){

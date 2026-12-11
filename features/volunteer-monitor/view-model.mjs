@@ -44,7 +44,7 @@ export async function planVolunteerMonitorView(snapshot, scope, previous, digest
   const records = new Map();
   for (const [key,rows] of chunks) {
     rows.sort(([uidA],[uidB])=>byName(uidA,uidB));
-    const hash = await digest(JSON.stringify(rows)+'\n');
+    const hash = await digest('record-packs-v1\n'+JSON.stringify(rows)+'\n');
     const name = key+'-'+hash.slice(0,16)+'.bin';
     names.set(key,name);
     records.set(name,rows);
@@ -58,7 +58,9 @@ export async function planVolunteerMonitorView(snapshot, scope, previous, digest
   const index = {
     version:1,capturedAt:snapshot.capturedAt,schoolDate:scope.schoolDate,students,metadata,years:[...years],
     chunks:Object.fromEntries(names),
-    previousFiles,changes:snapshot.changes.filter(row=>matched.has(row[0])),
+    previousFiles,recordBlocks:Object.fromEntries(Object.entries(previous?.recordBlocks || {})
+      .filter(([name])=>activeFiles.has(name) || previousFiles.includes(name))),
+    changes:snapshot.changes.filter(row=>matched.has(row[0])),
   };
   return {index, records};
 }

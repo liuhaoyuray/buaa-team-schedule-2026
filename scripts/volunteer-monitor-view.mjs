@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { monitorChunkNames, planVolunteerMonitorView } from '../features/volunteer-monitor/view-model.mjs';
+import { packMonitorRecords } from '../features/volunteer-monitor/record-files.mjs';
 
 export async function writeVolunteerMonitorView(snapshot, scope, output, protection, profiles) {
   const base = path.join(output,'records');
@@ -15,8 +16,10 @@ export async function writeVolunteerMonitorView(snapshot, scope, output, protect
   const {index,records} = await planVolunteerMonitorView(snapshot,scope,previous,digest,profiles);
   const stored = new Set([...monitorChunkNames(previous),...(previous?.previousFiles || [])]);
   for (const [name,rows] of records) {
-    if (stored.has(name) && await fs.access(path.join(base,name)).then(()=>true,()=>false)) continue;
-    await fs.writeFile(path.join(base,name),protection.encode('records/'+name,rows));
+    if (stored.has(name) && index.recordBlocks[name] && await fs.access(path.join(base,name)).then(()=>true,()=>false)) continue;
+    const pack = await packMonitorRecords(name,rows,protection.encode);
+    index.recordBlocks[name] = pack.blocks;
+    await fs.writeFile(path.join(base,name),pack.bytes);
   }
   await fs.writeFile(indexPath,protection.encode('directory.bin',index));
   // Keep the previous release available for tabs that already loaded its index.

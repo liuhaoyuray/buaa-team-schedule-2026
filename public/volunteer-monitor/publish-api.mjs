@@ -1,6 +1,7 @@
 import { decryptMonitorData, monitorDataKey } from './access.mjs';
 import { mergeMonitorBatch } from './publish-model.mjs?v=6';
-import { monitorChunkNames, planVolunteerMonitorView } from './view-model.mjs?v=4';
+import { monitorChunkNames, planVolunteerMonitorView } from './view-model.mjs?v=5';
+import { packMonitorRecords } from './record-files.mjs?v=1';
 
 const repository = 'https://api.github.com/repos/liuhaoyuray/buaa-team-schedule-2026';
 const archivePath = '.sync/volunteer-monitor-snapshot.bin';
@@ -133,23 +134,29 @@ export async function publishMonitorBatch({batch,password,github,progress=()=>{}
     });
     const oldNames = new Set([...monitorChunkNames(index),...(index.previousFiles || [])]);
     const retained = new Set([...prepared.records.keys(),...prepared.index.previousFiles]);
-    const writes = [[archivePath,'snapshot.bin',snapshot],
-      [publicDirectory+'directory.bin','directory.bin',prepared.index],
-      [publicDirectory+'campus-scope.bin','campus-scope.bin',scope]];
-    for (const [name,rows] of prepared.records) {
-      if (!oldNames.has(name)) writes.push([publicDirectory+'records/'+name,'records/'+name,rows]);
-    }
-    progress('正在加密并上传 '+stats.updated+' 人的时长明细（0/'+writes.length+' 个文件）…');
+    const encode = (name,value)=>encodeMonitorBytes(name,value,salt,passwordKey);
     const tree = [];
-    for (let offset=0;offset<writes.length;offset+=2) {
-      tree.push(...await Promise.all(writes.slice(offset,offset+2).map(async ([path,name,value])=>{
-        const bytes = await encodeMonitorBytes(name,value,salt,passwordKey);
-        const {sha:blobSha} = await github('/git/blobs',{method:'POST',data:{content:toBase64(bytes),encoding:'base64'}});
-        if (!sha.test(blobSha)) throw Error('GitHub 未返回有效的文件版本。');
-        return {path,mode:'100644',type:'blob',sha:blobSha};
-      })));
-      progress('正在上传时长明细（'+tree.length+'/'+writes.length+' 个文件）…');
+    async function stage(path,bytes) {
+      const {sha:blobSha} = await github('/git/blobs',{method:'POST',data:{content:toBase64(bytes),encoding:'base64'}});
+      if (!sha.test(blobSha)) throw Error('GitHub 未返回有效的文件版本。');
+      tree.push({path,mode:'100644',type:'blob',sha:blobSha});
     }
+    const recordWrites = [...prepared.records].filter(([name])=>!oldNames.has(name) || !prepared.index.recordBlocks[name]);
+    const fileCount = recordWrites.length+3;
+    progress('正在加密并上传 '+stats.updated+' 人的时长明细（0/'+fileCount+' 个文件）…');
+    for (let offset=0;offset<recordWrites.length;offset+=2) {
+      await Promise.all(recordWrites.slice(offset,offset+2).map(async ([name,rows])=>{
+        const pack = await packMonitorRecords(name,rows,encode);
+        prepared.index.recordBlocks[name] = pack.blocks;
+        await stage(publicDirectory+'records/'+name,pack.bytes);
+      }));
+      progress('正在上传时长明细（'+tree.length+'/'+fileCount+' 个文件）…');
+    }
+    await Promise.all([
+      [archivePath,'snapshot.bin',snapshot],
+      [publicDirectory+'directory.bin','directory.bin',prepared.index],
+      [publicDirectory+'campus-scope.bin','campus-scope.bin',scope],
+    ].map(async ([path,name,value])=>stage(path,await encode(name,value))));
     for (const name of oldNames) {
       if (chunkName.test(name) && !retained.has(name)) {
         tree.push({path:publicDirectory+'records/'+name,mode:'100644',type:'blob',sha:null});

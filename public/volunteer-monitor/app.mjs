@@ -1,5 +1,6 @@
 import {chinaDate, dayKey, sharedRecord, recordRange, defaultMonitorLimits, ageFromSchoolBirthDate} from './shared-model.mjs?v=4';
-import {decryptMonitorData, monitorDataBytes, monitorDataKey, readMonitorData} from './access.mjs?v=2';
+import {decryptMonitorData, monitorDataBytes, monitorDataKey} from './access.mjs?v=2';
+import {readMonitorStudentBlock, recordBlockKey} from './record-files.mjs?v=1';
 import {createPrivateDirectory,privateStudentFields} from '../students/private-directory.mjs?v=2';
 import {departmentText} from '../students/directory-model.mjs?v=6';
 import {validateRoster} from '../students/model.mjs';
@@ -114,7 +115,7 @@ function init(root) {
   function renderStudent() {
     if (!student) return;
     const year = get('student-year').value;
-    const records = year ? student.records.filter(row=>dayKey(row.date).startsWith(year+'-')) : student.records;
+    const records = year ? student.records.filter(row=>row.normalizedDate.startsWith(year+'-')) : student.records;
     studentPage = Math.max(0,Math.min(studentPage,Math.ceil(records.length/detailPageSize)-1));
     get('student-total').textContent = student.uid ? format.format(sum(records)) + ' 小时 · ' + format.format(records.length) + ' 条' : '';
     get('student-year').disabled = !student.records.length;
@@ -131,15 +132,20 @@ function init(root) {
   async function readStudentRecords(member) {
     const file = directoryData.chunks[member.uid[0]];
     if (!file) throw Error('个人明细暂不可用，请重新打开。');
-    let pending = detailFiles.get(file);
+    const blocks = directoryData.recordBlocks?.[file];
+    const cacheKey = blocks ? file+'/'+recordBlockKey(member.uid) : file;
+    let pending = detailFiles.get(cacheKey);
     if (!pending) {
-      pending = readMonitorData(import.meta.url,'records/'+file,accessKey)
-        .then(rows=>new Map(rows)).catch(error=>{detailFiles.delete(file);throw error;});
-      detailFiles.set(file,pending);
+      pending = readMonitorStudentBlock(import.meta.url,file,accessKey,blocks,member.uid)
+        .then(rows=>new Map(rows)).catch(error=>{detailFiles.delete(cacheKey);throw error;});
+      detailFiles.set(cacheKey,pending);
     }
     const records = (await pending).get(member.uid);
     if (!records) throw Error('个人明细暂不可用，请重新打开。');
-    return records.map(sharedRecord);
+    return records.map(raw=>{
+      const record = sharedRecord(raw);
+      return {...record,normalizedDate:dayKey(record.date)};
+    });
   }
   async function openStudent(member) {
     const request = ++studentRequest;
@@ -166,7 +172,7 @@ function init(root) {
     get('student-rows').replaceChildren();
     get('student-empty').hidden = true;
     get('student-count').textContent = '';
-    get('student-total').textContent = member.uid ? '正在加载个人明细…' : '';
+    get('student-total').textContent = member.uid && member.count!==0 ? '正在加载个人明细…' : '';
     get('student-year').disabled = true;
     get('student-prev').disabled = get('student-next').disabled = true;
     const dialog = get('student');
@@ -176,7 +182,7 @@ function init(root) {
     }
     void showSchoolAge(member,request,schoolAge);
     void showPrivate(member,request);
-    if (!member.uid) {
+    if (!member.uid || member.count===0) {
       student = {...member,records:[]};
       renderStudent();
       return;
@@ -184,9 +190,9 @@ function init(root) {
     try {
       const records = await readStudentRecords(member);
       if (request !== studentRequest) return;
-      records.sort((a,b)=>dayKey(b.date).localeCompare(dayKey(a.date)));
+      records.sort((a,b)=>b.normalizedDate.localeCompare(a.normalizedDate));
       student = {...member,records};
-      const years = [...new Set(records.map(row=>dayKey(row.date).slice(0,4)).filter(Boolean))].sort((a,b)=>b.localeCompare(a));
+      const years = [...new Set(records.map(row=>row.normalizedDate.slice(0,4)).filter(Boolean))].sort((a,b)=>b.localeCompare(a));
       get('student-year').replaceChildren(new Option('全部年份',''),...years.map(year=>new Option(year+' 年',year)));
       renderStudent();
     } catch (error) {
@@ -209,7 +215,7 @@ function init(root) {
     findingError = '';
     const initial = !worker;
     if (initial) {
-      worker = new Worker(new URL('findings-worker.mjs?v=4',import.meta.url),{type:'module'});
+      worker = new Worker(new URL('findings-worker.mjs?v=5',import.meta.url),{type:'module'});
       worker.addEventListener('message',({data})=>{
         if (data.id !== requestId) return;
         cache = data.result;
@@ -222,6 +228,7 @@ function init(root) {
       });
     }
     worker.postMessage({id:++requestId,range,limits,key:accessKey,files:Object.values(directoryData.chunks),
+      blocks:initial ? directoryData.recordBlocks : undefined,
       allowed:initial ? new Set(byVolunteer.keys()) : undefined});
     return null;
   }
