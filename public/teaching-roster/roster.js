@@ -18,7 +18,11 @@ let page = 1;
 let exporting = false;
 
 function normalize(value) {
-  return value.toLowerCase().replace(/[\s·・]+/g, '');
+  return (value ?? '').toLowerCase().replace(/[\s·・]+/g, '');
+}
+
+function dispatchYearLabel(member) {
+  return member.planned ? `计划${member.year}年派出` : `${member.year}年`;
 }
 
 function filteredRoster() {
@@ -42,10 +46,10 @@ function render() {
   const rows = result.map(member => {
     const row = document.createElement('tr');
     const cells = [
-      `第${member.cohort}届 / ${member.year}`,
+      `第${member.cohort}届 / ${dispatchYearLabel(member)}`,
       member.name,
       member.college,
-      `${member.province} ${member.locality}`,
+      [member.province, member.locality].filter(Boolean).join(' '),
       member.organization,
       member.period,
     ];
@@ -110,7 +114,9 @@ async function exportRoster() {
       {header: '服务单位', key: 'organization', width: 37},
       {header: '服务时间', key: 'period', width: 22},
     ];
-    sheet.addRows(rows);
+    sheet.addRows(rows.map(member =>
+      member.planned ? {...member, year: dispatchYearLabel(member)} : member
+    ));
     sheet.views = [{state: 'frozen', ySplit: 1}];
     sheet.autoFilter = 'A1:H' + sheet.rowCount;
     sheet.getRow(1).eachCell(cell => {
@@ -143,13 +149,15 @@ async function load() {
     const response = await fetch(new URL('data.json', import.meta.url));
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     roster = await response.json();
-    const cohorts = [...new Map(roster.map(member => [member.cohort, member.year]))];
-    addOptions(cohort, cohorts.map(([number, year]) => [String(number), `第${number}届（${year}年）`]));
-    const provinces = [...new Set(roster.map(member => member.province))];
+    const cohorts = [...new Map(roster.map(member => [member.cohort, member])).values()];
+    addOptions(cohort, cohorts.map(member =>
+      [String(member.cohort), `第${member.cohort}届（${dispatchYearLabel(member)}）`]
+    ));
+    const provinces = [...new Set(roster.map(member => member.province).filter(Boolean))];
     addOptions(province, provinces.map(value => [value, value]));
     const [latest, earliest] = [cohorts[0], cohorts.at(-1)];
     document.querySelector('#coverage').textContent =
-      `${earliest[1]}—${latest[1]}年 · 第${earliest[0]}至${latest[0]}届 · ${roster.length} 条记录`;
+      `${earliest.year}—${latest.year}年 · 第${earliest.cohort}至${latest.cohort}届 · ${roster.length} 条记录`;
 
     search.addEventListener('input', filterChanged);
     cohort.addEventListener('change', filterChanged);
