@@ -5,6 +5,7 @@ import { applyReimbursementUpgrade } from './reimbursement-upgrade.mjs';
 import { applyWorkspaceShell, applyWorkspaceUpgrade } from './workspace-upgrade.mjs';
 import { applyAwardsUpgrade } from './awards-upgrade.mjs';
 import { applyPlatformUI } from './platform-ui.mjs';
+import { applyWorkspaceGlass } from './workspace-glass.mjs';
 import { writeMemberImport } from './bv2008-members.mjs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -37,6 +38,12 @@ export async function integrateLottery(root){
  ({template,app}=await applyReimbursementUpgrade(root,template,app));
  ({template,app}=await applyDutyConfirmed(root,template,app));
  ({template,app}=await applyWorkspaceShell(root,template,app));
+ await writeMemberImport(root,output);
+ for(const name of ['signature.html','lottery.html']){
+  const dir=name==='signature.html'?'features/office':'features/lottery';
+  await fs.copyFile(path.join(root,dir,name),path.join(output,name));
+ }
+ template=await applyWorkspaceGlass(root,template);
  new vm.Script(app);
  const [data,rawEngine]=await Promise.all(['data.js','engine.js'].map(name=>fs.readFile(path.join(output,name),'utf8')));
  // Uncertain timing with an explicit bounded interval is reserved; an unknown end remains uncertain.
@@ -56,13 +63,12 @@ export async function integrateLottery(root){
  await fs.copyFile(path.join(root,'features/workspace/buaa-emblem.png'),path.join(output,'buaa-emblem.png'));
  await fs.copyFile(path.join(root,'features/platform/workflow.css'),path.join(output,'workflow.css'));
  const generated={'index.template.html':template,'app.js':app,'index.html':html,'engine.js':engine};
- for(const name of ['signature.html','signature.js'])generated[name]=await fs.readFile(path.join(root,'features/office',name),'utf8');
+ generated['signature.js']=await fs.readFile(path.join(root,'features/office/signature.js'),'utf8');
  generated['signature-colleges.json']=await fs.readFile(path.join(root,'features/office/colleges.json'),'utf8');
- for(const name of ['lottery.html','lottery-embed.css','lottery-embed.js','lottery-session.js'])generated[name]=await fs.readFile(path.join(feature,name),'utf8');
+ for(const name of ['lottery-embed.css','lottery-embed.js','lottery-session.js'])generated[name]=await fs.readFile(path.join(feature,name),'utf8');
  for(const [name,content] of Object.entries(generated)){
   const filename=path.join(output,name);
   if(await fs.readFile(filename,'utf8').catch(()=>null)!==content)await fs.writeFile(filename,content);
  }
- await writeMemberImport(root,output);
  return {people:64,departments:{'志愿者工作部':35,'社会实践部':29}};
 }
