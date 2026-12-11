@@ -5,12 +5,12 @@ export function monitorChunkNames(index) {
   return [...Object.values(index?.chunks || {}),...Object.values(index?.unlinkedChunks || {})];
 }
 
-export async function planVolunteerMonitorView(snapshot, scope, previous, digest, {roster,departments=[],graduateProfiles={}}={}) {
+export async function planVolunteerMonitorView(snapshot, scope, previous, digest, {roster,departments=[]}={}) {
   const matched = new Map(scope.students.map(([uid,id,college])=>[uid,{id,college}]));
   const ids = new Set(scope.students.map(row=>row[1]));
   const profiles = roster ? buildStudentIndex({
-    records:roster.records.filter(row=>ids.has(row[0])),profiles:roster.profiles,
-  },departments,graduateProfiles) : [];
+    records:roster.records.filter(row=>ids.has(row[0])),
+  },departments) : [];
   const order = new Map(profiles.map(({id},index)=>[id,index]));
   const members = snapshot.members.filter(([uid])=>matched.has(uid));
   const sourceNames = new Map(members.map(([uid,name])=>[uid,name]));
@@ -25,7 +25,7 @@ export async function planVolunteerMonitorView(snapshot, scope, previous, digest
   const chunks = new Map();
   const years = new Set();
   const students = [], metadata = {};
-  for (const [uid,name,age,checkedAt,rows,info] of sorted) {
+  for (const [uid,,,checkedAt,rows,info] of sorted) {
     const student = matched.get(uid);
     const key = uid[0];
     if (!chunks.has(key)) chunks.set(key,[]);
@@ -36,8 +36,9 @@ export async function planVolunteerMonitorView(snapshot, scope, previous, digest
       const date = dayKey(row[1]);
       if (date) years.add(Number(date.slice(0,4)));
     }
-    metadata[uid] = {...info,age,checkedAt};
-    students.push([uid,name,student.id,student.college,rows.length,hours]);
+    metadata[uid] = {number:info?.number,gender:info?.gender,checkedAt};
+    // Keep the index layout for older tabs. The school roster supplies names and colleges.
+    students.push([uid,'',student.id,'',rows.length,hours]);
   }
   const names = new Map();
   const records = new Map();
@@ -55,7 +56,7 @@ export async function planVolunteerMonitorView(snapshot, scope, previous, digest
   const sameScope = previous?.students?.every(([uid])=>matched.has(uid));
   const previousFiles = sameScope ? lastRelease.filter(name=>!activeFiles.has(name) && !/^u[0-9a-f]-/.test(name)) : [];
   const index = {
-    version:1,capturedAt:snapshot.capturedAt,schoolDate:scope.schoolDate,students,metadata,profiles,years:[...years],
+    version:1,capturedAt:snapshot.capturedAt,schoolDate:scope.schoolDate,students,metadata,years:[...years],
     chunks:Object.fromEntries(names),
     previousFiles,changes:snapshot.changes.filter(row=>matched.has(row[0])),
   };

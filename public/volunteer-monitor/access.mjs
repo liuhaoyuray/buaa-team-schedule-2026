@@ -1,7 +1,7 @@
 export const monitorKeyIterations = 600000;
 const monitorEncoding = new TextEncoder();
 
-async function monitorDataBytes(base, name, options) {
+export async function monitorDataBytes(base, name, options) {
   const response = await fetch(new URL(name,base),options);
   if (!response.ok) throw Error('监控数据暂不可用。');
   const bytes = new Uint8Array(await response.arrayBuffer());

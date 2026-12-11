@@ -73,7 +73,9 @@ test('new hours are published only with unique campus matching evidence',async()
   assert.equal(snapshot.members.find(row=>row[0]===newId)[4][0][6],'示例备注');
   const {index,records:chunks} = await planVolunteerMonitorView(snapshot,scope,null,monitorDigest,{roster});
   assert.equal(index.metadata[blank],undefined);
-  assert.equal(index.profiles.find(profile=>profile.id==='02600003').year,2026);
+  assert.equal(index.profiles,undefined);
+  assert.deepEqual(index.metadata[newId],{number:'0002',gender:undefined,checkedAt:second});
+  assert.ok(index.students.some(row=>row[0]===newId && row[2]==='02600003' && row[4]===1));
   assert.ok([...chunks.values()].every(rows=>rows.every(([uid])=>uid!==blank)));
   const duplicate = await mergeMonitorBatch(previous,roster,{group,members:[
     batch.members[1],['same-claim','陈三',second,records,{number:'0004',studentId:'02600003'}],

@@ -52,13 +52,10 @@ export async function refreshProtectedMonitorRoster(root, password) {
 
 async function writeProtectedMonitorViews(root, snapshot, protection) {
   const roster = JSON.parse(await fs.readFile(path.join(root,'features/students/roster.json'),'utf8'));
-  const [departments,graduateProfiles] = await Promise.all([
-    fs.readFile(path.join(root,'public/students/college-codes.json'),'utf8').then(JSON.parse),
-    fs.readFile(path.join(root,'features/students/graduate-profiles.json'),'utf8').then(JSON.parse),
-  ]);
+  const departments = JSON.parse(await fs.readFile(path.join(root,'public/students/college-codes.json'),'utf8'));
   const scope = buildVolunteerCampusScope(snapshot,roster);
   const output = path.join(root,'public/volunteer-monitor');
-  await writeVolunteerMonitorView(snapshot,scope,output,protection,{roster,departments,graduateProfiles});
+  await writeVolunteerMonitorView(snapshot,scope,output,protection,{roster,departments});
   await fs.writeFile(path.join(output,'campus-scope.bin'),protection.encode('campus-scope.bin',scope));
   return scope;
 }

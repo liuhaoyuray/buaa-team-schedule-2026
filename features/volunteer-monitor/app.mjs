@@ -1,5 +1,5 @@
 import {chinaDate, dayKey, sharedRecord, recordRange, defaultMonitorLimits, ageFromSchoolBirthDate} from './shared-model.mjs?v=4';
-import {readMonitorData, unlockMonitorData} from './access.mjs';
+import {decryptMonitorData, monitorDataBytes, monitorDataKey, readMonitorData} from './access.mjs?v=2';
 import {createPrivateDirectory,privateStudentFields} from '../students/private-directory.mjs?v=2';
 import {departmentText} from '../students/directory-model.mjs?v=6';
 import {validateRoster} from '../students/model.mjs';
@@ -29,7 +29,7 @@ function init(root) {
   const schoolDirectoryUrl = new URL('../students/index.html',import.meta.url);
   const privateDirectory = createPrivateDirectory(schoolDirectoryUrl);
   const schoolAgeDirectory = createPrivateDirectory(schoolDirectoryUrl);
-  let schoolAgeReady;
+  let schoolAgeReady, dashboardRequest, graduateProfilesRequest;
   const gender = value=>({1:'男',2:'女',3:'未知'}[value] || value);
   const detailFiles = new Map();
   const detailPageSize = 25;
@@ -156,13 +156,12 @@ function init(root) {
     ]);
     const schoolAge = node('span','—');
     schoolAge.id = 'vm-school-age';
-    profileFields(get('school-fields'),[
+    const schoolFields = [
       ['学号',school.id],['系号',departmentText(profile.code)],['学院／书院',school.college],
       ['培养层次',profile.stage],['入学年级',profile.year && profile.year+'级'],
       ['专业',profile.major],['性别',profile.sex],['年龄',schoolAge],['学习方式',profile.mode],
-      ...(['硕士生','博士生'].includes(profile.stage) ? [['专业代码',profile.majorCode],['学科门类',profile.discipline],
-        ['学制',profile.programYears],['入学年月',profile.admissionMonth],['学位类型',profile.degreeType],['培养方式',profile.training]] : []),
-    ]);
+    ];
+    profileFields(get('school-fields'),schoolFields);
     get('student-year').replaceChildren(new Option('全部年份',''));
     get('student-rows').replaceChildren();
     get('student-empty').hidden = true;
@@ -172,6 +171,9 @@ function init(root) {
     get('student-prev').disabled = get('student-next').disabled = true;
     const dialog = get('student');
     if (!dialog.open) dialog.showModal();
+    if (profile.stage==='硕士生' || profile.stage==='博士生') {
+      void showGraduateProfile(school.id,schoolFields,request);
+    }
     void showSchoolAge(member,request,schoolAge);
     void showPrivate(member,request);
     if (!member.uid) {
@@ -324,18 +326,46 @@ function init(root) {
     return response.json();
   }
 
-  async function load(password) {
-    const [{key,value:source},rawRoster,departments,graduate,volunteer] = await Promise.all([
-      unlockMonitorData(import.meta.url,'directory.bin',password),
-      schoolFile('roster.json'),schoolFile('college-codes.json'),
-      schoolFile('graduate-profiles.json').catch(()=>null),schoolFile('volunteer-status.json').catch(()=>null),
+  async function showGraduateProfile(id,fields,request) {
+    graduateProfilesRequest ||= schoolFile('graduate-profiles.json').catch(()=>{
+      graduateProfilesRequest = null;
+      return null;
+    });
+    const graduate = await graduateProfilesRequest;
+    if (request!==studentRequest || !get('student').open) return;
+    const [majorCode='',discipline='',programYears='',admissionMonth='',degreeType='',training=''] =
+      graduate?.version===1 ? graduate.profiles?.[id] || [] : [];
+    profileFields(get('school-fields'),[...fields,['专业代码',majorCode],['学科门类',discipline],
+      ['学制',programYears],['入学年月',admissionMonth],['学位类型',degreeType],['培养方式',training]]);
+  }
+
+  function prepareDashboard() {
+    if (dashboardRequest && Date.now()-dashboardRequest.startedAt<60000) return dashboardRequest;
+    const encrypted = monitorDataBytes(import.meta.url,'directory.bin',{cache:'no-cache'});
+    const school = Promise.all([
+      schoolFile('roster.current.json').catch(()=>schoolFile('roster.json')),
+      schoolFile('college-codes.json'),schoolFile('volunteer-status.json').catch(()=>null),
     ]);
+    const request = {startedAt:Date.now(),encrypted,school};
+    dashboardRequest = request;
+    void Promise.all([encrypted,school]).catch(()=>{
+      if (dashboardRequest===request) dashboardRequest = undefined;
+    });
+    return request;
+  }
+
+  async function load(password) {
+    const {encrypted,school} = prepareDashboard();
+    const unlocked = encrypted.then(async bytes=>{
+      const key = await monitorDataKey(password,bytes.subarray(0,16),['decrypt']);
+      return {key,value:await decryptMonitorData('directory.bin',bytes,key)};
+    });
+    const [{key,value:source},[rawRoster,departments,volunteer]] = await Promise.all([unlocked,school]);
     if (source.version!==1 || !Array.isArray(source.students) || !Array.isArray(source.changes) ||
         !Array.isArray(source.years) || !source.chunks) throw Error('发布格式异常。');
     const roster = validateRoster(rawRoster);
     const registration = volunteer?.version===1 ? volunteer : undefined;
-    const directory = buildMonitorDirectory(roster,departments,graduate?.version===1 ? graduate.profiles : undefined,
-      registration,source);
+    const directory = buildMonitorDirectory(roster,departments,undefined,registration,source);
     ({students,byVolunteer} = directory);
     const summary = summarizeMonitorStudents(students);
     get('total-students').textContent = format.format(summary.total);
@@ -425,6 +455,12 @@ function init(root) {
     }
   });
   render();
+  const prepareOnRoute = ()=>{
+    if (location.hash==='#volunteer-monitor' && !directoryData) prepareDashboard();
+  };
+  window.addEventListener('hashchange',prepareOnRoute);
+  get('password').addEventListener('focus',prepareDashboard);
+  prepareOnRoute();
   get('access-form').addEventListener('submit',async event=>{
     event.preventDefault();
     const field = get('password');

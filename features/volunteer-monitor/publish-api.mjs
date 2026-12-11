@@ -1,6 +1,6 @@
 import { decryptMonitorData, monitorDataKey } from './access.mjs';
 import { mergeMonitorBatch } from './publish-model.mjs?v=6';
-import { monitorChunkNames, planVolunteerMonitorView } from './view-model.mjs?v=3';
+import { monitorChunkNames, planVolunteerMonitorView } from './view-model.mjs?v=4';
 
 const repository = 'https://api.github.com/repos/liuhaoyuray/buaa-team-schedule-2026';
 const archivePath = '.sync/volunteer-monitor-snapshot.bin';
@@ -104,9 +104,9 @@ export async function publishMonitorBatch({batch,password,github,progress=()=>{}
     const {object:{sha:head}} = await github('/git/ref/heads/main');
     if (!sha.test(head)) throw Error('无法读取 GitHub 主分支。');
     const file = path => github('/contents/'+path+'?ref='+head,{raw:true});
-    const [base,archive,directory,rosterBytes,departmentsBytes,graduateBytes] = await Promise.all([
+    const [base,archive,directory,rosterBytes,departmentsBytes] = await Promise.all([
       github('/git/commits/'+head),file(archivePath),file(publicDirectory+'directory.bin'),
-      file('features/students/roster.json'),file('public/students/college-codes.json'),file('features/students/graduate-profiles.json'),
+      file('features/students/roster.json'),file('public/students/college-codes.json'),
     ]);
     if (archive.length<45 || directory.length<45) throw Error('线上监控文件格式异常。');
     const salt = archive.subarray(0,16);
@@ -129,7 +129,7 @@ export async function publishMonitorBatch({batch,password,github,progress=()=>{}
     const {snapshot,stats,scope} = await mergeMonitorBatch(previous,roster,batch,monitorDigest);
     if (!stats.updated && !stats.removed) return {stats};
     const prepared = await planVolunteerMonitorView(snapshot,scope,index,monitorDigest,{
-      roster,departments:parse(departmentsBytes),graduateProfiles:parse(graduateBytes),
+      roster,departments:parse(departmentsBytes),
     });
     const oldNames = new Set([...monitorChunkNames(index),...(index.previousFiles || [])]);
     const retained = new Set([...prepared.records.keys(),...prepared.index.previousFiles]);
