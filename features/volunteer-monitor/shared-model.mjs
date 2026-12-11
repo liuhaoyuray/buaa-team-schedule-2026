@@ -57,7 +57,16 @@ export function recordRange(row, range) {
   return Boolean(date && date >= range.start && date <= range.end);
 }
 
-export function sharedFindings(records, range, kind) {
+export const defaultMonitorLimits = Object.freeze({activity:50,day:10});
+
+export function ageFromSchoolBirthDate(value, today = chinaDate()) {
+  const birth = dayKey(value);
+  if (!birth || birth>today) return null;
+  return Number(today.slice(0,4))-Number(birth.slice(0,4)) -
+    Number(today.slice(5)<birth.slice(5));
+}
+
+export function sharedFindings(records, range, kind, limit = defaultMonitorLimits[kind]) {
   const findings = new Map();
   for (const row of records) {
     if (!recordRange(row, range) || !Number.isFinite(row.hours)) continue;
@@ -71,7 +80,6 @@ export function sharedFindings(records, range, kind) {
     item.records.push(row);
     findings.set(key, item);
   }
-  const limit = kind === 'activity' ? 50 : 10;
   return [...findings.values()].flatMap(hit => {
     const hours = round(hit.hours);
     if (hours <= limit) return [];

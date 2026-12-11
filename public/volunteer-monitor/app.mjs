@@ -1,9 +1,9 @@
-import {chinaDate, dayKey, sharedRecord, recordRange} from './shared-model.mjs?v=2';
+import {chinaDate, dayKey, sharedRecord, recordRange, defaultMonitorLimits, ageFromSchoolBirthDate} from './shared-model.mjs?v=4';
 import {readMonitorData, unlockMonitorData} from './access.mjs';
 import {createPrivateDirectory,privateStudentFields} from '../students/private-directory.mjs?v=2';
 import {departmentText} from '../students/directory-model.mjs?v=6';
 import {validateRoster} from '../students/model.mjs';
-import {buildMonitorDirectory} from './directory.mjs?v=3';
+import {buildMonitorDirectory,summarizeMonitorStudents} from './directory.mjs?v=4';
 
 const root = document.getElementById('volunteer-monitorView');
 if (root) init(root);
@@ -13,16 +13,23 @@ function init(root) {
   const format = new Intl.NumberFormat('zh-CN', {maximumFractionDigits:3});
   const stamp = new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',year:'numeric',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
   const yearNow = Number(chinaDate().slice(0,4));
-  const limits = {
-    students:'',
-    activity:'统计所选日期范围内同一活动累计超过 50 小时的记录。',
-    day:'按参与日期累计，单日超过 10 小时。',
-    changes:'时间为同步发现时间。',
-  };
+  const limitKey = 'buaa:volunteer-monitor:limits';
+  const validLimit = value => Number.isFinite(value) && value>=0;
+  let limits = {...defaultMonitorLimits};
+  try {
+    const saved = JSON.parse(localStorage.getItem(limitKey));
+    if (validLimit(saved?.activity) && validLimit(saved?.day)) limits = saved;
+  } catch {}
+  for (const kind of ['activity','day']) get(kind+'-limit').value = limits[kind];
+  const averageFormat = new Intl.NumberFormat('zh-CN',{maximumFractionDigits:2});
+  const limitFormat = new Intl.NumberFormat('zh-CN',{maximumFractionDigits:20});
   let view = 'students', page = 0, directoryData, accessKey;
   let students = [], byVolunteer = new Map(), cachedRange = '', cache, worker, requestId = 0, findingError = '';
   let student, activeMember, studentPage = 0, studentRequest = 0;
-  const privateDirectory = createPrivateDirectory(new URL('../students/index.html',import.meta.url));
+  const schoolDirectoryUrl = new URL('../students/index.html',import.meta.url);
+  const privateDirectory = createPrivateDirectory(schoolDirectoryUrl);
+  const schoolAgeDirectory = createPrivateDirectory(schoolDirectoryUrl);
+  let schoolAgeReady;
   const gender = value=>({1:'男',2:'女',3:'未知'}[value] || value);
   const detailFiles = new Map();
   const detailPageSize = 25;
@@ -57,9 +64,25 @@ function init(root) {
   function profileFields(container,fields) {
     container.replaceChildren(...fields.map(([label,value])=>{
       const item = node('div');
-      item.append(node('dt',label),node('dd',value ?? ''));
+      const field = node('dd');
+      if (value instanceof Node) field.append(value);
+      else field.textContent = value ?? '';
+      item.append(node('dt',label),field);
       return item;
     }));
+  }
+
+  function renderAge(field,birthDate) {
+    const age = ageFromSchoolBirthDate(birthDate);
+    field.textContent = age===null ? '—' : format.format(age)+' 岁';
+  }
+
+  async function showSchoolAge(member,request,field) {
+    try {
+      if (!await schoolAgeReady || request!==studentRequest) return;
+      const values = await schoolAgeDirectory.forStudent(member.student.id);
+      if (request===studentRequest) renderAge(field,values?.[1]);
+    } catch {}
   }
 
   async function showPrivate(member,request) {
@@ -82,6 +105,7 @@ function init(root) {
         return;
       }
       profileFields(fields,privateStudentFields(values));
+      renderAge(get('school-age'),values[1]);
       fields.hidden = false;
     } catch {
       if (request===studentRequest) status.textContent = '暂时无法读取敏感资料。';
@@ -127,13 +151,15 @@ function init(root) {
     const info = member.info || {};
     const school = member.student;
     profileFields(get('student-fields'),[
-      ['志愿者编号',member.volunteerLabel],['志愿北京年龄',info.age],['明细采集时间',info.checkedAt && time(info.checkedAt)],
+      ['志愿者编号',member.volunteerLabel],['明细采集时间',info.checkedAt && time(info.checkedAt)],
       ...(!profile.sex && info.gender ? [['志愿北京性别',gender(info.gender)]] : []),
     ]);
+    const schoolAge = node('span','—');
+    schoolAge.id = 'vm-school-age';
     profileFields(get('school-fields'),[
       ['学号',school.id],['系号',departmentText(profile.code)],['学院／书院',school.college],
       ['培养层次',profile.stage],['入学年级',profile.year && profile.year+'级'],
-      ['专业',profile.major],['性别',profile.sex],['学习方式',profile.mode],
+      ['专业',profile.major],['性别',profile.sex],['年龄',schoolAge],['学习方式',profile.mode],
       ...(['硕士生','博士生'].includes(profile.stage) ? [['专业代码',profile.majorCode],['学科门类',profile.discipline],
         ['学制',profile.programYears],['入学年月',profile.admissionMonth],['学位类型',profile.degreeType],['培养方式',profile.training]] : []),
     ]);
@@ -146,6 +172,7 @@ function init(root) {
     get('student-prev').disabled = get('student-next').disabled = true;
     const dialog = get('student');
     if (!dialog.open) dialog.showModal();
+    void showSchoolAge(member,request,schoolAge);
     void showPrivate(member,request);
     if (!member.uid) {
       student = {...member,records:[]};
@@ -173,14 +200,14 @@ function init(root) {
     td(row,member.student.id).className = 'campus-numeric';
   }
   function compile(range) {
-    const key = range.start+'/'+range.end;
+    const key = [range.start,range.end,limits.activity,limits.day].join('/');
     if (key === cachedRange) return cache;
     cachedRange = key;
     cache = null;
     findingError = '';
     const initial = !worker;
     if (initial) {
-      worker = new Worker(new URL('findings-worker.mjs?v=3',import.meta.url),{type:'module'});
+      worker = new Worker(new URL('findings-worker.mjs?v=4',import.meta.url),{type:'module'});
       worker.addEventListener('message',({data})=>{
         if (data.id !== requestId) return;
         cache = data.result;
@@ -192,7 +219,7 @@ function init(root) {
         render();
       });
     }
-    worker.postMessage({id:++requestId,range,key:accessKey,files:Object.values(directoryData.chunks),
+    worker.postMessage({id:++requestId,range,limits,key:accessKey,files:Object.values(directoryData.chunks),
       allowed:initial ? new Set(byVolunteer.keys()) : undefined});
     return null;
   }
@@ -211,11 +238,15 @@ function init(root) {
   function render() {
     const directory = view === 'students';
     get('stats').hidden = directory;
+    get('limits').hidden = view!=='activity' && view!=='day';
     for (const item of root.querySelectorAll('[data-vm-period]')) item.hidden = directory;
     for (const item of root.querySelectorAll('[data-vm-directory]')) item.hidden = !directory;
     get('search').placeholder = directory ? '姓名、学号、志愿者编号或专业' : '姓名、学号或活动';
-    get('rule').textContent = limits[view];
-    get('rule').hidden = !limits[view];
+    const rule = view==='activity' ? '所选日期内，同一活动累计超过 '+limitFormat.format(limits.activity)+' 小时。' :
+      view==='day' ? '按参与日期累计，单日超过 '+limitFormat.format(limits.day)+' 小时。' :
+      view==='changes' ? '时间为同步发现时间。' : '';
+    get('rule').textContent = rule;
+    get('rule').hidden = !rule;
     const filter = readFilter(directory);
     const range = {start:get('start').value,end:get('end').value};
     const valid = Boolean(dayKey(range.start) && dayKey(range.end) && range.start <= range.end);
@@ -302,9 +333,18 @@ function init(root) {
     if (source.version!==1 || !Array.isArray(source.students) || !Array.isArray(source.changes) ||
         !Array.isArray(source.years) || !source.chunks) throw Error('发布格式异常。');
     const roster = validateRoster(rawRoster);
+    const registration = volunteer?.version===1 ? volunteer : undefined;
     const directory = buildMonitorDirectory(roster,departments,graduate?.version===1 ? graduate.profiles : undefined,
-      volunteer?.version===1 ? volunteer : undefined,source);
+      registration,source);
     ({students,byVolunteer} = directory);
+    const summary = summarizeMonitorStudents(students);
+    get('total-students').textContent = format.format(summary.total);
+    get('retrieved-students').textContent = format.format(summary.retrieved);
+    get('registered-students').textContent = registration ? format.format(summary.registered) : '—';
+    get('total-hours').textContent = format.format(summary.hours);
+    get('average-hours').textContent = summary.average===null ? '—' : averageFormat.format(summary.average);
+    const firstStudentId = students[0]?.student.id;
+    if (firstStudentId) schoolAgeReady = schoolAgeDirectory.unlock(firstStudentId,password).catch(()=>false);
     accessKey = key;
     directoryData = source;
     const years = new Set([yearNow,...source.years]);
@@ -321,6 +361,16 @@ function init(root) {
 
   get('year').append(new Option(yearNow+' 年',String(yearNow)),new Option('自定义区间','custom'));
   setYear(yearNow);
+  get('limits').addEventListener('submit',event=>{
+    event.preventDefault();
+    const activity = get('activity-limit').valueAsNumber;
+    const day = get('day-limit').valueAsNumber;
+    if (!validLimit(activity) || !validLimit(day)) return;
+    limits = {activity,day};
+    try { localStorage.setItem(limitKey,JSON.stringify(limits)); } catch {}
+    page = 0;
+    render();
+  });
   get('year').addEventListener('change',()=>{
     if (get('year').value!=='custom') setYear(get('year').value);
     page=0;

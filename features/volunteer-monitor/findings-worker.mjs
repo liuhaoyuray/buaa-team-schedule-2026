@@ -1,4 +1,4 @@
-import { sharedRecord, dayKey, sharedFindings } from './shared-model.mjs';
+import { sharedRecord, dayKey, sharedFindings } from './shared-model.mjs?v=4';
 import {readMonitorData} from './access.mjs';
 
 let recordsTask;
@@ -11,7 +11,7 @@ async function loadRecords(files,key,allowed) {
   })]);
 }
 
-self.addEventListener('message',async ({data:{id,range,files,key,allowed}})=>{
+self.addEventListener('message',async ({data:{id,range,limits,files,key,allowed}})=>{
   try {
     if (allowed) allowedStudents = allowed;
     recordsTask ||= loadRecords(files,key,allowedStudents).catch(error=>{recordsTask=null;throw error;});
@@ -22,7 +22,7 @@ self.addEventListener('message',async ({data:{id,range,files,key,allowed}})=>{
       if (!selected.length) continue;
       result.observed++;
       for (const kind of ['activity','day']) {
-        for (const hit of sharedFindings(selected,range,kind)) {
+        for (const hit of sharedFindings(selected,range,kind,limits?.[kind])) {
           result[kind].push({uid,label:hit.label,hours:hit.hours,records:hit.records.map(({name,date,hours})=>({name,date,hours}))});
         }
       }

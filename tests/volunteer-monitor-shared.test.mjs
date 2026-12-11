@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sharedFindings, sharedMatches, sharedRecord, sharedChanges } from '../features/volunteer-monitor/shared-model.mjs';
+import { ageFromSchoolBirthDate, sharedFindings, sharedMatches, sharedRecord, sharedChanges } from '../features/volunteer-monitor/shared-model.mjs';
 import { buildVolunteerCampusScope } from '../scripts/volunteer-campus-scope.mjs';
-import { buildMonitorDirectory } from '../features/volunteer-monitor/directory.mjs';
+import { buildMonitorDirectory, summarizeMonitorStudents } from '../features/volunteer-monitor/directory.mjs';
 
 const current = ['20240001','张翔','示例学院',2024,'本科生','current'];
 test('an age-24 current-roster candidate from class of 2024 stays unlinked for review', () => {
@@ -17,6 +17,9 @@ test('default period-style filtering excludes old entries before applying strict
   const rows=[['项目甲','2025-01-01',49,'旧团体'],['项目甲','2026-05-06',6,'团体甲'],
     ['项目甲','2026-05-06',5,''],['项目乙','2026-12-31',50,'团体乙']].map(sharedRecord);
   assert.deepEqual(sharedFindings(rows,range,'activity'),[]);
+  assert.deepEqual(sharedFindings(rows,range,'activity',49.5).map(item=>item.hours),[50]);
+  assert.deepEqual(sharedFindings(rows,range,'activity',50),[]);
+  assert.deepEqual(sharedFindings(rows,range,'day',11).map(item=>item.hours),[50]);
   const [hit] = sharedFindings(rows,range,'day');
   assert.equal(hit.hours,11);
   assert.deepEqual(hit.recordingGroups,['团体甲']);
@@ -87,6 +90,9 @@ test('the monitor starts from all current school IDs and attaches only verified 
   const {students,byVolunteer} = buildMonitorDirectory(roster,[],undefined,registration,hours);
   const byStudent = new Map(students.map(row=>[row.student.id,row]));
   assert.equal(byStudent.size,4);
+  assert.deepEqual(summarizeMonitorStudents([...students,{
+    uid:'zero',profile:{volunteerNumber:'0012'},hours:0,
+  }]),{total:5,retrieved:2,registered:2,hours:15,average:7.5});
   assert.equal(byStudent.get('20240001').name,'同名学生');
   assert.equal(byStudent.get('20240001').student.college,'示例学院');
   assert.equal(byStudent.get('20240001').hours,15);
@@ -108,4 +114,11 @@ test('duplicate campus assignments do not put multiple sets of hours on a studen
   assert.equal(students.length,1);
   assert.equal(students[0].hours,undefined);
   assert.equal(byVolunteer.size,0);
+});
+
+test('the campus age uses the birthday and rejects missing or invalid dates', () => {
+  assert.equal(ageFromSchoolBirthDate('2005年12月11日','2026-12-10'),20);
+  assert.equal(ageFromSchoolBirthDate('2005-12-11','2026-12-11'),21);
+  assert.equal(ageFromSchoolBirthDate('2005-02-30','2026-12-11'),null);
+  assert.equal(ageFromSchoolBirthDate('','2026-12-11'),null);
 });

@@ -210,7 +210,7 @@ body.clear-mode .ambient{opacity:.25}body.clear-mode aside,body.clear-mode .card
 @media screen{body[data-platform-theme="night"] .brand-mark{background:#fff;border-radius:50%;overflow:hidden;padding:2px}body[data-platform-theme="night"] .brand-mark img{width:100%;height:100%;object-fit:contain}.home-brand{display:flex;align-items:center;gap:18px}.home-brand img{width:64px;height:64px;object-fit:contain;background:#fff;border-radius:50%;padding:3px;flex:none}.home-org{margin:0 0 4px;color:#a9c6eb;font-size:12px;letter-spacing:.06em}.home-brand .ws-greeting{margin:4px 0!important}.home-brand .ws-hero-note{margin:4px 0!important}@media(max-width:600px){.home-brand{align-items:flex-start;gap:12px}.home-brand img{width:48px;height:48px}.home-brand h1{font-size:23px!important}}}
 
 </style>
-<!--WS-VOLUNTEERASSETS--><link rel="stylesheet" href="students/directory-ui.css"><link rel="stylesheet" href="volunteer-monitor/monitor.css?v=5"><script type="module" src="volunteer-monitor/app.mjs?v=7"></script><!--/WS-VOLUNTEERASSETS--><style id="buaa-workspace-style">
+<!--WS-VOLUNTEERASSETS--><link rel="stylesheet" href="students/directory-ui.css"><link rel="stylesheet" href="volunteer-monitor/monitor.css?v=6"><script type="module" src="volunteer-monitor/app.mjs?v=8"></script><!--/WS-VOLUNTEERASSETS--><style id="buaa-workspace-style">
 @media screen {
  body[data-platform-theme="night"]{background-color:#070b18;background-image:radial-gradient(ellipse at 82% 0,#4a3f962c,transparent 42%),radial-gradient(ellipse at 12% 64%,#16637116,transparent 46%)}
  body[data-platform-theme="night"]>aside{background:linear-gradient(165deg,#111b30f2,#0b1222f5);border-color:#bac9ff1c;border-radius:23px}
@@ -908,11 +908,19 @@ body.clear-mode .ambient{opacity:.25}body.clear-mode aside,body.clear-mode .card
   </section>
   <div id="vm-content" hidden>
   <section class="card campus-surface vm-controls" aria-label="统计条件">
-    <div class="vm-source"><div><h2>学生志愿时长</h2><p id="vm-status" class="muted" role="status">正在读取已发布数据…</p></div></div>
+    <div class="vm-source"><div><h2>全校志愿时长总览</h2><p id="vm-status" class="muted" role="status">正在读取已发布数据…</p></div></div>
+    <dl class="vm-summary vm-overview" aria-label="全校在校生累计统计">
+      <div><dt>在校学生总数</dt><dd id="vm-total-students">—</dd></div>
+      <div><dt>成功检索人数</dt><dd id="vm-retrieved-students">—</dd></div>
+      <div><dt>已确认注册志愿者</dt><dd id="vm-registered-students">—</dd></div>
+      <div><dt>累计志愿时长</dt><dd><span id="vm-total-hours">—</span><small>小时</small></dd></div>
+      <div><dt>人均志愿时长</dt><dd><span id="vm-average-hours">—</span><small>小时</small></dd>
+        <p>按成功检索人数计算</p></div>
+    </dl>
     <div class="quick vm-tabs" aria-label="结果类型">
-      <button type="button" data-vm-tab="students" aria-pressed="true">在校生与时长</button>
-      <button type="button" data-vm-tab="activity" aria-pressed="false">单活动超过 50 小时</button>
-      <button type="button" data-vm-tab="day" aria-pressed="false">同一参与日超过 10 小时</button>
+      <button type="button" data-vm-tab="students" aria-pressed="true">全校在校生</button>
+      <button type="button" data-vm-tab="activity" aria-pressed="false">活动时长异常</button>
+      <button type="button" data-vm-tab="day" aria-pressed="false">单日时长异常</button>
       <button type="button" data-vm-tab="changes" aria-pressed="false">最近变化</button>
     </div>
     <div class="vm-summary" id="vm-stats" aria-label="本期核查概况">
@@ -920,6 +928,15 @@ body.clear-mode .ambient{opacity:.25}body.clear-mode aside,body.clear-mode .card
       <div><span>单活动超时</span><strong id="vm-activity">—</strong></div>
       <div><span>单参与日超时</span><strong id="vm-day">—</strong></div>
     </div>
+    <form id="vm-limits" class="vm-limits vm-filters" aria-label="监控阈值" hidden>
+      <label>同一活动累计超过（小时）
+        <input id="vm-activity-limit" class="campus-field" type="number" min="0" step="any" inputmode="decimal" value="50" required>
+      </label>
+      <label>同一参与日累计超过（小时）
+        <input id="vm-day-limit" class="campus-field" type="number" min="0" step="any" inputmode="decimal" value="10" required>
+      </label>
+      <button type="submit">应用阈值</button>
+    </form>
     <div class="vm-filters">
       <label data-vm-period>统计年份<select id="vm-year"></select></label>
       <label data-vm-period>开始日期<input id="vm-start" type="date"></label>

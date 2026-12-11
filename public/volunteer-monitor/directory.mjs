@@ -1,5 +1,16 @@
 import {buildStudentIndex, volunteerNumberLabel} from '../students/directory-model.mjs?v=6';
 
+export function summarizeMonitorStudents(students) {
+  let retrieved = 0, registered = 0, hours = 0;
+  for (const {uid,profile,hours:studentHours} of students) {
+    if (profile.volunteerNumber) registered++;
+    if (!uid) continue;
+    retrieved++;
+    if (Number.isFinite(studentHours)) hours += studentHours;
+  }
+  return {total:students.length,retrieved,registered,hours,average:retrieved ? hours/retrieved : null};
+}
+
 export function buildMonitorDirectory(roster, departments, graduateProfiles, volunteerStatus, source) {
   const profiles = buildStudentIndex({
     records:roster.records.filter(row=>row[5]==='current'),
