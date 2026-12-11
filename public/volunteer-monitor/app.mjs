@@ -3,7 +3,7 @@ import {readMonitorData, unlockMonitorData} from './access.mjs';
 import {createPrivateDirectory,privateStudentFields} from '../students/private-directory.mjs?v=2';
 import {departmentText} from '../students/directory-model.mjs?v=6';
 import {validateRoster} from '../students/model.mjs';
-import {buildMonitorDirectory,summarizeMonitorStudents} from './directory.mjs?v=4';
+import {buildMonitorDirectory,summarizeMonitorStudents} from './directory.mjs?v=5';
 
 const root = document.getElementById('volunteer-monitorView');
 if (root) init(root);
@@ -339,10 +339,12 @@ function init(root) {
     ({students,byVolunteer} = directory);
     const summary = summarizeMonitorStudents(students);
     get('total-students').textContent = format.format(summary.total);
-    get('retrieved-students').textContent = format.format(summary.retrieved);
+    get('retrieved-students').textContent = registration ? format.format(summary.registered+summary.unregistered) : '—';
     get('registered-students').textContent = registration ? format.format(summary.registered) : '—';
+    get('unregistered-students').textContent = registration ? format.format(summary.unregistered) : '—';
     get('total-hours').textContent = format.format(summary.hours);
     get('average-hours').textContent = summary.average===null ? '—' : averageFormat.format(summary.average);
+    get('average-basis').textContent = summary.collected ? '按已采集明细的 '+format.format(summary.collected)+' 人计算' : '按已采集明细人数计算';
     const firstStudentId = students[0]?.student.id;
     if (firstStudentId) schoolAgeReady = schoolAgeDirectory.unlock(firstStudentId,password).catch(()=>false);
     accessKey = key;

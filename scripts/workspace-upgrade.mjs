@@ -36,7 +36,7 @@ export async function applyWorkspaceUpgrade(root,template,app){
  template=template.replace('<div class="results" id="results">',block('QUERY',query)+'<div class="results" id="results">');
  template=template.replace('<div class="results" id="results"></div>','<div class="results" id="results"></div>'+block('PAGER','<div id="wsPagination" class="ws-pagination" aria-label="查询结果分页"></div>'));
  template=template.replace('<script>/*__DATA__*/</script>',block('DIALOGS',dialogs)+'<script>/*__DATA__*/</script>');
- template=template.replace('</head>',block('VOLUNTEERASSETS','<link rel="stylesheet" href="students/directory-ui.css"><link rel="stylesheet" href="volunteer-monitor/monitor.css?v=6"><script type="module" src="volunteer-monitor/app.mjs?v=8"></script>')+'<style id="buaa-workspace-style">\n'+css+'\n</style>\n</head>');
+ template=template.replace('</head>',block('VOLUNTEERASSETS','<link rel="stylesheet" href="students/directory-ui.css"><link rel="stylesheet" href="volunteer-monitor/monitor.css?v=7"><script type="module" src="volunteer-monitor/app.mjs?v=9"></script>')+'<style id="buaa-workspace-style">\n'+css+'\n</style>\n</head>');
  app=app.replace(/\n\/\* WORKSPACE_UPGRADE_START \*\/[\s\S]*?\/\* WORKSPACE_UPGRADE_END \*\//g,'');
  const studentsTitle='"students":["学生信息查询","浏览并筛选在校学生名录。"],';
  app=app.includes('"students":[')

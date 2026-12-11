@@ -92,7 +92,7 @@ test('the monitor starts from all current school IDs and attaches only verified 
   assert.equal(byStudent.size,4);
   assert.deepEqual(summarizeMonitorStudents([...students,{
     uid:'zero',profile:{volunteerNumber:'0012'},hours:0,
-  }]),{total:5,retrieved:2,registered:2,hours:15,average:7.5});
+  }]),{total:5,collected:2,registered:2,unregistered:1,hours:15,average:7.5});
   assert.equal(byStudent.get('20240001').name,'同名学生');
   assert.equal(byStudent.get('20240001').student.college,'示例学院');
   assert.equal(byStudent.get('20240001').hours,15);

@@ -6,7 +6,7 @@
 #volunteer-monitorView .vm-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:15px 0}
 #volunteer-monitorView .vm-summary>div{display:grid;gap:5px;min-width:0;padding:9px 12px;border:1px solid var(--campus-line);border-radius:8px;background:var(--campus-subtle)}
 #volunteer-monitorView .vm-summary>div>span{font-size:.88rem;color:var(--campus-muted)}
-#volunteer-monitorView .vm-overview{grid-template-columns:repeat(5,minmax(0,1fr));margin-bottom:7px}
+#volunteer-monitorView .vm-overview{grid-template-columns:repeat(6,minmax(0,1fr));margin-bottom:7px}
 #volunteer-monitorView .vm-overview>div{min-height:102px;align-content:start;gap:6px;padding:12px 14px}
 #volunteer-monitorView .vm-overview dt{color:var(--campus-muted);font-size:.88rem;line-height:1.35}
 #volunteer-monitorView .vm-overview dd{margin:0;color:var(--campus-accent);font-size:clamp(1.28rem,2vw,1.88rem);font-weight:700;line-height:1.2;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
@@ -41,7 +41,6 @@
   #volunteer-monitorView .vm-filters,#volunteer-monitorView .vm-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
   #volunteer-monitorView .vm-limits button{grid-column:1/-1}
   #volunteer-monitorView .vm-overview>div{min-height:83px;padding:9px 11px}
-  #volunteer-monitorView .vm-overview>div:last-child{grid-column:1/-1}
 }
 #volunteer-monitorView [hidden]{display:none!important}
 #volunteer-monitorView .vm-student{width:min(920px,calc(100vw - 24px));max-height:calc(100dvh - 32px);margin:auto;padding:18px;border:1px solid var(--campus-divider);border-radius:12px;background:var(--campus-surface);color:var(--campus-text)}

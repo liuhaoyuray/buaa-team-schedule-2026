@@ -13,11 +13,12 @@
     <div class="vm-source"><div><h2>全校志愿时长总览</h2><p id="vm-status" class="muted" role="status">正在读取已发布数据…</p></div></div>
     <dl class="vm-summary vm-overview" aria-label="全校在校生累计统计">
       <div><dt>在校学生总数</dt><dd id="vm-total-students">—</dd></div>
-      <div><dt>成功检索人数</dt><dd id="vm-retrieved-students">—</dd></div>
+      <div><dt>成功检索人数</dt><dd id="vm-retrieved-students">—</dd><p>已匹配编号＋已确认未注册</p></div>
       <div><dt>已确认注册志愿者</dt><dd id="vm-registered-students">—</dd></div>
+      <div><dt>已确认未注册</dt><dd id="vm-unregistered-students">—</dd></div>
       <div><dt>累计志愿时长</dt><dd><span id="vm-total-hours">—</span><small>小时</small></dd></div>
       <div><dt>人均志愿时长</dt><dd><span id="vm-average-hours">—</span><small>小时</small></dd>
-        <p>按成功检索人数计算</p></div>
+        <p id="vm-average-basis">按已采集明细人数计算</p></div>
     </dl>
     <div class="quick vm-tabs" aria-label="结果类型">
       <button type="button" data-vm-tab="students" aria-pressed="true">全校在校生</button>
