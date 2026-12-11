@@ -14,8 +14,14 @@ function runQuery(){runQueryOriginal();if(window.WorkspaceApp)window.WorkspaceAp
  let sort=['department','name','campus'].includes(prefs.sort)?prefs.sort:'department',compact=prefs.compact===true,pageNumber=1,lastSignature='',visibleCards=[],hits=[],hitIndex=0;
  const pageSize=12;
  function route(view, addHistory=false){
-  if(!routeById.has(view))return;
+  const destination=routeById.get(view);
+  if(!destination)return;
   for(const id of ['wsSearchDialog','wsMoreDialog'])if($(id).open)$(id).close();
+  if(destination.href){
+   if(addHistory)window.open(destination.href,'_blank','noopener,noreferrer');
+   else location.replace(destination.href);
+   return;
+  }
   if(addHistory&&location.hash!=='#'+view)history.pushState(null,'','#'+view);
   if(view==='week')$('weekSelect').value=state.week;
   if(view==='person')$('personWeek').value=state.week;
@@ -85,6 +91,10 @@ function runQuery(){runQueryOriginal();if(window.WorkspaceApp)window.WorkspaceAp
   const b=event.target.closest('button, a[data-ws-route]');if(!b)return;
   if(b.dataset.wsRoute){
    if(b.tagName==='A'&&(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey))return;
+   if(b.tagName==='A'&&routeById.get(b.dataset.wsRoute)?.href){
+    if($('wsMoreDialog').open)$('wsMoreDialog').close();
+    return;
+   }
    event.preventDefault();route(b.dataset.wsRoute,true);
   }
   else if(b.dataset.wsClose)$(b.dataset.wsClose).close();

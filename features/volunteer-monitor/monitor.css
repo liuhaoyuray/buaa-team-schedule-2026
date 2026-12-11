@@ -1,3 +1,21 @@
+.monitor-page { margin: 0; min-height: 100dvh; font: 14px/1.55 system-ui, "Microsoft YaHei", sans-serif; }
+.monitor-page *, .monitor-page *::before, .monitor-page *::after { box-sizing: border-box; }
+.monitor-page main { width: 100%; max-width: 1500px; margin: 0 auto; padding: clamp(18px, 4vw, 46px) clamp(12px, 3vw, 42px) 36px; }
+.monitor-page main:has(#vm-access:not([hidden])) { max-width: 500px; padding-top: clamp(40px, 13vh, 125px); }
+.monitor-page main:has(#vm-access:not([hidden])) .monitor-heading { text-align: center; }
+.monitor-heading { margin-bottom: 20px; }
+.monitor-heading h1 { margin: 0; font-size: clamp(25px, 4vw, 38px); letter-spacing: -.035em; line-height: 1.22; }
+.monitor-page .card { margin-bottom: 16px; padding: clamp(13px, 2.5vw, 25px); border: 1px solid var(--campus-line); }
+.monitor-page #volunteer-monitorView .vm-access { max-width: none; }
+.monitor-page button, .monitor-page :is(input,select) { font: inherit; padding: 7px 10px; }
+.monitor-page button:not(.campus-name-link) { min-height: 36px; cursor: pointer; }
+.monitor-page button:disabled { opacity: .5; cursor: default; }
+.monitor-page :is(input,select) { min-width: 0; max-width: 100%; min-height: 36px; }
+.monitor-page .vm-access form { width: 100%; }
+.monitor-page #volunteer-monitorView .vm-access input { width: 100%; }
+.monitor-page #vm-access-status:not(:empty) { margin: 10px 0 0; }
+.monitor-page #vm-rule { margin: 0 0 10px; }
+
 #volunteer-monitorView .vm-controls, #volunteer-monitorView .vm-results{min-width:0}
 #volunteer-monitorView .campus-surface{background:var(--campus-surface);border-color:var(--campus-line);box-shadow:none}
 #volunteer-monitorView .muted{color:var(--campus-muted)}

@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import {common, groups, icon, routeLink, routes} from '../features/workspace/navigation.mjs';
+import {common, groups, icon, routeLink, routes, standaloneRoutes} from '../features/workspace/navigation.mjs';
 
 function sections(entries) {
  return entries.map(({label, ids})=>
@@ -29,23 +29,19 @@ export async function applyWorkspaceUpgrade(root,template,app){
  template=template.replace('<section id="queryView"',block('LEAGUE','<section id="leagueView" class="view" aria-label="团统数据查询"><iframe class="league-frame" title="团统数据查询" src="league/index.html" loading="lazy"></iframe></section>')+'<section id="queryView"');
  const students = '<section id="studentsView" class="view" aria-label="学生信息查询"><iframe class="student-directory-frame" title="学生信息查询" src="students/index.html?v=7" loading="lazy"></iframe></section>';
  template=template.replace('<section id="queryView"',block('STUDENTS',students)+'<section id="queryView"');
- const volunteerMonitor = await fs.readFile(path.join(root,'features/volunteer-monitor/panel.html'),'utf8');
- template=template.replace('<section id="queryView"',block('VOLUNTEERMONITOR',volunteerMonitor)+'<section id="queryView"');
  const teachingRoster = '<section id="teaching-rosterView" class="view" aria-label="历届研支团"><iframe class="teaching-roster-frame" title="历届研究生支教团" src="teaching-roster/index.html" loading="lazy"></iframe></section>';
  template=template.replace('<section id="queryView"',block('TEACHINGROSTER',teachingRoster)+'<section id="queryView"');
  template=template.replace('<div class="results" id="results">',block('QUERY',query)+'<div class="results" id="results">');
  template=template.replace('<div class="results" id="results"></div>','<div class="results" id="results"></div>'+block('PAGER','<div id="wsPagination" class="ws-pagination" aria-label="查询结果分页"></div>'));
  template=template.replace('<script>/*__DATA__*/</script>',block('DIALOGS',dialogs)+'<script>/*__DATA__*/</script>');
- template=template.replace('</head>',block('VOLUNTEERASSETS','<link rel="stylesheet" href="students/directory-ui.css"><link rel="stylesheet" href="volunteer-monitor/monitor.css?v=7"><script type="module" src="volunteer-monitor/app.mjs?v=12"></script>')+'<style id="buaa-workspace-style">\n'+css+'\n</style>\n</head>');
+ template=template.replace('<head>','<head>'+block('MONITORLINK','<script>if(location.hash==="#volunteer-monitor")location.replace('+JSON.stringify(standaloneRoutes['volunteer-monitor'])+');</script>'));
+ template=template.replace('</head>','<style id="buaa-workspace-style">\n'+css+'\n</style>\n</head>');
  app=app.replace(/\n\/\* WORKSPACE_UPGRADE_START \*\/[\s\S]*?\/\* WORKSPACE_UPGRADE_END \*\//g,'');
  const studentsTitle='"students":["学生信息查询","浏览并筛选在校学生名录。"],';
  app=app.includes('"students":[')
   ? app.replace(/"students":\["学生信息查询","[^"]*"\],/,studentsTitle)
   : app.replace('const titles={','const titles={'+studentsTitle);
- const monitorTitle='"volunteer-monitor":["学生志愿时长监控","查询学生时长明细与异常。"],';
- app=app.includes('"volunteer-monitor":[')
-  ? app.replace(/"volunteer-monitor":\["学生志愿时长监控","[^"]*"\],/,monitorTitle)
-  : app.replace('const titles={','const titles={'+monitorTitle);
+ app=app.replace(/"volunteer-monitor":\["学生志愿时长监控","[^"]*"\],/,'');
  if(!app.includes('"teaching-roster":['))app=app.replace('const titles={','const titles={"teaching-roster":["历届研支团","查询各届成员与服务单位。"],');
  if(!app.includes('"league":['))app=app.replace('const titles={','const titles={"league":["团统数据","查询团组织和团员统计。"],');
  if(!app.includes('"gallery":['))app=app.replace('const titles={','const titles={"gallery":["活动记录与照片","浏览北航志愿服务活动照片。"],');
@@ -55,7 +51,7 @@ export async function applyWorkspaceUpgrade(root,template,app){
   .replace('function persistSelectionOriginal(){','function persistSelection(){');
  app=app.replace('visibleBottom=Math.min(innerHeight,rect.bottom)','visibleBottom=Math.min(innerHeight,rect.bottom,document.querySelector(\'.ws-mobile-nav\')?.getBoundingClientRect().top||innerHeight)');
  app=app.replace(/frame\.src='lottery\.html\?v=[^']*'/,"frame.src='lottery.html?v=20261024-workspace3'");
- const navigation=Object.entries(routes).map(([id,[label,description,aliases]])=>({id,label,description,aliases:aliases||'',icon:icon(id),group:groups.find(group=>group.ids.includes(id))?.label||''}));
+ const navigation=Object.entries(routes).map(([id,[label,description,aliases]])=>({id,label,description,aliases:aliases||'',icon:icon(id),group:groups.find(group=>group.ids.includes(id))?.label||'',href:standaloneRoutes[id]}));
  app+='\n/* WORKSPACE_UPGRADE_START */\n'+js.replace('/*__NAVIGATION__*/[]',()=>JSON.stringify(navigation))+'\nwindow.addEventListener("message",e=>{const f=document.querySelector(".league-frame");if(f&&e.source===f.contentWindow&&e.origin===location.origin&&e.data?.type==="league-height"&&Number.isFinite(e.data.height))f.style.height=Math.min(30000,Math.max(850,e.data.height))+"px"});\n/* WORKSPACE_UPGRADE_END */';
  await fs.mkdir(path.join(root,'public/league'),{recursive:true});
  for(const name of ['index.html','league.css','league.js','model.mjs','data.json'])await fs.copyFile(path.join(root,'features/league',name),path.join(root,'public/league',name));
@@ -73,7 +69,10 @@ export async function applyWorkspaceUpgrade(root,template,app){
  await fs.copyFile(path.join(root,'features/office/colleges.json'),path.join(studentTarget,'college-codes.json'));
  const monitorTarget=path.join(root,'public/volunteer-monitor');
  await fs.mkdir(monitorTarget,{recursive:true});
- for(const name of ['index.html','monitor.css','app.mjs','directory.mjs','model.mjs','shared-model.mjs','findings-worker.mjs','findings-model.mjs','access.mjs','record-files.mjs','campus-scope.mjs','view-model.mjs','publish.html','publish.css','publish.mjs','publish-api.mjs','publish-model.mjs','device-publish-token.mjs'])await fs.copyFile(path.join(root,'features/volunteer-monitor',name),path.join(monitorTarget,name));
+ const monitorSource=path.join(root,'features/volunteer-monitor');
+ for(const name of ['monitor.css','app.mjs','directory.mjs','model.mjs','shared-model.mjs','findings-worker.mjs','findings-model.mjs','access.mjs','record-files.mjs','campus-scope.mjs','view-model.mjs','publish.html','publish.css','publish.mjs','publish-api.mjs','publish-model.mjs','device-publish-token.mjs'])await fs.copyFile(path.join(monitorSource,name),path.join(monitorTarget,name));
+ const [monitorPage,monitorPanel]=await Promise.all(['index.html','panel.html'].map(name=>fs.readFile(path.join(monitorSource,name),'utf8')));
+ await fs.writeFile(path.join(monitorTarget,'index.html'),monitorPage.replace('<!--MONITOR-PANEL-->',()=>monitorPanel.trim()));
  const rosterTarget=path.join(root,'public/teaching-roster');
  await fs.mkdir(rosterTarget,{recursive:true});
  for(const name of ['index.html','roster.css','roster.js','data.json']){
@@ -87,7 +86,7 @@ export async function applyWorkspaceShell(root,template,app){
  const sidebar=routeLink('home')+groups.filter(group=>group.sidebar.length).map(group=>
   '<div class="ws-nav-group"><p>'+group.label+'</p>'+group.sidebar.map(id=>routeLink(id)).join('')+'</div>').join('');
  const utility='<button type="button" id="officeMore" class="ws-all-tools" aria-haspopup="dialog">'+icon('more')+'<span>全部功能</span></button>';
- template=template.replace(/<nav aria-label="主导航">[\s\S]*?<\/nav>\s*<button id="officeMore"[\s\S]*?<\/button>/,
+ template=template.replace(/<nav aria-label="主导航">[\s\S]*?<\/nav>\s*<button\b[^>]*\bid="officeMore"[^>]*>[\s\S]*?<\/button>/,
   '<nav aria-label="主导航">'+sidebar+'</nav>'+utility);
  // The source page may still have a selection button and statistics in its original sidebar.
  template=template.replace(/<aside>[\s\S]*?<\/aside>/,markup=>markup

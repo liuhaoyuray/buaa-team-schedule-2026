@@ -55,10 +55,14 @@ export const groups = [
 ];
 
 export const common = ['query','students','volunteer-monitor','hours','office'];
+export const standaloneRoutes = {'volunteer-monitor':'volunteer-monitor/'};
 
 export function routeLink(id, detail = false) {
   const [label, description] = routes[id];
-  return '<a href="#'+id+'" data-ws-route="'+id+'"><span class="ws-route-icon">'+icon(id)+'</span>'+
+  const destination = standaloneRoutes[id];
+  const href = destination || '#'+id;
+  const newTab = destination ? ' target="_blank" rel="noopener noreferrer"' : '';
+  return '<a href="'+href+'"'+newTab+' data-ws-route="'+id+'"><span class="ws-route-icon">'+icon(id)+'</span>'+
     '<span class="ws-route-label"><strong>'+label+'</strong>'+(detail?'<small>'+description+'</small>':'')+'</span>'+
     (detail?'<span class="ws-route-arrow">'+icon('arrow')+'</span>':'')+'</a>';
 }

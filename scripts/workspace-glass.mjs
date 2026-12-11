@@ -3,7 +3,7 @@ import path from 'node:path';
 
 const modules = [
   'students/index.html', 'league/index.html', 'teaching-roster/index.html', 'awards/index.html',
-  'volunteer-monitor/publish.html', 'hours.html', 'reimbursement.html', 'signature.html',
+  'volunteer-monitor/index.html', 'volunteer-monitor/publish.html', 'hours.html', 'reimbursement.html', 'signature.html',
   'lottery.html', 'bv2008-members.html',
 ];
 

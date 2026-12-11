@@ -1,6 +1,5 @@
-<section id="volunteer-monitorView" class="view campus-workspace" aria-label="学生志愿时长监控">
-  <section id="vm-access" class="card campus-surface vm-access" aria-labelledby="vm-access-title">
-    <h2 id="vm-access-title">学生志愿时长监控</h2>
+<section id="volunteer-monitorView" class="campus-workspace" data-platform-theme="standalone" aria-labelledby="vm-page-title">
+  <section id="vm-access" class="card campus-surface vm-access" aria-label="看板访问验证">
     <form id="vm-access-form">
       <label for="vm-password">访问密码</label>
       <input id="vm-password" type="password" autocomplete="current-password" required>
@@ -10,7 +9,7 @@
   </section>
   <div id="vm-content" hidden>
   <section class="card campus-surface vm-controls" aria-label="统计条件">
-    <div class="vm-source workspace-lens-host"><div data-workspace-lens aria-hidden="true"></div><div><h2>全校志愿时长总览</h2><p id="vm-status" class="muted" role="status">正在读取已发布数据…</p></div></div>
+    <div class="vm-source workspace-lens-host"><div><h2>全校志愿时长总览</h2><p id="vm-status" class="muted" role="status">正在读取已发布数据…</p></div></div>
     <dl class="vm-summary vm-overview" aria-label="全校在校生累计统计">
       <div><dt>在校学生总数</dt><dd id="vm-total-students">—</dd></div>
       <div><dt>成功检索人数</dt><dd id="vm-retrieved-students">—</dd><p>已匹配编号＋已确认未注册</p></div>

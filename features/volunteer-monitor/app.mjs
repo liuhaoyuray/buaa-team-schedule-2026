@@ -479,12 +479,8 @@ function init(root) {
     }
   });
   render();
-  const prepareOnRoute = ()=>{
-    if (location.hash==='#volunteer-monitor' && !directoryData) prepareDashboard();
-  };
-  window.addEventListener('hashchange',prepareOnRoute);
   get('password').addEventListener('focus',prepareDashboard);
-  prepareOnRoute();
+  prepareDashboard();
   get('access-form').addEventListener('submit',async event=>{
     event.preventDefault();
     const field = get('password');
@@ -497,7 +493,7 @@ function init(root) {
       field.value = '';
       get('access').hidden = true;
       get('content').hidden = false;
-      get('search').focus();
+      get('search').focus({preventScroll:true});
     } catch (error) {
       get('access-status').textContent = error.name === 'OperationError' ? '密码不正确。' : (error.message || '暂时无法打开看板。');
       field.select();
