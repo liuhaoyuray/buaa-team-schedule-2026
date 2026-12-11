@@ -172,6 +172,7 @@ test('publication remerges on a concurrent push and commits only encrypted monit
     if (!head++) throw Object.assign(new Error('concurrent update'),{status:422});
     return {};
   };
+  batch.members[0][3][1][2] = 58;
   const result = await publishMonitorBatch({batch,password:'fixture-password',github});
   assert.equal(result.stats.updated,1);
   assert.equal(commits.length,2);
@@ -183,6 +184,11 @@ test('publication remerges on a concurrent push and commits only encrypted monit
   const view = protection.decode('directory.bin',blobs.get(staged.find(file=>file.path===directory).sha));
   assert.equal(view.students.length,2);
   assert.equal(view.unlinked,undefined);
+  const name = view.yearFindings['2026'].activity.file;
+  const entry = staged.find(file=>file.path==='public/volunteer-monitor/findings/'+name);
+  const [hit] = protection.decode('findings/'+name,blobs.get(entry.sha));
+  assert.equal(hit.uid,ids[0]);
+  assert.equal(hit.hours,58);
   assert.equal(final.members.length,2);
   for (const file of staged) assert.ok(file.path===protectedArchive || file.path.startsWith('public/volunteer-monitor/'));
 });

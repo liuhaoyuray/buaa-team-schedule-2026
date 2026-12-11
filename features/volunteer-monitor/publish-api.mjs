@@ -1,13 +1,15 @@
 import { decryptMonitorData, monitorDataKey } from './access.mjs';
 import { mergeMonitorBatch } from './publish-model.mjs?v=6';
-import { monitorChunkNames, planVolunteerMonitorView } from './view-model.mjs?v=5';
+import { monitorChunkNames, planVolunteerMonitorView } from './view-model.mjs?v=6';
 import { packMonitorRecords } from './record-files.mjs?v=1';
+import { yearlyFindingFiles } from './findings-model.mjs?v=1';
 
 const repository = 'https://api.github.com/repos/liuhaoyuray/buaa-team-schedule-2026';
 const archivePath = '.sync/volunteer-monitor-snapshot.bin';
 const publicDirectory = 'public/volunteer-monitor/';
 const encoder = new TextEncoder();
 const chunkName = /^u?[0-9a-f]-[0-9a-f]{16}\.bin$/;
+const findingName = /^\d{4}-(activity|day)-[0-9a-f]{16}\.bin$/;
 const sha = /^[0-9a-f]{40}$/;
 
 export async function monitorDigest(text) {
@@ -134,6 +136,8 @@ export async function publishMonitorBatch({batch,password,github,progress=()=>{}
     });
     const oldNames = new Set([...monitorChunkNames(index),...(index.previousFiles || [])]);
     const retained = new Set([...prepared.records.keys(),...prepared.index.previousFiles]);
+    const oldFindings = new Set([...yearlyFindingFiles(index),...(index.previousFindings || [])]);
+    const retainedFindings = new Set([...prepared.findings.keys(),...prepared.index.previousFindings]);
     const encode = (name,value)=>encodeMonitorBytes(name,value,salt,passwordKey);
     const tree = [];
     async function stage(path,bytes) {
@@ -142,7 +146,8 @@ export async function publishMonitorBatch({batch,password,github,progress=()=>{}
       tree.push({path,mode:'100644',type:'blob',sha:blobSha});
     }
     const recordWrites = [...prepared.records].filter(([name])=>!oldNames.has(name) || !prepared.index.recordBlocks[name]);
-    const fileCount = recordWrites.length+3;
+    const findingWrites = [...prepared.findings].filter(([name])=>!oldFindings.has(name));
+    const fileCount = recordWrites.length+findingWrites.length+3;
     progress('正在加密并上传 '+stats.updated+' 人的时长明细（0/'+fileCount+' 个文件）…');
     for (let offset=0;offset<recordWrites.length;offset+=2) {
       await Promise.all(recordWrites.slice(offset,offset+2).map(async ([name,rows])=>{
@@ -152,6 +157,13 @@ export async function publishMonitorBatch({batch,password,github,progress=()=>{}
       }));
       progress('正在上传时长明细（'+tree.length+'/'+fileCount+' 个文件）…');
     }
+    for (let offset=0;offset<findingWrites.length;offset+=2) {
+      await Promise.all(findingWrites.slice(offset,offset+2).map(async ([name,rows])=>{
+        const relative = 'findings/'+name;
+        await stage(publicDirectory+relative,await encode(relative,rows));
+      }));
+      progress('正在上传异常统计（'+tree.length+'/'+fileCount+' 个文件）…');
+    }
     await Promise.all([
       [archivePath,'snapshot.bin',snapshot],
       [publicDirectory+'directory.bin','directory.bin',prepared.index],
@@ -160,6 +172,11 @@ export async function publishMonitorBatch({batch,password,github,progress=()=>{}
     for (const name of oldNames) {
       if (chunkName.test(name) && !retained.has(name)) {
         tree.push({path:publicDirectory+'records/'+name,mode:'100644',type:'blob',sha:null});
+      }
+    }
+    for (const name of oldFindings) {
+      if (findingName.test(name) && !retainedFindings.has(name)) {
+        tree.push({path:publicDirectory+'findings/'+name,mode:'100644',type:'blob',sha:null});
       }
     }
     progress('时长文件上传完成，正在提交发布版本…');

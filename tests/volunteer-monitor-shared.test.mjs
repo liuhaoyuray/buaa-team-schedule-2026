@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { ageFromSchoolBirthDate, sharedFindings, sharedMatches, sharedRecord, sharedChanges } from '../features/volunteer-monitor/shared-model.mjs';
 import { buildVolunteerCampusScope } from '../scripts/volunteer-campus-scope.mjs';
 import { buildMonitorDirectory, summarizeMonitorStudents } from '../features/volunteer-monitor/directory.mjs';
+import { compileMonitorFindings,normalizeFindingRecord,planYearlyFindings,quickFindingResult,yearlyFindingsEntry } from '../features/volunteer-monitor/findings-model.mjs';
+import {createHash} from 'node:crypto';
 
 const current = ['20240001','张翔','示例学院',2024,'本科生','current'];
 test('an age-24 current-roster candidate from class of 2024 stays unlinked for review', () => {
@@ -36,6 +38,30 @@ test('different stable project IDs do not aggregate even when titles are identic
   const rows=[['活动','2026-01-07',30,'','one'],['活动','2026-02-08',30,'','two']].map(sharedRecord);
   assert.deepEqual(sharedFindings(rows,range,'activity'),[]);
   assert.equal(sharedChanges([['活动','2026-12-01',5]],[['活动','2026-12-01',6]],'xx','2026-12-03T09:00:00Z').length,2);
+});
+
+test('prepared whole-year findings match the raw scan and respect strict threshold increases',async ()=>{
+  const records = [
+    ['a',[['活动','2026年1月1日',36,'','event'],['活动','2026-01-02',19,'','event'],
+      ['另一个活动','2026-01-02',3],['旧活动','2025-12-31',70]]],
+    ['b',[['刚好五十','2026-01-01',50],['无日期','2026-02-31',90]]],
+    ['outside',[['不关联的人','2026-01-01',200]]],
+  ];
+  const allowed = new Set(['a','b']);
+  const digest = input=>createHash('sha256').update(input).digest('hex');
+  const {years,files} = await planYearlyFindings(records,allowed,digest);
+  const range = {start:'2026-01-01',end:'2026-12-31'};
+  const raw = records.filter(([uid])=>allowed.has(uid)).map(([uid,rows])=>[uid,rows.map(normalizeFindingRecord)]);
+  const defaults = {activity:50,day:10};
+  const entry = yearlyFindingsEntry(years,range,defaults);
+  const slow = compileMonitorFindings(raw,range,defaults);
+  assert.equal(entry.observed,slow.observed);
+  for (const kind of ['activity','day']) assert.deepEqual(files.get(entry[kind].file),slow[kind]);
+  const raised = {activity:55,day:22};
+  const expected = compileMonitorFindings(raw,range,raised);
+  assert.deepEqual(quickFindingResult(entry,raised).counts,{activity:expected.activity.length,day:expected.day.length});
+  assert.equal(yearlyFindingsEntry(years,range,{activity:49,day:10}),null);
+  assert.equal(yearlyFindingsEntry(years,{...range,end:'2026-12-30'},defaults),null);
 });
 
 test('published cup and automatic links display the school ID with their source', () => {

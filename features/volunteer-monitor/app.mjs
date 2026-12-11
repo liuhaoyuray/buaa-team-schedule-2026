@@ -5,6 +5,7 @@ import {createPrivateDirectory,privateStudentFields} from '../students/private-d
 import {departmentText} from '../students/directory-model.mjs?v=6';
 import {validateRoster} from '../students/model.mjs';
 import {buildMonitorDirectory,summarizeMonitorStudents} from './directory.mjs?v=5';
+import {yearlyFindingsEntry} from './findings-model.mjs?v=1';
 
 const root = document.getElementById('volunteer-monitorView');
 if (root) init(root);
@@ -26,6 +27,7 @@ function init(root) {
   const limitFormat = new Intl.NumberFormat('zh-CN',{maximumFractionDigits:20});
   let view = 'students', page = 0, directoryData, accessKey;
   let students = [], byVolunteer = new Map(), cachedRange = '', cache, worker, requestId = 0, findingError = '';
+  const findingsCache = new Map();
   let student, activeMember, studentPage = 0, studentRequest = 0;
   const schoolDirectoryUrl = new URL('../students/index.html',import.meta.url);
   const privateDirectory = createPrivateDirectory(schoolDirectoryUrl);
@@ -57,9 +59,13 @@ function init(root) {
   function recordsDetails(records) {
     const details = node('details');
     details.append(node('summary','查看 ' + records.length + ' 条'));
-    const list = node('ul',null,'vm-detail');
-    for (const row of records) list.append(node('li',[row.date,row.name || '—',format.format(row.hours)+' 小时'].join(' · ')));
-    details.append(list);
+    details.addEventListener('toggle',function showRecords() {
+      if (!details.open) return;
+      const list = node('ul',null,'vm-detail');
+      for (const row of records) list.append(node('li',[row.date,row.name || '—',format.format(row.hours)+' 小时'].join(' · ')));
+      details.append(list);
+      details.removeEventListener('toggle',showRecords);
+    });
     return details;
   }
   function profileFields(container,fields) {
@@ -208,18 +214,26 @@ function init(root) {
     td(row,member.student.id).className = 'campus-numeric';
   }
   function compile(range) {
-    const key = [range.start,range.end,limits.activity,limits.day].join('/');
+    const entry = byVolunteer.size===directoryData.students.length ?
+      yearlyFindingsEntry(directoryData.yearFindings,range,limits) : null;
+    const key = [range.start,range.end,limits.activity,limits.day,entry ? view : 'full'].join('/');
     if (key === cachedRange) return cache;
     cachedRange = key;
-    cache = null;
     findingError = '';
+    cache = findingsCache.get(key) || null;
+    const id = ++requestId;
+    if (cache) return cache;
     const initial = !worker;
     if (initial) {
-      worker = new Worker(new URL('findings-worker.mjs?v=5',import.meta.url),{type:'module'});
+      worker = new Worker(new URL('findings-worker.mjs?v=6',import.meta.url),{type:'module'});
       worker.addEventListener('message',({data})=>{
         if (data.id !== requestId) return;
         cache = data.result;
         findingError = data.error || '';
+        if (cache) {
+          findingsCache.set(cachedRange,cache);
+          if (findingsCache.size>6) findingsCache.delete(findingsCache.keys().next().value);
+        }
         render();
       });
       worker.addEventListener('error',()=>{
@@ -227,9 +241,10 @@ function init(root) {
         render();
       });
     }
-    worker.postMessage({id:++requestId,range,limits,key:accessKey,files:Object.values(directoryData.chunks),
-      blocks:initial ? directoryData.recordBlocks : undefined,
-      allowed:initial ? new Set(byVolunteer.keys()) : undefined});
+    worker.postMessage({id,range,limits,view,entry,initial:initial ? {
+      key:accessKey,files:Object.values(directoryData.chunks),blocks:directoryData.recordBlocks,
+      allowed:new Set(byVolunteer.keys()),
+    } : undefined});
     return null;
   }
   function readFilter(directory) {
@@ -261,7 +276,8 @@ function init(root) {
     const valid = Boolean(dayKey(range.start) && dayKey(range.end) && range.start <= range.end);
     const period = !directory && directoryData && valid ? compile(range) : null;
     for (const kind of ['observed','activity','day']) {
-      get(kind).textContent = period ? format.format(kind === 'observed' ? period.observed : period[kind].length) : '—';
+      get(kind).textContent = period ? format.format(kind === 'observed' ? period.observed :
+        period.counts?.[kind] ?? period[kind].length) : '—';
     }
     let items = [];
     if (directory) {
@@ -318,7 +334,8 @@ function init(root) {
         findingError || '正在计算异常…' : '没有符合条件的记录。';
     get('table').hidden = !items.length;
     get('table').scrollTop = 0;
-    get('count').textContent = '共 ' + format.format(items.length) + (directory?' 人':' 条');
+    get('count').textContent = !directory && view!=='changes' && valid && !period && !findingError ?
+      '正在读取…' : '共 ' + format.format(items.length) + (directory?' 人':' 条');
     get('pager').hidden = pages===1;
     get('page-info').textContent = '第 '+(page+1)+' / '+format.format(pages)+' 页';
     get('page-number').max = pages;
