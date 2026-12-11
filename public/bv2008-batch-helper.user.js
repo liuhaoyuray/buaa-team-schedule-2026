@@ -860,6 +860,7 @@ const validateMonitorSchool = (() => {
 const stages = new Set(['本科生', '硕士生', '博士生']);
 const sources = new Set(['current', 'historical']);
 const studentIdFormat = /^(?:[0-9]{7,11}|[A-Z]{2}[A-Z0-9]{6,7})$/;
+const excludeFromCampusRoster = id => typeof id==='string' && /^76\d{6}$/.test(id);
 const normalize = value => value.normalize('NFKC').replace(/[\s\u200b\ufeff]+/g, '').toUpperCase();
 
 function validateRoster(data) {
