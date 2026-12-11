@@ -197,3 +197,23 @@ test('a transient blob upload timeout retries the same content-addressed request
   assert.equal(seen.length,2);
   assert.deepEqual(seen[0],seen[1]);
 });
+
+test('a verified student and number can acquire and update hours outside the usual enrollment age', async ()=>{
+  const {roster,previous} = await fixture();
+  const member = ['age-audit','陈三',second,[['活动','2026-11-11',2]],{number:'0003',studentId:'02600003',age:24}];
+  const withNumber = {...previous,knownNumbers:[['0003','02600003']]};
+  const checked = {...withNumber,verifiedAgeNumbers:['0003']};
+  const ordinary = await mergeMonitorBatch(withNumber,roster,{group,members:[member]},monitorDigest,new Date(next));
+  assert.equal(ordinary.stats.updated,0);
+  const first = await mergeMonitorBatch(checked,roster,{group,members:[member]},monitorDigest,new Date(next));
+  assert.equal(first.stats.updated,1);
+  assert.ok(first.scope.students.some(([,id])=>id==='02600003'));
+  assert.deepEqual(first.snapshot.verifiedAgeNumbers,['0003']);
+  const fresh = [...member.slice(0,2),next,[['活动','2026-11-11',3]],member[4]];
+  const update = await mergeMonitorBatch(first.snapshot,roster,{group,members:[fresh]},monitorDigest,new Date(next));
+  assert.equal(update.stats.updated,1);
+  assert.equal(update.snapshot.members.find(row=>row[5]?.number==='0003')[4][0][2],3);
+  const incorrect = {...member[4],studentId:'02600002'};
+  const rejected = await mergeMonitorBatch(checked,roster,{group,members:[[...member.slice(0,4),incorrect]]},monitorDigest,new Date(next));
+  assert.equal(rejected.stats.updated,0);
+});

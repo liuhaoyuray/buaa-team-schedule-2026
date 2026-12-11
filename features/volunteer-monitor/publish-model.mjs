@@ -1,9 +1,8 @@
-import { buildVolunteerCampusScope } from './campus-scope.mjs?v=3';
+import { buildVolunteerCampusScope, verifiedAgeOwners, volunteerNumberKey as numberKey } from './campus-scope.mjs?v=4';
 import {ageConflict, chinaDate, dayKey, sharedChanges} from './shared-model.mjs?v=3';
 
 export const publishGroup = '北京航空航天大学志愿者联合会';
 const nameKey = name => String(name ?? '').normalize('NFKC').replace(/[\s\u200b-\u200d\ufeff]+/g,'');
-const numberKey = number => String(number ?? '').trim().toUpperCase();
 const timestamp = value => typeof value === 'string' && Number.isFinite(Date.parse(value));
 const recordKey = row => JSON.stringify(row.slice(0,3));
 
@@ -85,6 +84,7 @@ export async function mergeMonitorBatch(previous, roster, batch, digest, now = n
   const owned = new Set(previous.links.map(link=>link[1]));
   const school = new Map(roster.records.filter(row=>row[5]==='current').map(row=>[row[0],row]));
   const knownNumbers = new Map(previous.knownNumbers || []);
+  const verifiedAges = verifiedAgeOwners(previous);
   const proposed = new Map(), changed = new Set(), seen = new Set(), rejected = new Set();
   const changes = [...previous.changes];
   const capturedAt = new Date(Math.max(+now,Date.parse(previous.capturedAt)+1)).toISOString();
@@ -112,11 +112,12 @@ export async function mergeMonitorBatch(previous, roster, batch, digest, now = n
     const age = (fresh || prior[2]==null) && Number.isInteger(incomingAge) && incomingAge>=10 && incomingAge<=120
       ? incomingAge : prior?.[2] ?? null;
     const profile = volunteerProfile(raw,prior?.[5],fresh);
+    const number = numberKey(profile.number);
     const existing = school.get(links.get(key)?.[1]);
     if (existing && ((cleanName && nameKey(cleanName)!==nameKey(existing[1])) ||
         (raw?.number && prior?.[5]?.number && numberKey(raw.number)!==numberKey(prior[5].number)) ||
         (raw?.studentId && raw.studentId!==existing[0]) ||
-        ageConflict(age,{year:existing[3],stage:existing[4]},seenAt))) {
+        (verifiedAges.get(number)!==existing[0] && ageConflict(age,{year:existing[3],stage:existing[4]},seenAt)))) {
       rejected.add(key);
       continue;
     }
@@ -136,7 +137,6 @@ export async function mergeMonitorBatch(previous, roster, batch, digest, now = n
       members.set(key,member);
       changed.add(key);
     }
-    const number = numberKey(profile.number);
     const knownStudentId = knownNumbers.get(number);
     const reportedStudentId = raw?.studentId;
     const student = school.get(knownStudentId || reportedStudentId);
@@ -147,7 +147,7 @@ export async function mergeMonitorBatch(previous, roster, batch, digest, now = n
         (method==='roster-number' || method==='roster-contact') &&
         !owned.has(student[0]) && (knownStudentId && !cleanName || nameKey(cleanName)===nameKey(verifiedName)) &&
         nameKey(verifiedName)===nameKey(student[1]) &&
-        !ageConflict(age,{year:student[3],stage:student[4]},seenAt)) {
+        (verifiedAges.get(number)===student[0] || !ageConflict(age,{year:student[3],stage:student[4]},seenAt))) {
       if (!proposed.has(student[0])) proposed.set(student[0],[]);
       proposed.get(student[0]).push([key,method,number,verifiedName]);
     }

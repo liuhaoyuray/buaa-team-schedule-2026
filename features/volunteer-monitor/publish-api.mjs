@@ -1,5 +1,5 @@
 import { decryptMonitorData, monitorDataKey } from './access.mjs';
-import { mergeMonitorBatch } from './publish-model.mjs?v=5';
+import { mergeMonitorBatch } from './publish-model.mjs?v=6';
 import { monitorChunkNames, planVolunteerMonitorView } from './view-model.mjs?v=3';
 
 const repository = 'https://api.github.com/repos/liuhaoyuray/buaa-team-schedule-2026';
