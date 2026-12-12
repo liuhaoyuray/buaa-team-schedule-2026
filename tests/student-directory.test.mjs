@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildStudentIndex, queryStudentIndex, studentFilterOptions, matchesStudentPrivate, volunteerNumberLabel,
+  compareDirectoryStudents, packDirectoryStudents, unpackDirectoryStudents,
 } from '../features/students/directory-model.mjs';
 
 const departments = [
@@ -73,4 +74,18 @@ test('graduate training fields can be used together with existing directory filt
     query:'0305',stage:'硕士生',discipline:'法学',programYears:'2.5',degreeType:'学术学位',training:'非定向',admissionMonth:'2023-09',
   }).map(row=>row.id),['20230104']);
   assert.ok(studentFilterOptions(students).programYears.some(([label])=>label==='2.5 年'));
+});
+
+test('published directory pages retain searchable data, source and default ordering',()=>{
+  const graduate = {'20230104':['030500','法学',2.5,'2023-09','学术学位','非定向']};
+  const status = {numbers:{'20240102':'000012345678'},unregistered:{'20250101':'2026-12-08'}};
+  const original = buildStudentIndex(roster,departments,graduate,status);
+  const scopes = ['current','historical'].map(source=>{
+    const rows = packDirectoryStudents(original.filter(student=>student.source===source));
+    return unpackDirectoryStudents(JSON.parse(JSON.stringify({version:1,rows})),source);
+  });
+  const combined = scopes.flat().sort(compareDirectoryStudents);
+  assert.deepEqual(combined,original);
+  assert.deepEqual(queryStudentIndex(combined,{query:'0305',source:'current'}).map(row=>row.id),['20230104']);
+  assert.deepEqual(queryStudentIndex(combined,{source:'historical'}).map(row=>row.id),['20191101']);
 });

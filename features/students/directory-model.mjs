@@ -12,6 +12,33 @@ const aliases = [
 export const studentSourceLabels = {current:'在校名录',historical:'历史名录'};
 export const departmentText = code => code ? String(code).padStart(2,'0') : '';
 
+export function compareDirectoryStudents(a,b) {
+  return (a.code ?? Number.MAX_SAFE_INTEGER)-(b.code ?? Number.MAX_SAFE_INTEGER) ||
+    (stageOrder.get(a.stage) ?? stageOrder.size)-(stageOrder.get(b.stage) ?? stageOrder.size) ||
+    a.year-b.year || collator.compare(a.id,b.id) || a.id.localeCompare(b.id);
+}
+
+const directoryColumns = [
+  'id','name','college','year','stage','major','sex','mode','code','majorCode','discipline',
+  'programYears','admissionMonth','degreeType','training','volunteerNumber','volunteerCheckedAt',
+];
+
+export function packDirectoryStudents(students) {
+  return students.map(student=>directoryColumns.map(key=>student[key] ?? null));
+}
+
+export function unpackDirectoryStudents(payload,source) {
+  if (payload?.version!==1 || !Array.isArray(payload.rows)) throw Error('学生名录格式不正确。');
+  return payload.rows.map(row=>{
+    const [id,name,college,year,stage,major,sex,mode,code,majorCode,discipline,
+      programYears,admissionMonth,degreeType,training,volunteerNumber,volunteerCheckedAt] = row;
+    return {id,name,college,year,stage,major,sex,mode,code:code ?? undefined,majorCode,discipline,
+      programYears,admissionMonth,degreeType,training,volunteerNumber:volunteerNumber ?? undefined,
+      volunteerCheckedAt:volunteerCheckedAt ?? undefined,source,
+      unit:departmentText(code) || normalize(college),searchName:normalize(name)};
+  });
+}
+
 export function buildStudentIndex(roster, departments, graduateProfiles = {}, volunteerStatus = {}) {
   const codes = new Map(departments.map(({code,name})=>[normalize(name),code]));
   for (const [code,name] of aliases) codes.set(normalize(name),code);
@@ -26,10 +53,7 @@ export function buildStudentIndex(roster, departments, graduateProfiles = {}, vo
       volunteerNumber,volunteerCheckedAt,
       unit:departmentText(code) || nameKey,searchName:normalize(name)};
   });
-  index.sort((a,b)=>
-    (a.code ?? Number.MAX_SAFE_INTEGER)-(b.code ?? Number.MAX_SAFE_INTEGER) ||
-    (stageOrder.get(a.stage) ?? stageOrder.size)-(stageOrder.get(b.stage) ?? stageOrder.size) ||
-    a.year-b.year || collator.compare(a.id,b.id) || a.id.localeCompare(b.id));
+  index.sort(compareDirectoryStudents);
   return index;
 }
 

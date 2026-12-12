@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {common, groups, icon, routeLink, routes, standaloneRoutes} from '../features/workspace/navigation.mjs';
+import {writeStudentDirectory} from './student-directory.mjs';
 
 function sections(entries) {
  return entries.map(({label, ids})=>
@@ -27,7 +28,7 @@ export async function applyWorkspaceUpgrade(root,template,app){
  template=template.replace('<main>','<main>'+block('BAR',bar));
  template=template.replace('<section id="queryView"',block('HOME',home)+block('GALLERY',gallery.trim())+'<section id="queryView"');
  template=template.replace('<section id="queryView"',block('LEAGUE','<section id="leagueView" class="view" aria-label="团统数据查询"><iframe class="league-frame" title="团统数据查询" src="league/index.html" loading="lazy"></iframe></section>')+'<section id="queryView"');
- const students = '<section id="studentsView" class="view" aria-label="学生信息查询"><iframe class="student-directory-frame" title="学生信息查询" src="students/index.html?v=9" loading="lazy"></iframe></section>';
+ const students = '<section id="studentsView" class="view" aria-label="学生信息查询"><iframe class="student-directory-frame" title="学生信息查询" src="students/index.html?v=10" loading="lazy"></iframe></section>';
  template=template.replace('<section id="queryView"',block('STUDENTS',students)+'<section id="queryView"');
  const teachingRoster = '<section id="teaching-rosterView" class="view" aria-label="历届研支团"><iframe class="teaching-roster-frame" title="历届研究生支教团" src="teaching-roster/index.html" loading="lazy"></iframe></section>';
  template=template.replace('<section id="queryView"',block('TEACHINGROSTER',teachingRoster)+'<section id="queryView"');
@@ -67,6 +68,11 @@ export async function applyWorkspaceUpgrade(root,template,app){
  const currentRosterFile=path.join(studentTarget,'roster.current.json');
  if (await fs.readFile(currentRosterFile,'utf8').catch(()=>null)!==currentRoster) await fs.writeFile(currentRosterFile,currentRoster);
  await fs.copyFile(path.join(root,'features/office/colleges.json'),path.join(studentTarget,'college-codes.json'));
+ const directoryRevision=await writeStudentDirectory(studentTarget,roster);
+ const studentPage=path.join(studentTarget,'index.html');
+ const studentMarkup=await fs.readFile(studentPage,'utf8');
+ await fs.writeFile(studentPage,studentMarkup.replace('href="directory-start.json"',
+  'href="directory-start.json?v='+directoryRevision+'"'));
  const monitorTarget=path.join(root,'public/volunteer-monitor');
  await fs.mkdir(monitorTarget,{recursive:true});
  const monitorSource=path.join(root,'features/volunteer-monitor');

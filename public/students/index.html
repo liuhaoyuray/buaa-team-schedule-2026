@@ -6,9 +6,12 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <title>学生信息查询</title>
+  <link id="directory-data" rel="preload" as="fetch" href="directory-start.json?v=9d58895ef232afbb" crossorigin>
+  <link rel="modulepreload" href="directory-model.mjs?v=7">
+  <link rel="modulepreload" href="private-directory.mjs?v=2">
   <link rel="stylesheet" href="directory-ui.css">
   <link rel="stylesheet" href="styles.css?v=8">
-<!--GLASS-START--><link rel="stylesheet" href="../theme/fonts/workspace-fonts-v2.css"><link rel="stylesheet" href="../theme/workspace-glass.css?v=5"><!--GLASS-END--></head>
+<!--GLASS-START--><link rel="stylesheet" href="../theme/fonts/workspace-fonts-v2.css"><link rel="stylesheet" href="../theme/workspace-glass.css?v=5"><link rel="preload" as="font" type="font/woff2" href="../theme/fonts/student-directory-sc.woff2" crossorigin><link rel="stylesheet" href="../theme/fonts/student-directory-first.css"><!--GLASS-END--></head>
 <body class="campus-workspace">
   <main class="directory">
     <header class="directory-header campus-surface">
@@ -113,6 +116,6 @@
       </div>
     </div>
   </dialog>
-  <script src="app.mjs?v=7" type="module"></script>
+  <script src="app.mjs?v=8" type="module"></script>
 </body>
 </html>

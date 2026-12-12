@@ -7,9 +7,12 @@ const modules = [
   'lottery.html', 'bv2008-members.html',
 ];
 
-function themeMarkup(html, base, shell = false) {
+function themeMarkup(html, base, {shell = false, studentDirectory = false} = {}) {
   const assets = '<link rel="stylesheet" href="'+base+'theme/fonts/workspace-fonts-v2.css">'+
     '<link rel="stylesheet" href="'+base+'theme/workspace-glass.css?v=5">'+
+    (studentDirectory ?
+      '<link rel="preload" as="font" type="font/woff2" href="'+base+'theme/fonts/student-directory-sc.woff2" crossorigin>'+
+      '<link rel="stylesheet" href="'+base+'theme/fonts/student-directory-first.css">' : '')+
     (shell ? '<script type="module" src="theme/glisse-loader.mjs?v=1"></script>' : '');
   return html
     .replace(/(<html\b)(?: data-workspace-glass="[^"]*"(?: data-theme="(?:dark|light)")?)?/i,
@@ -28,10 +31,10 @@ export async function applyWorkspaceGlass(root, template) {
   await Promise.all(modules.map(async file=>{
     const target = path.join(publicDir,file);
     const previous = await fs.readFile(target,'utf8');
-    const styled = themeMarkup(previous,file.includes('/') ? '../' : '');
+    const styled = themeMarkup(previous,file.includes('/') ? '../' : '',{studentDirectory:file==='students/index.html'});
     if (styled !== previous) await fs.writeFile(target,styled);
   }));
-  return themeMarkup(template,'',true)
+  return themeMarkup(template,'',{shell:true})
     .replace(/<div class="workspace-glass-backdrop"[^>]*><\/div>/g,'')
     .replace(/<body[^>]*>/, body=>body+'<div class="workspace-glass-backdrop" data-glisse-backdrop aria-hidden="true"></div>');
 }

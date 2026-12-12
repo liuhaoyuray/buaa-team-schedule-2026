@@ -1,5 +1,4 @@
-import {validateRoster} from './model.mjs';
-import {buildStudentIndex, departmentText, matchesStudentPrivate, queryStudentIndex, studentFilterOptions, studentSourceLabels, volunteerNumberLabel} from './directory-model.mjs?v=6';
+import {compareDirectoryStudents, departmentText, matchesStudentPrivate, queryStudentIndex, studentSourceLabels, unpackDirectoryStudents, volunteerNumberLabel} from './directory-model.mjs?v=7';
 import {createPrivateDirectory,privateStudentFields,privateStudentLabels} from './private-directory.mjs?v=2';
 
 const $ = id => document.getElementById(id);
@@ -16,8 +15,11 @@ const ownPage = window.self === window.top;
 const modal = $('student-detail');
 const table = $('results');
 const main = document.querySelector('main');
-let index = [];
-let studentsById = new Map();
+const dataVersion = new URL($('directory-data').href).search;
+const studentsById = new Map();
+const directoryRequests = new Map();
+let firstCurrentId;
+let initialCount;
 let matches = [];
 let page = 1;
 let queryRevision = 0;
@@ -28,7 +30,8 @@ let activeStudent;
 let returnToStudent;
 
 function currentPageSize() { return Number($('page-size').value); }
-function pageCount() { return Math.max(1,Math.ceil(matches.length/currentPageSize())); }
+function matchCount() { return initialCount ?? matches.length; }
+function pageCount() { return Math.max(1,Math.ceil(matchCount()/currentPageSize())); }
 function accessStatus(text, error = false) {
   $('access-status').textContent = text;
   $('access-status').toggleAttribute('data-error',error);
@@ -58,10 +61,10 @@ function renderPage({resetScroll=false} = {}) {
   const start = (page-1)*size;
   const rows = matches.slice(start,start+size);
   const includeSource = $('source').value!=='current';
-  $('notice').textContent = matches.length
-    ? numberFormat.format(matches.length)+' 名学生 · 第 '+numberFormat.format(start+1)+'–'+numberFormat.format(start+rows.length)+' 条'
+  $('notice').textContent = matchCount()
+    ? numberFormat.format(matchCount())+' 名学生 · 第 '+numberFormat.format(start+1)+'–'+numberFormat.format(start+rows.length)+' 条'
     : '没有符合当前筛选条件的学生。';
-  $('pager').hidden = matches.length<=size;
+  $('pager').hidden = matchCount()<=size;
   $('page-info').textContent = '第 '+page+' / '+pageCount()+' 页';
   $('prev').disabled = page<=1;
   $('next').disabled = page>=pageCount();
@@ -123,10 +126,41 @@ function renderPage({resetScroll=false} = {}) {
   });
 }
 
-async function refreshQuery() {
+function readScope(source) {
+  if (!directoryRequests.has(source)) {
+    const loading = source ? readJson('directory-'+source+'.json').then(payload=>{
+      const rows = unpackDirectoryStudents(payload,source);
+      for (const row of rows) studentsById.set(row.id,row);
+      return rows;
+    }) : Promise.all([readScope('current'),readScope('historical')])
+      .then(parts=>parts.flat().sort(compareDirectoryStudents));
+    const request = loading.catch(error=>{
+      directoryRequests.delete(source);
+      throw error;
+    });
+    directoryRequests.set(source,request);
+  }
+  return directoryRequests.get(source);
+}
+
+async function refreshQuery(targetPage = 1) {
   const revision = ++queryRevision;
   const filters = Object.fromEntries(selectorIds.map(id=>[id,$(id).value]));
-  const candidates = queryStudentIndex(index,filters);
+  $('reload').hidden = true;
+  table.setAttribute('aria-busy','true');
+  $('notice').textContent = filters.source==='current' ? '正在筛选…' : '正在读取所选名录…';
+  let candidates;
+  try {
+    const rows = await readScope(filters.source);
+    if (revision!==queryRevision) return;
+    candidates = queryStudentIndex(rows,filters);
+  } catch {
+    if (revision!==queryRevision) return;
+    table.removeAttribute('aria-busy');
+    $('notice').textContent = '暂时无法读取所选名录，请重新加载。';
+    $('reload').hidden = false;
+    return;
+  }
   const privateQuery = $('private-query').value.trim();
   const birthMonth = $('birth-month').value;
   if (privateDirectory.unlocked && (privateQuery || birthMonth) && candidates.length) {
@@ -142,6 +176,7 @@ async function refreshQuery() {
     } catch {
       if (revision!==queryRevision) return;
       matches = [];
+      initialCount = undefined;
       page = 1;
       renderPage();
       $('notice').textContent = '暂时无法检索敏感资料，请重试。';
@@ -151,7 +186,8 @@ async function refreshQuery() {
     matches = candidates;
   }
   if (revision!==queryRevision) return;
-  page = 1;
+  initialCount = undefined;
+  page = targetPage;
   renderPage({resetScroll:true});
 }
 
@@ -237,13 +273,12 @@ $('detail-unlock').addEventListener('click',()=>{
 
 $('access-form').addEventListener('submit',async event=>{
   event.preventDefault();
-  const current = index.find(row=>row.source==='current');
-  if (!current || $('unlock').disabled) return;
+  if (!firstCurrentId || $('unlock').disabled) return;
   $('unlock').disabled = true;
   $('password').disabled = true;
   accessStatus('正在验证密码…');
   try {
-    if (!await privateDirectory.unlock(current.id,$('password').value)) return;
+    if (!await privateDirectory.unlock(firstCurrentId,$('password').value)) return;
     $('password').value = '';
     updateProtectedUi();
     accessStatus('已解锁，可查看和筛选敏感资料。');
@@ -285,6 +320,10 @@ $('reset').addEventListener('click',()=>{
   void refreshQuery();
 });
 function goToPage(target) {
+  if (initialCount!==undefined) {
+    void refreshQuery(target);
+    return;
+  }
   page = target;
   renderPage({resetScroll:true});
 }
@@ -298,7 +337,7 @@ $('jump').addEventListener('submit',event=>{
 });
 
 async function readJson(file) {
-  const response = await fetch(new URL(file,import.meta.url),{cache:'no-cache'});
+  const response = await fetch(new URL(file+dataVersion,import.meta.url));
   if (!response.ok) throw Error('读取名录失败。');
   return response.json();
 }
@@ -306,33 +345,28 @@ async function loadDirectory() {
   $('reload').hidden = true;
   $('source-status').textContent = '正在读取学生名录…';
   try {
-    const [raw, departments, graduateData, volunteerData] = await Promise.all([
-      readJson('roster.json'),readJson('college-codes.json'),readJson('graduate-profiles.json').catch(()=>null),
-      readJson('volunteer-status.json').catch(()=>null),
-    ]);
-    const graduateProfiles = graduateData?.version===1 && graduateData.profiles &&
-      typeof graduateData.profiles==='object' && !Array.isArray(graduateData.profiles)
-      ? graduateData.profiles : undefined;
-    const roster = validateRoster(raw);
-    const volunteerStatus = volunteerData?.version===1 ? volunteerData : undefined;
-    index = buildStudentIndex(roster,departments,graduateProfiles,volunteerStatus);
-    studentsById = new Map(index.map(row=>[row.id,row]));
-    for (const [id,options] of Object.entries(studentFilterOptions(index))) {
+    const snapshot = await readJson('directory-start.json');
+    matches = unpackDirectoryStudents(snapshot,'current');
+    firstCurrentId = matches[0]?.id;
+    initialCount = snapshot.count;
+    for (const row of matches) studentsById.set(row.id,row);
+    for (const [id,options] of Object.entries(snapshot.filters)) {
       $(id).replaceChildren(...options.map(([label,value])=>new Option(label,value)));
     }
     clearFilters();
-    const count = index.filter(row=>row.source==='current').length;
-    $('source-status').textContent = roster.date+' 更新 · '+numberFormat.format(count)+' 名在校生' +
-      (graduateProfiles ? '' : ' · 研究生培养资料暂不可用') +
-      (volunteerStatus ? '' : ' · 志愿者编号暂不可用');
+    $('page-size').value = '50';
+    $('source-status').textContent = snapshot.date+' 更新 · '+numberFormat.format(initialCount)+' 名在校生';
     $('query-panel').hidden = false;
-    void refreshQuery();
+    renderPage();
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{
+      void document.fonts.ready.then(()=>readScope('current')).catch(()=>{});
+    }));
   } catch {
     $('source-status').textContent = '暂时无法加载名录，请重试。';
     $('reload').hidden = false;
   }
 }
-$('reload').addEventListener('click',loadDirectory);
+$('reload').addEventListener('click',()=>{void (firstCurrentId ? refreshQuery() : loadDirectory());});
 
 if (!ownPage) new ResizeObserver(()=>{
   parent.postMessage({type:'student-directory-height',height:Math.ceil(main.getBoundingClientRect().height)+8},location.origin);

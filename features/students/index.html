@@ -6,6 +6,9 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <title>学生信息查询</title>
+  <link id="directory-data" rel="preload" as="fetch" href="directory-start.json" crossorigin>
+  <link rel="modulepreload" href="directory-model.mjs?v=7">
+  <link rel="modulepreload" href="private-directory.mjs?v=2">
   <link rel="stylesheet" href="directory-ui.css">
   <link rel="stylesheet" href="styles.css?v=8">
 </head>
@@ -113,6 +116,6 @@
       </div>
     </div>
   </dialog>
-  <script src="app.mjs?v=7" type="module"></script>
+  <script src="app.mjs?v=8" type="module"></script>
 </body>
 </html>
