@@ -53,9 +53,16 @@ export async function refreshProtectedMonitorRoster(root, password) {
 async function writeProtectedMonitorViews(root, snapshot, protection) {
   const roster = JSON.parse(await fs.readFile(path.join(root,'features/students/roster.json'),'utf8'));
   const departments = JSON.parse(await fs.readFile(path.join(root,'public/students/college-codes.json'),'utf8'));
+  const registration = await fs.readFile(path.join(root,'public/students/volunteer-status.json'),'utf8')
+    .then(JSON.parse).catch(error=>{
+      if (error.code!=='ENOENT') throw error;
+      return null;
+    });
   const scope = buildVolunteerCampusScope(snapshot,roster);
   const output = path.join(root,'public/volunteer-monitor');
-  await writeVolunteerMonitorView(snapshot,scope,output,protection,{roster,departments});
+  await writeVolunteerMonitorView(snapshot,scope,output,protection,{
+    roster,departments,registration:registration?.version===1 ? registration : undefined,
+  });
   await fs.writeFile(path.join(output,'campus-scope.bin'),protection.encode('campus-scope.bin',scope));
   return scope;
 }

@@ -9,8 +9,8 @@
   </section>
   <div id="vm-content" hidden>
   <section class="card campus-surface vm-controls" aria-label="统计条件">
-    <div class="vm-source workspace-lens-host"><div><h2>全校志愿时长总览</h2><p id="vm-status" class="muted" role="status">正在读取已发布数据…</p></div></div>
-    <dl class="vm-summary vm-overview" aria-label="全校在校生累计统计">
+    <div id="vm-source" class="vm-source workspace-lens-host"><div><h2>全校志愿时长总览</h2><p id="vm-status" class="muted" role="status">正在读取已发布数据…</p></div></div>
+    <dl id="vm-overview" class="vm-summary vm-overview" aria-label="全校在校生累计统计">
       <div><dt>在校学生总数</dt><dd id="vm-total-students">—</dd></div>
       <div><dt>成功检索人数</dt><dd id="vm-retrieved-students">—</dd><p>已匹配编号＋已确认未注册</p></div>
       <div><dt>已确认注册志愿者</dt><dd id="vm-registered-students">—</dd></div>
@@ -21,6 +21,7 @@
     </dl>
     <div class="quick vm-tabs" aria-label="结果类型">
       <button type="button" data-vm-tab="students" aria-pressed="true">全校在校生</button>
+      <button type="button" data-vm-tab="annual" aria-controls="vm-annual" aria-pressed="false">年度看板</button>
       <button type="button" data-vm-tab="activity" aria-pressed="false">活动时长异常</button>
       <button type="button" data-vm-tab="day" aria-pressed="false">单日时长异常</button>
       <button type="button" data-vm-tab="changes" aria-pressed="false">最近变化</button>
@@ -39,7 +40,7 @@
       </label>
       <button type="submit">应用阈值</button>
     </form>
-    <div class="vm-filters">
+    <div class="vm-filters" id="vm-directory-filters">
       <label data-vm-period>统计年份<select id="vm-year"></select></label>
       <label data-vm-period>开始日期<input id="vm-start" type="date"></label>
       <label data-vm-period>结束日期<input id="vm-end" type="date"></label>
@@ -49,7 +50,7 @@
       <label data-vm-directory>入学年级<select id="vm-grade"><option value="">全部年级</option></select></label>
     </div>
   </section>
-  <section class="card campus-surface vm-results" aria-label="监控结果">
+  <section id="vm-results" class="card campus-surface vm-results" aria-label="监控结果">
     <div class="vm-table-heading">
       <span id="vm-count" role="status" aria-live="polite"></span>
       <span class="campus-sort" data-vm-directory>系号升序 · 本科 → 硕士 → 博士 · 高年级在前 · 同年级学号升序</span>
@@ -67,6 +68,50 @@
         <button type="submit">跳转</button>
       </form>
     </div>
+  </section>
+  <section id="vm-annual" class="vm-annual" aria-labelledby="vm-annual-title" hidden>
+    <section class="card campus-surface vm-results">
+      <div class="vm-annual-heading">
+        <h2 id="vm-annual-title">年度志愿服务</h2>
+        <p class="muted" id="vm-annual-date"></p>
+      </div>
+      <p class="muted" id="vm-annual-status" role="status"></p>
+      <button id="vm-annual-retry" type="button" hidden>重试读取</button>
+      <div id="vm-annual-data" hidden>
+        <div class="vm-filters vm-annual-filters">
+          <label>统计年份<select id="vm-annual-year"></select></label>
+          <label>单位类型<select id="vm-annual-kind"><option value="">全部单位</option><option>学院及其他单位</option><option>书院</option></select></label>
+          <label>学院／书院<select id="vm-annual-unit"></select></label>
+        </div>
+        <dl id="vm-annual-stats" class="vm-summary vm-overview" aria-label="所选范围统计"></dl>
+        <p class="muted vm-annual-note">各年份均以当前在校名录为基数。注册状态和明细覆盖率采用最近一次同步的数据，时长与参与人数按所选年份的参与日期统计。</p>
+        <h3>月度志愿服务</h3>
+        <div id="vm-annual-chart" class="vm-annual-chart" role="group" aria-label="各月志愿时长"></div>
+        <p class="muted vm-annual-note" id="vm-annual-month" aria-live="polite"></p>
+      </div>
+    </section>
+    <section id="vm-annual-comparison" class="card campus-surface vm-results" aria-labelledby="vm-annual-comparison-title" hidden>
+      <div class="vm-annual-heading">
+        <h3 id="vm-annual-comparison-title">学院和书院对比</h3>
+        <label>排序 <select id="vm-annual-order" class="campus-field">
+          <option value="">系号升序</option><option value="registration">已确认注册比例降序</option>
+          <option value="participation">年度参与率降序</option><option value="hours">年度总时长降序</option>
+          <option value="average">生均时长降序</option>
+        </select></label>
+      </div>
+      <div class="vm-table campus-table" tabindex="0" aria-label="学院和书院统计">
+        <table><thead><tr><th scope="col" class="campus-name-column">单位</th><th scope="col">在校生</th>
+          <th scope="col" id="vm-annual-registration">已确认注册</th><th scope="col">年度参与</th>
+          <th scope="col">年度总时长</th><th scope="col">生均时长</th><th scope="col">明细覆盖率</th></tr></thead>
+          <tbody id="vm-annual-rows"></tbody></table>
+      </div>
+    </section>
+    <details id="vm-annual-events" class="card campus-surface vm-results" hidden>
+      <summary>大型活动参与线索</summary>
+      <p class="muted vm-annual-note">按 2026 年度评奖方案列举的五项活动名称初筛，同一学生跨活动只计一次，报名和活动归属需复核。</p>
+      <p id="vm-annual-events-total"></p>
+      <dl class="vm-summary" id="vm-annual-events-list"></dl>
+    </details>
   </section>
   <dialog id="vm-student" class="vm-student" aria-labelledby="vm-student-name">
     <div class="vm-student-head">

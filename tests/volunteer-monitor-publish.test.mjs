@@ -5,6 +5,7 @@ import { buildVolunteerCampusScope } from '../features/volunteer-monitor/campus-
 import { planVolunteerMonitorView } from '../features/volunteer-monitor/view-model.mjs';
 import { mergeMonitorBatch, publishGroup } from '../features/volunteer-monitor/publish-model.mjs';
 import { monitorDigest, monitorGitHubRequest, publishMonitorBatch } from '../features/volunteer-monitor/publish-api.mjs';
+import { annualFile, buildAnnualDashboard } from '../features/volunteer-monitor/annual-model.mjs';
 
 const first = '2026-11-11T00:00:00Z';
 const second = '2026-11-12T00:00:00Z';
@@ -152,6 +153,9 @@ test('publication remerges on a concurrent push and commits only encrypted monit
       if (endpoint.includes(directory)) return versions[head][1];
       if (endpoint.includes('college-codes.json')) return new TextEncoder().encode('[]');
       if (endpoint.includes('graduate-profiles.json')) return new TextEncoder().encode('{}');
+      if (endpoint.includes('volunteer-status.json')) return new TextEncoder().encode(JSON.stringify({
+        version:1,numbers:{'02600001':'000100'},unregistered:{'02600003':'2026-11-12'},
+      }));
       return new TextEncoder().encode(JSON.stringify(roster));
     }
     if (endpoint==='/git/blobs') {
@@ -189,8 +193,45 @@ test('publication remerges on a concurrent push and commits only encrypted monit
   const [hit] = protection.decode('findings/'+name,blobs.get(entry.sha));
   assert.equal(hit.uid,ids[0]);
   assert.equal(hit.hours,58);
+  const annual = protection.decode(annualFile,blobs.get(staged.find(file=>file.path==='public/volunteer-monitor/'+annualFile).sha));
+  assert.equal(annual.units.reduce((sum,unit)=>sum+unit.count,0),3);
+  assert.equal(annual.units.reduce((sum,unit)=>sum+unit.registered,0),1);
+  assert.equal(annual.years['2026']['第一学院'].hours,61);
+  assert.equal(annual.years['2026']['第二学院'].hours,8);
   assert.equal(final.members.length,2);
   for (const file of staged) assert.ok(file.path===protectedArchive || file.path.startsWith('public/volunteer-monitor/'));
+});
+
+test('annual analytics use the current roster, unique activity participants and participation dates',async ()=>{
+  const {roster,previous,ids} = await fixture();
+  const index = {capturedAt:next,students:[
+    [ids[0],'','02600001','',7,32],[ids[1],'','02600002','',1,3],
+  ]};
+  const annual = buildAnnualDashboard({roster,departments:[{name:'第一学院',code:1}],
+    registration:{numbers:{'02600001':'000100'},unregistered:{'02600003':'2026-11-12'}},
+    index,records:[
+      [ids[0],[
+        ['北京马拉松','2026-01-10',2],['北京马拉松','2026-01-10',4],
+        ['昌平马拉松','2026-03-11',1.5],['往年活动','2025-11-10',3],
+        ['零时长','2026-02-01',0],['无效日期','2026-02-30',17],['同步之后','2026-11-30',2],
+      ]],
+      [ids[1],[['其他活动','2026-01-01',3]]],
+      [previous.members[2][0],[['未关联','2026-01-01',9]]],
+    ],
+  });
+  const unit = annual.units.find(row=>row.code===1);
+  const other = annual.units.find(row=>row.code===undefined);
+  assert.equal(unit.count,1);
+  assert.equal(unit.registered,1);
+  assert.equal(other.count,2);
+  assert.equal(other.unregistered,1);
+  assert.equal(other.collected,1);
+  const data = annual.years['2026'][unit.id];
+  assert.deepEqual([data.hours,data.people,data.eventPeople],[7.5,1,1]);
+  assert.deepEqual(data.months.slice(0,3),[[6,1],[0,0],[1.5,1]]);
+  assert.deepEqual(data.events,[0,1,1,0,0]);
+  assert.equal(annual.years['2025'][unit.id].hours,3);
+  assert.equal(annual.years['2026'][other.id].hours,3);
 });
 
 test('a transient blob upload timeout retries the same content-addressed request', async () => {

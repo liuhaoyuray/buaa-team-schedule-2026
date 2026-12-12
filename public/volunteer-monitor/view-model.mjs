@@ -1,12 +1,13 @@
 import {dayKey} from './shared-model.mjs';
 import {buildStudentIndex} from '../students/directory-model.mjs';
 import {planYearlyFindings,yearlyFindingFiles} from './findings-model.mjs?v=1';
+import {buildAnnualDashboard} from './annual-model.mjs?v=1';
 
 export function monitorChunkNames(index) {
   return [...Object.values(index?.chunks || {}),...Object.values(index?.unlinkedChunks || {})];
 }
 
-export async function planVolunteerMonitorView(snapshot, scope, previous, digest, {roster,departments=[]}={}) {
+export async function planVolunteerMonitorView(snapshot, scope, previous, digest, {roster,departments=[],registration}={}) {
   const matched = new Map(scope.students.map(([uid,id,college])=>[uid,{id,college}]));
   const ids = new Set(scope.students.map(row=>row[1]));
   const profiles = roster ? buildStudentIndex({
@@ -63,10 +64,12 @@ export async function planVolunteerMonitorView(snapshot, scope, previous, digest
       .filter(([name])=>activeFiles.has(name) || previousFiles.includes(name))),
     changes:snapshot.changes.filter(row=>matched.has(row[0])),
   };
-  const {years:yearFindings,files:findings} = await planYearlyFindings([...records.values()].flat(),matched,digest);
+  const packed = [...records.values()].flat();
+  const {years:yearFindings,files:findings} = await planYearlyFindings(packed,matched,digest);
   index.yearFindings = yearFindings;
   const priorFindings = yearlyFindingFiles(previous);
   const keepFindings = priorFindings.every(name=>findings.has(name)) ? previous?.previousFindings || [] : priorFindings;
   index.previousFindings = sameScope ? keepFindings.filter(name=>!findings.has(name)) : [];
-  return {index, records, findings};
+  const annual = roster ? buildAnnualDashboard({roster,departments,registration,index,records:packed}) : null;
+  return {index, records, findings, annual};
 }

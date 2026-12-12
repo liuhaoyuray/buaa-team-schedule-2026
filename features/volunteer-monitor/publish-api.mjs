@@ -1,8 +1,9 @@
 import { decryptMonitorData, monitorDataKey } from './access.mjs';
 import { mergeMonitorBatch } from './publish-model.mjs?v=6';
-import { monitorChunkNames, planVolunteerMonitorView } from './view-model.mjs?v=6';
+import { monitorChunkNames, planVolunteerMonitorView } from './view-model.mjs?v=7';
 import { packMonitorRecords } from './record-files.mjs?v=1';
 import { yearlyFindingFiles } from './findings-model.mjs?v=1';
+import { annualFile } from './annual-model.mjs?v=1';
 
 const repository = 'https://api.github.com/repos/liuhaoyuray/buaa-team-schedule-2026';
 const archivePath = '.sync/volunteer-monitor-snapshot.bin';
@@ -107,9 +108,13 @@ export async function publishMonitorBatch({batch,password,github,progress=()=>{}
     const {object:{sha:head}} = await github('/git/ref/heads/main');
     if (!sha.test(head)) throw Error('无法读取 GitHub 主分支。');
     const file = path => github('/contents/'+path+'?ref='+head,{raw:true});
-    const [base,archive,directory,rosterBytes,departmentsBytes] = await Promise.all([
+    const [base,archive,directory,rosterBytes,departmentsBytes,registrationBytes] = await Promise.all([
       github('/git/commits/'+head),file(archivePath),file(publicDirectory+'directory.bin'),
       file('features/students/roster.json'),file('public/students/college-codes.json'),
+      file('public/students/volunteer-status.json').catch(error=>{
+        if (error.status!==404) throw error;
+        return null;
+      }),
     ]);
     if (archive.length<45 || directory.length<45) throw Error('线上监控文件格式异常。');
     const salt = archive.subarray(0,16);
@@ -131,8 +136,9 @@ export async function publishMonitorBatch({batch,password,github,progress=()=>{}
     const roster = parse(rosterBytes);
     const {snapshot,stats,scope} = await mergeMonitorBatch(previous,roster,batch,monitorDigest);
     if (!stats.updated && !stats.removed) return {stats};
+    const registration = registrationBytes ? parse(registrationBytes) : null;
     const prepared = await planVolunteerMonitorView(snapshot,scope,index,monitorDigest,{
-      roster,departments:parse(departmentsBytes),
+      roster,departments:parse(departmentsBytes),registration:registration?.version===1 ? registration : undefined,
     });
     const oldNames = new Set([...monitorChunkNames(index),...(index.previousFiles || [])]);
     const retained = new Set([...prepared.records.keys(),...prepared.index.previousFiles]);
@@ -147,7 +153,7 @@ export async function publishMonitorBatch({batch,password,github,progress=()=>{}
     }
     const recordWrites = [...prepared.records].filter(([name])=>!oldNames.has(name) || !prepared.index.recordBlocks[name]);
     const findingWrites = [...prepared.findings].filter(([name])=>!oldFindings.has(name));
-    const fileCount = recordWrites.length+findingWrites.length+3;
+    const fileCount = recordWrites.length+findingWrites.length+4;
     progress('正在加密并上传 '+stats.updated+' 人的时长明细（0/'+fileCount+' 个文件）…');
     for (let offset=0;offset<recordWrites.length;offset+=2) {
       await Promise.all(recordWrites.slice(offset,offset+2).map(async ([name,rows])=>{
@@ -168,6 +174,7 @@ export async function publishMonitorBatch({batch,password,github,progress=()=>{}
       [archivePath,'snapshot.bin',snapshot],
       [publicDirectory+'directory.bin','directory.bin',prepared.index],
       [publicDirectory+'campus-scope.bin','campus-scope.bin',scope],
+      [publicDirectory+annualFile,annualFile,prepared.annual],
     ].map(async ([path,name,value])=>stage(path,await encode(name,value))));
     for (const name of oldNames) {
       if (chunkName.test(name) && !retained.has(name)) {

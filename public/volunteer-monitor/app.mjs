@@ -33,6 +33,7 @@ function init(root) {
   const privateDirectory = createPrivateDirectory(schoolDirectoryUrl);
   const schoolAgeDirectory = createPrivateDirectory(schoolDirectoryUrl);
   let schoolAgeReady, dashboardRequest, graduateProfilesRequest;
+  let annualController, annualModule;
   const gender = value=>({1:'男',2:'女',3:'未知'}[value] || value);
   const detailFiles = new Map();
   const detailPageSize = 25;
@@ -260,6 +261,25 @@ function init(root) {
   }
 
   function render() {
+    const annual = view==='annual';
+    for (const name of ['source','overview','directory-filters','results']) get(name).hidden = annual;
+    get('annual').hidden = !annual;
+    if (annual) {
+      get('stats').hidden = get('limits').hidden = true;
+      if (annualController) annualController.open();
+      else if (!annualModule && accessKey) {
+        get('annual-status').textContent = '正在读取年度汇总…';
+        annualModule = import('./annual.mjs?v=1').then(({setupAnnualDashboard})=>{
+          annualController = setupAnnualDashboard(get('annual'),accessKey,yearNow);
+          if (view==='annual') annualController.open();
+        }).catch(()=>{
+          annualModule = null;
+          get('annual-status').textContent = '暂时无法打开年度看板，请重新点击年度看板。';
+        });
+      }
+      return;
+    }
+    annualController?.close();
     const directory = view === 'students';
     get('stats').hidden = directory;
     get('limits').hidden = view!=='activity' && view!=='day';

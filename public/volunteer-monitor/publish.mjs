@@ -1,5 +1,5 @@
 import { readMonitorData, unlockMonitorData } from './access.mjs';
-import { checkMonitorWriteAccess, monitorGitHubRequest, publishMonitorBatch } from './publish-api.mjs?v=11';
+import { checkMonitorWriteAccess, monitorGitHubRequest, publishMonitorBatch } from './publish-api.mjs?v=12';
 import { clearDeviceToken, readDeviceToken, rememberDeviceToken, unlockDeviceToken } from './device-publish-token.mjs';
 import { publishGroup } from './publish-model.mjs';
 

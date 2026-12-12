@@ -85,3 +85,28 @@
 #volunteer-monitorView .vm-access form{display:grid;justify-items:start;gap:8px}
 #volunteer-monitorView .vm-access input{width:min(100%,260px);box-sizing:border-box}
 #volunteer-monitorView .vm-access p:empty{display:none}
+#volunteer-monitorView .vm-annual-heading{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px}
+#volunteer-monitorView .vm-controls:has(> #vm-source[hidden]) .vm-tabs{margin:0}
+#volunteer-monitorView .vm-annual :is(h2,h3){margin:0 0 8px}
+#volunteer-monitorView .vm-annual-heading h3{margin:0}
+#volunteer-monitorView .vm-annual-heading label{margin-bottom:7px}
+#volunteer-monitorView .vm-annual-heading p,#volunteer-monitorView #vm-annual-status{margin:0}
+#volunteer-monitorView #vm-annual-status:empty{display:none}
+#volunteer-monitorView .vm-annual-filters{margin-top:10px;grid-template-columns:minmax(130px,1fr) minmax(160px,1fr) minmax(0,2fr)}
+#volunteer-monitorView .vm-annual-note{margin:8px 0 15px;font-size:.86rem}
+#volunteer-monitorView .vm-annual-chart{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:clamp(4px,1vw,13px);height:clamp(125px,33vw,195px)}
+#volunteer-monitorView .vm-month{
+  display:grid;grid-template-rows:minmax(0,1fr) auto;gap:5px;padding:0;min-width:0;
+  border:0;background:none;box-shadow:none;color:var(--campus-muted);font-size:.8rem;font-weight:500
+}
+#volunteer-monitorView .vm-month-bar{align-self:end;width:100%;height:calc(100% * var(--level));background:#678db7;border-radius:5px 5px 1px 1px}
+#volunteer-monitorView .vm-month[aria-pressed=true] .vm-month-bar,#volunteer-monitorView .vm-month:hover .vm-month-bar{background:var(--campus-accent)}
+#volunteer-monitorView .vm-month[aria-pressed=true]{color:var(--campus-accent);font-weight:700}
+#volunteer-monitorView #vm-annual-rows tr[aria-current=true] td{background:var(--campus-accent-bg)}
+#volunteer-monitorView #vm-annual-events summary{font-weight:650}
+#volunteer-monitorView #vm-annual-events dd{margin:0;font-weight:650}
+@media(max-width:600px){
+  #volunteer-monitorView .vm-annual-filters{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #volunteer-monitorView .vm-annual-filters label:last-child{grid-column:1/-1}
+  #volunteer-monitorView .vm-month{font-size:.68rem}
+}

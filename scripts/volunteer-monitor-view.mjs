@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { monitorChunkNames, planVolunteerMonitorView } from '../features/volunteer-monitor/view-model.mjs';
 import { packMonitorRecords } from '../features/volunteer-monitor/record-files.mjs';
 import { yearlyFindingFiles } from '../features/volunteer-monitor/findings-model.mjs';
+import { annualFile } from '../features/volunteer-monitor/annual-model.mjs';
 
 export async function writeVolunteerMonitorView(snapshot, scope, output, protection, profiles) {
   const base = path.join(output,'records');
@@ -15,7 +16,7 @@ export async function writeVolunteerMonitorView(snapshot, scope, output, protect
     throw error;
   });
   const digest = input => createHash('sha256').update(input).digest('hex');
-  const {index,records,findings} = await planVolunteerMonitorView(snapshot,scope,previous,digest,profiles);
+  const {index,records,findings,annual} = await planVolunteerMonitorView(snapshot,scope,previous,digest,profiles);
   const stored = new Set([...monitorChunkNames(previous),...(previous?.previousFiles || [])]);
   for (const [name,rows] of records) {
     if (stored.has(name) && index.recordBlocks[name] && await fs.access(path.join(base,name)).then(()=>true,()=>false)) continue;
@@ -30,6 +31,7 @@ export async function writeVolunteerMonitorView(snapshot, scope, output, protect
     await fs.writeFile(file,protection.encode('findings/'+name,rows));
   }
   await fs.writeFile(indexPath,protection.encode('directory.bin',index));
+  if (annual) await fs.writeFile(path.join(output,annualFile),protection.encode(annualFile,annual));
   // Keep the previous release available for tabs that already loaded its index.
   const retained = new Set([...records.keys(),...index.previousFiles]);
   for (const name of await fs.readdir(base)) {
