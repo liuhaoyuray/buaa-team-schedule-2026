@@ -48,7 +48,7 @@ export function normalizeCatalogProject(raw) {
 
 export function mergeProjectCatalog(previous,batch,now = new Date()) {
   if (batch?.kind!==projectCatalogKind || batch.group!==projectCatalogGroup ||
-      !Array.isArray(batch.projects) || batch.projects.length>20000 ||
+      !Array.isArray(batch.projects) ||
       previous && (previous.version!==1 || !Array.isArray(previous.projects))) throw Error('活动台账格式异常。');
   const existing = new Map((previous?.projects || []).map(project=>[project.id,project]));
   let changed = 0;
