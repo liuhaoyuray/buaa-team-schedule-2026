@@ -76,7 +76,7 @@ export async function applyWorkspaceUpgrade(root,template,app){
  const monitorTarget=path.join(root,'public/volunteer-monitor');
  await fs.mkdir(monitorTarget,{recursive:true});
  const monitorSource=path.join(root,'features/volunteer-monitor');
- for(const name of ['monitor.css','app.mjs','annual.mjs','annual-model.mjs','directory.mjs','model.mjs','shared-model.mjs','findings-worker.mjs','findings-model.mjs','access.mjs','record-files.mjs','campus-scope.mjs','view-model.mjs','publish.html','publish.css','publish.mjs','publish-api.mjs','publish-model.mjs','device-publish-token.mjs'])await fs.copyFile(path.join(monitorSource,name),path.join(monitorTarget,name));
+ for(const name of ['monitor.css','brand-buaa.png','brand-youth-league.png','brand-volunteers.png','app.mjs','annual.mjs','annual-model.mjs','directory.mjs','model.mjs','shared-model.mjs','findings-worker.mjs','findings-model.mjs','access.mjs','record-files.mjs','campus-scope.mjs','view-model.mjs','publish.html','publish.css','publish.mjs','publish-api.mjs','publish-model.mjs','device-publish-token.mjs'])await fs.copyFile(path.join(monitorSource,name),path.join(monitorTarget,name));
  const [monitorPage,monitorPanel]=await Promise.all(['index.html','panel.html'].map(name=>fs.readFile(path.join(monitorSource,name),'utf8')));
  await fs.writeFile(path.join(monitorTarget,'index.html'),monitorPage.replace('<!--MONITOR-PANEL-->',()=>monitorPanel.trim()));
  const rosterTarget=path.join(root,'public/teaching-roster');

@@ -4,15 +4,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
   <title>学生志愿时长监控</title>
   <link rel="stylesheet" href="../students/directory-ui.css">
-  <link rel="stylesheet" href="monitor.css?v=11">
+  <link rel="icon" href="brand-buaa.png" type="image/png">
+  <link rel="stylesheet" href="monitor.css?v=12">
   <script type="module" src="app.mjs?v=15"></script>
 <!--GLASS-START--><link rel="stylesheet" href="../theme/fonts/workspace-fonts-v2.css"><link rel="stylesheet" href="../theme/workspace-glass.css?v=5"><!--GLASS-END--></head>
 <body class="monitor-page">
   <main>
     <header class="monitor-heading">
+      <img class="monitor-emblem" src="brand-buaa.png" width="160" height="160" alt="北京航空航天大学校徽">
       <h1 id="vm-page-title">学生志愿时长监控</h1>
     </header>
     <section id="volunteer-monitorView" class="campus-workspace" data-platform-theme="standalone" aria-labelledby="vm-page-title">
@@ -161,6 +163,13 @@
   </dialog>
   </div>
 </section>
+    <footer class="monitor-footer" role="contentinfo">
+      <div class="monitor-footer-marks">
+        <img src="brand-youth-league.png" width="157" height="160" loading="lazy" alt="中国共产主义青年团团徽">
+        <img src="brand-volunteers.png" width="160" height="154" loading="lazy" alt="中国青年志愿者标志">
+      </div>
+      <p><span>平台设计单位</span><strong>共青团北京航空航天大学委员会志愿者工作部</strong></p>
+    </footer>
   </main>
 </body>
 </html>
