@@ -32,7 +32,7 @@
 #buaa-title { font-size: 1.25rem; font-weight: 730; letter-spacing: .035em; }
 #buaa-close { border-color: #6b9290; background: transparent; color: #f6fcfa; padding: 4px 12px; }
 #buaa-close:hover { background: #285857; }
-.workbench-navigation { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; margin-top: 13px; }
+.workbench-navigation { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; margin-top: 13px; }
 .workbench-navigation button {
   border: 1px solid transparent;
   border-bottom: 0;
@@ -64,7 +64,7 @@
 #detail-status:not(:empty) { color: #255752; }
 @media (max-width: 520px) {
   .workbench-header { padding: 12px 10px 0; }
-  .workbench-navigation { gap: 2px; }
+  .workbench-navigation { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; }
   .workbench-navigation button { font-size: .86rem; }
   #buaa-switch-notice { margin: 0 -10px; padding-inline: 10px; }
   :is(#buaa-outlet,.workbench-tool) main { padding: 12px 10px 16px; }

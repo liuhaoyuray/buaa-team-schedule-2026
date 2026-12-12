@@ -135,6 +135,13 @@
       <label>明细年份<select id="vm-student-year"><option value="">全部年份</option></select></label>
       <p id="vm-student-total" role="status"></p>
     </div>
+    <section id="vm-project-detail" class="vm-project-detail" aria-labelledby="vm-project-title" hidden>
+      <header class="vm-student-head"><h3 id="vm-project-title" tabindex="-1">活动详情</h3><button id="vm-project-close" type="button">收起详情</button></header>
+      <p id="vm-project-status" role="status"></p>
+      <dl id="vm-project-fields" class="vm-profile"></dl>
+      <p id="vm-project-description"></p>
+      <a id="vm-project-original" target="_blank" rel="noopener noreferrer" hidden>前往志愿北京查看</a>
+    </section>
     <div class="vm-table campus-table"><table><thead><tr><th scope="col">参与日期</th><th scope="col">活动名称</th><th scope="col">时长</th><th scope="col">备注</th></tr></thead>
       <tbody id="vm-student-rows"></tbody></table></div>
     <p class="muted vm-empty" id="vm-student-empty" hidden>该范围暂无时长明细。</p>

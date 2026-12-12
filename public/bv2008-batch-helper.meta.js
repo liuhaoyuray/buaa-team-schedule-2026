@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         志愿北京 · 批量录入助手
 // @namespace    buaa-volunteer-tools
-// @version      0.19.1
-// @description  在一个工作台中添加团体和活动志愿者、录入时长，按目标名单采集个人志愿服务明细。
+// @version      0.20.0
+// @description  添加志愿者、录入时长、采集个人明细与活动台账。
 // @match        https://www.bv2008.cn/*
 // @match        https://bv2008.cn/*
 // @match        https://test1.bv2008.cn/*

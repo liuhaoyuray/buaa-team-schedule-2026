@@ -544,7 +544,9 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
           if (value == null || String(value).trim()==='' || !Number.isFinite(Number(value))) {
             throw Error('该成员有无法核对的时长值。');
           }
-          return {name:row.activity_name ?? '',date:row.time ?? '',hours:Number(value),notes:row.notes ?? ''};
+          const activityId = [row.activity_id,row.activityId,row.activity_iid,row.activityIid]
+            .map(projectActivityId).find(Boolean) || projectActivityIdFromUrl(row.activity_url ?? row.activityUrl);
+          return {name:row.activity_name ?? '',date:row.time ?? '',hours:Number(value),notes:row.notes ?? '',activityId};
         })};
       },
     });
@@ -933,7 +935,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
 
   const exportHeaders = {
     members:['志愿者编号','姓名','学号（目标名单）','性别','年龄','本团体时长（小时）','本团体本年时长（小时）','平台总时长（小时）','手机','电话','邮箱','成员加入时间','明细采集状态','明细条数','明细合计（小时）','目标原表行号','学院（目标名单）','姓名来源','角色代码','区域代码','平台用户名','来源成员 ID'],
-    details:['志愿者编号','姓名','活动名称','参与日期','时长（小时）','备注','明细序号','采集时间','来源成员 ID'],
+    details:['志愿者编号','姓名','活动名称','参与日期','时长（小时）','备注','明细序号','采集时间','来源成员 ID','活动 ID'],
     issues:['目标原表行号','姓名','志愿者编号','待核对原因'],
   };
   const numberOrBlank = value => cleanDetailField(value) !== '' && Number.isFinite(Number(value)) ? Number(value) : '';
@@ -966,7 +968,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
       const name = verifiedNameForExport(member,entries.get(member.number));
       const identity = verifiedCampusTarget(member,targets.get(member.targetRow),name,phoneOwners) ||
         (member.targetNumberVerified && member.studentId && name ? {studentId:member.studentId,identityMethod:'roster-number'} : undefined);
-      members.push([member.uid,name,result.checkedAt,result.records.map(row=>[row.name,row.date,row.hours,row.notes]),{
+      members.push([member.uid,name,result.checkedAt,result.records.map(row=>[row.name,row.date,row.hours,row.notes,row.activityId || '']),{
         number:member.number,age:member.age,gender:member.gender,joinedAt:member.joinedAt,
         groupHours:member.groupHours,...identity,
       }]);
@@ -1026,7 +1028,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
         snapshot?rows.reduce((total,row)=>total+row.hours,0):'',member.targetRow || '',
         name ? cleanDetailField(member.school) : '',nameSource,cleanDetailField(member.role),cleanDetailField(member.region),
         cleanDetailField(official?.login),member.uid]);
-      rows.forEach((row,i)=>details.push([member.number,name,row.name,row.date,row.hours,row.notes,i+1,snapshot.checkedAt,member.uid]));
+      rows.forEach((row,i)=>details.push([member.number,name,row.name,row.date,row.hours,row.notes,i+1,snapshot.checkedAt,member.uid,row.activityId || '']));
       const result = profiles.get(member.uid);
       if (result) supplement.push([member.number,name,member.uid,...extras.flatMap(([slot,columns])=>
         [result[slot+'At'],...Object.keys(columns).map(key=>{
@@ -1062,7 +1064,10 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
         header.height = 23;
         sheet.columns.forEach((column,index)=>{column.width = index===0 ? 22 : 24;});
         if (title==='待核对') sheet.getColumn(4).width=42;
-        if (title==='个人时长明细') sheet.getColumn(3).width=38;
+        if (title==='个人时长明细') {
+          sheet.getColumn(3).width=38;
+          sheet.getColumn(10).numFmt='@';
+        }
         if (title==='采集概况') sheet.getColumn(2).width=47;
         if (title!=='采集概况') sheet.autoFilter = {from:{row:1,column:1},to:{row:1,column:rows[0].length}};
       }
@@ -1071,7 +1076,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     } else {
       const zip = new JSZip();
       for (const [title,rows] of tables) zip.file(title+'.csv','\uFEFF'+rows.map(row=>row.map(csvValue).join(',')).join('\r\n'));
-      zip.file('打开说明.txt','CSV 使用 UTF-8。用 Excel 从文本导入时，把志愿者编号、学号、手机和电话列设为文本。\r\n');
+      zip.file('打开说明.txt','CSV 使用 UTF-8。用 Excel 从文本导入时，把活动 ID、志愿者编号、学号、手机和电话列设为文本。\r\n');
       blob = await zip.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:3}});
       filename = label+'.zip';
     }

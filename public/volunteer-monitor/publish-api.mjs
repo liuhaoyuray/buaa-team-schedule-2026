@@ -1,9 +1,10 @@
 import { decryptMonitorData, monitorDataKey } from './access.mjs';
-import { mergeMonitorBatch } from './publish-model.mjs?v=6';
+import { mergeMonitorBatch } from './publish-model.mjs?v=7';
 import { monitorChunkNames, planVolunteerMonitorView } from './view-model.mjs?v=7';
 import { packMonitorRecords } from './record-files.mjs?v=1';
 import { yearlyFindingFiles } from './findings-model.mjs?v=1';
 import { annualFile } from './annual-model.mjs?v=1';
+import { mergeProjectCatalog,projectCatalogFile } from './project-catalog.mjs?v=1';
 
 const repository = 'https://api.github.com/repos/liuhaoyuray/buaa-team-schedule-2026';
 const archivePath = '.sync/volunteer-monitor-snapshot.bin';
@@ -98,6 +99,52 @@ export async function checkMonitorWriteAccess(github) {
     content:'Volunteer monitor publish permission check\n',encoding:'utf-8',
   }});
   if (!sha.test(check.sha)) throw Error('GitHub 未能确认仓库写入权限。');
+}
+
+export async function publishProjectCatalog({batch,password,github,progress=()=>{}}) {
+  const path = publicDirectory+projectCatalogFile;
+  for (let attempt=0;attempt<3;attempt++) {
+    progress('正在合并线上活动台账…');
+    const {object:{sha:head}} = await github('/git/ref/heads/main');
+    if (!sha.test(head)) throw Error('无法读取 GitHub 主分支。');
+    const file = name=>github('/contents/'+name+'?ref='+head,{raw:true});
+    const [base,directory,before] = await Promise.all([
+      github('/git/commits/'+head),file(publicDirectory+'directory.bin'),
+      file(path).catch(error=>{if (error.status!==404) throw error; return null;}),
+    ]);
+    const salt = directory.subarray(0,16);
+    const key = await monitorDataKey(password,salt,['encrypt','decrypt']);
+    let previous;
+    try {
+      if (before) previous = await decryptMonitorData(projectCatalogFile,before,key);
+      else await decryptMonitorData('directory.bin',directory,key);
+    } catch (error) {
+      if (error.name==='OperationError') throw Error('监控平台访问密码不正确，或线上数据正在切换。');
+      throw error;
+    }
+    const {changed,catalog} = mergeProjectCatalog(previous,batch);
+    if (!changed) return {changed};
+    const content = toBase64(await encodeMonitorBytes(projectCatalogFile,catalog,salt,key));
+    progress('正在加密并上传 '+changed+' 个活动…');
+    const {sha:blob} = await github('/git/blobs',{method:'POST',data:{content,encoding:'base64'}});
+    if (!sha.test(blob)) throw Error('GitHub 未返回有效的台账文件版本。');
+    const tree = await github('/git/trees',{method:'POST',data:{base_tree:base.tree.sha,
+      tree:[{path,mode:'100644',type:'blob',sha:blob}]}});
+    const commit = await github('/git/commits',{method:'POST',data:{
+      message:'同步志愿北京活动台账',tree:tree.sha,parents:[head],
+    }});
+    try {
+      await github('/git/refs/heads/main',{method:'PATCH',data:{sha:commit.sha,force:false}});
+    } catch (error) {
+      if (![409,422].includes(error.status) && !error.temporary) throw error;
+      const {object} = await github('/git/ref/heads/main');
+      if (object.sha!==commit.sha) {
+        if (attempt===2 || (object.sha===head && !error.temporary)) throw error;
+        continue;
+      }
+    }
+    return {changed,capturedAt:catalog.publishedAt,key};
+  }
 }
 
 export async function publishMonitorBatch({batch,password,github,progress=()=>{}}) {

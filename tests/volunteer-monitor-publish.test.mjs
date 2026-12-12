@@ -4,8 +4,9 @@ import { createMonitorProtection } from '../scripts/volunteer-monitor-protection
 import { buildVolunteerCampusScope } from '../features/volunteer-monitor/campus-scope.mjs';
 import { planVolunteerMonitorView } from '../features/volunteer-monitor/view-model.mjs';
 import { mergeMonitorBatch, publishGroup } from '../features/volunteer-monitor/publish-model.mjs';
-import { monitorDigest, monitorGitHubRequest, publishMonitorBatch } from '../features/volunteer-monitor/publish-api.mjs';
+import { monitorDigest, monitorGitHubRequest, publishMonitorBatch, publishProjectCatalog } from '../features/volunteer-monitor/publish-api.mjs';
 import { annualFile, buildAnnualDashboard } from '../features/volunteer-monitor/annual-model.mjs';
+import {mergeProjectCatalog,projectActivityId,projectCatalogFile,projectCatalogKind} from '../features/volunteer-monitor/project-catalog.mjs';
 
 const first = '2026-11-11T00:00:00Z';
 const second = '2026-11-12T00:00:00Z';
@@ -15,6 +16,47 @@ const protectedArchive = '.sync/volunteer-monitor-snapshot.bin';
 const directory = 'public/volunteer-monitor/directory.bin';
 const key = async id => (await monitorDigest('buaa-published-hours\u0000'+id)).slice(0,24);
 const commitId = n => n.toString(16).padStart(40,'0');
+const catalogBatch = projects=>({kind:projectCatalogKind,group,projects});
+
+test('catalog keeps same-name projects distinct and strips masked or unrelated fields',()=>{
+  const projects = [
+    {id:'1565290618119258112',scope:'own',organization:group,name:'同名活动',status:'运行中',
+      description:'活动介绍\n报名密码：123456',contact:'任意联系人',observedAt:second},
+    {id:'8948275',scope:'junior',organization:'测试学院',name:'同名活动',status:'已结项'},
+    {id:'123456',scope:'junior',organization:'****',name:'同名活动',status:'已结项'},
+  ];
+  const {catalog,changed} = mergeProjectCatalog(null,catalogBatch(projects),new Date(second));
+  assert.equal(changed,2);
+  assert.deepEqual(catalog.projects.map(row=>row.id),['1565290618119258112','8948275']);
+  assert.equal(catalog.projects[0].description,'活动介绍');
+  assert.equal(catalog.projects[0].contact,undefined);
+  assert.equal(projectActivityId(Number(projects[0].id)),'');
+  const result = mergeProjectCatalog(catalog,catalogBatch([{...projects[0],status:'已结项',observedAt:next}]),new Date(next));
+  assert.equal(result.changed,1);
+  assert.equal(result.catalog.projects[0].status,'已结项');
+  assert.equal(result.catalog.projects[1].organization,'测试学院');
+});
+
+test('catalog publishing writes an authenticated project file without replacing the hours snapshot',async ()=>{
+  const protection = createMonitorProtection('fixture-password',Buffer.alloc(16,5));
+  const project = {id:'1565290618119258112',scope:'own',organization:group,name:'测试活动',status:'已结项'};
+  const writes = [];
+  let raw;
+  const github = async (url,{method='GET',data}={})=>{
+    if (url==='/git/ref/heads/main') return {object:{sha:commitId(1)}};
+    if (url.startsWith('/git/commits/')) return {tree:{sha:commitId(2)}};
+    if (url.includes(directory)) return protection.encode('directory.bin',{});
+    if (url.includes('/contents/') && url.includes(projectCatalogFile)) throw Object.assign(Error('absent'),{status:404});
+    if (url==='/git/blobs') raw = Buffer.from(data.content,'base64');
+    if (url==='/git/trees') writes.push(...data.tree.map(row=>row.path));
+    if (url==='/git/refs/heads/main') assert.equal(method,'PATCH');
+    return {sha:commitId(3)};
+  };
+  const result = await publishProjectCatalog({batch:catalogBatch([project]),password:'fixture-password',github});
+  assert.equal(result.changed,1);
+  assert.deepEqual(writes,['public/volunteer-monitor/'+projectCatalogFile]);
+  assert.deepEqual(protection.decode(projectCatalogFile,raw).projects,[project]);
+});
 
 async function fixture() {
   const ids = await Promise.all(['one','two','unknown'].map(key));
@@ -124,6 +166,18 @@ test('a conflicting submission cannot replace a previously confirmed student rec
   assert.deepEqual(snapshot.members.find(row=>row[0]===ids[0]),previous.members[0]);
   assert.equal(stats.updated,0);
   assert.equal(stats.skipped,1);
+});
+
+test('hours keep an exact activity ID without assigning one to ambiguous historical rows',async ()=>{
+  const {ids,roster,previous,batch} = await fixture();
+  const activityId = '1565290618119258112';
+  batch.members[0][3].push(['新活动','2026-11-11',20,'','']);
+  batch.members[0][3][1][4] = activityId;
+  const {snapshot} = await mergeMonitorBatch(previous,roster,batch,monitorDigest,new Date(next));
+  const matching = snapshot.members.find(row=>row[0]===ids[0])[4].filter(row=>row[0]==='新活动');
+  assert.deepEqual(matching.map(row=>row[4]),[activityId,'']);
+  const resubmitted = await mergeMonitorBatch(snapshot,roster,batch,monitorDigest,new Date(next));
+  assert.deepEqual(resubmitted.snapshot.members.find(row=>row[0]===ids[0])[4].filter(row=>row[0]==='新活动'),matching);
 });
 
 test('publication remerges on a concurrent push and commits only encrypted monitor data',async ()=>{

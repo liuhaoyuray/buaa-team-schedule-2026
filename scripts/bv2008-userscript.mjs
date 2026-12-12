@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 
 export async function writeUserscript(root, output) {
-  const version = '0.19.1';
+  const version = '0.20.0';
   const feature = path.join(root, 'features/bv2008-members');
   const extension = path.join(feature, 'extension');
   const read = async (dir, file) => (await fs.readFile(path.join(dir, file), 'utf8')).replaceAll('\r\n', '\n');
@@ -32,8 +32,10 @@ load(connect);`);
   const detailHtml = await read(feature, 'detail-panel.html');
   const detailSync = (await read(feature, 'detail-sync.js'))
     .replace("/*__DETAIL_HTML__*/''", () => JSON.stringify(detailHtml));
+  const projectCollector = await read(feature,'project-collector.js');
   const monitor = path.join(root, 'features/volunteer-monitor');
-  const monitorModel = moduleBody(await read(monitor, 'model.mjs')) + '\n' + moduleBody(await read(monitor, 'access.mjs'));
+  const monitorModel = moduleBody(await read(monitor, 'model.mjs')) + '\n' + moduleBody(await read(monitor, 'access.mjs'))+
+    '\n'+moduleBody(await read(monitor,'project-catalog.mjs'));
   const monitorBridge = await read(monitor, 'bridge.js');
   const schoolValidation = '\nconst validateMonitorSchool = (() => {\n' + moduleBody(await read(path.join(root, 'features/students'), 'model.mjs')) + '\nreturn validateRoster;\n})();\n';
   const shell = (await read(feature, 'userscript-shell.js'))
@@ -43,13 +45,14 @@ load(connect);`);
     .replace("/*__HOURS_HTML__*/''", () => JSON.stringify(hoursHtml))
     .replace('/*__HOURS_APP__*/', () => hoursApp)
     .replace('/*__DETAIL_SYNC__*/', () => detailSync)
+    .replace('/*__PROJECT_COLLECTOR__*/', () => projectCollector)
     .replace("/*__SCRIPT_VERSION__*/''", () => JSON.stringify(version));
   const license = (await Promise.all(['exceljs-LICENSE.txt','jszip-LICENSE.txt'].map(file=>read(path.join(hours,'vendor'),file)))).join('\n').split('\n').map(line => '// ' + line).join('\n');
   const header = `// ==UserScript==
 // @name         志愿北京 · 批量录入助手
 // @namespace    buaa-volunteer-tools
 // @version      ${version}
-// @description  在一个工作台中添加团体和活动志愿者、录入时长，按目标名单采集个人志愿服务明细。
+// @description  添加志愿者、录入时长、采集个人明细与活动台账。
 // @match        https://www.bv2008.cn/*
 // @match        https://bv2008.cn/*
 // @match        https://test1.bv2008.cn/*

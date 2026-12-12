@@ -92,6 +92,11 @@
 #volunteer-monitorView .vm-access form{display:grid;justify-items:start;gap:8px}
 #volunteer-monitorView .vm-access input{width:min(100%,260px);box-sizing:border-box}
 #volunteer-monitorView .vm-access p:empty{display:none}
+#volunteer-monitorView .vm-project-detail{margin:10px 0 14px;padding:12px;border:1px solid var(--campus-line);border-radius:10px;background:var(--campus-subtle)}
+#volunteer-monitorView .vm-project-detail h3{margin:0;color:var(--campus-accent)}
+#volunteer-monitorView .vm-project-detail p:empty{display:none}
+#volunteer-monitorView #vm-project-description{white-space:pre-wrap;overflow-wrap:anywhere}
+#volunteer-monitorView #vm-project-original{color:var(--campus-accent)}
 #volunteer-monitorView .vm-annual-heading{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px}
 #volunteer-monitorView .vm-controls:has(> #vm-source[hidden]) .vm-tabs{margin:0}
 #volunteer-monitorView .vm-annual :is(h2,h3){margin:0 0 8px}

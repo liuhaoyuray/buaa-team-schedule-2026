@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         志愿北京 · 批量录入助手
 // @namespace    buaa-volunteer-tools
-// @version      0.19.1
-// @description  在一个工作台中添加团体和活动志愿者、录入时长，按目标名单采集个人志愿服务明细。
+// @version      0.20.0
+// @description  添加志愿者、录入时长、采集个人明细与活动台账。
 // @match        https://www.bv2008.cn/*
 // @match        https://bv2008.cn/*
 // @match        https://test1.bv2008.cn/*
@@ -854,6 +854,77 @@ async function unlockMonitorData(base, name, password) {
 
 async function readMonitorData(base, name, key, options) {
   return decryptMonitorData(name,await monitorDataBytes(base,name,options),key);
+}
+
+const projectCatalogFile = 'project-catalog.bin';
+const projectCatalogKind = 'volunteer-project-catalog';
+const projectCatalogGroup = '北京航空航天大学志愿者联合会';
+const officialActivityPath = '/#/projectActivityManage/juniorActivityReview/activitiesDetail?activityId=';
+
+function projectActivityId(value) {
+  if (typeof value==='number' && !Number.isSafeInteger(value)) return '';
+  const text = String(value ?? '').trim();
+  return /^\d{5,24}$/.test(text) ? text : '';
+}
+function projectActivityIdFromUrl(value) {
+  if (typeof value!=='string' || !value) return '';
+  try {
+    const url = new URL(value,'https://www.bv2008.cn/');
+    if (url.protocol!=='https:' || !['www.bv2008.cn','bv2008.cn','test1.bv2008.cn'].includes(url.hostname)) return '';
+    const [route,query] = url.hash.split('?');
+    return /^#\/projectActivityManage\//.test(route) ? projectActivityId(new URLSearchParams(query).get('activityId')) : '';
+  } catch { return ''; }
+}
+
+function cleanProjectText(value,limit = 220) {
+  return typeof value==='string' ? value.split(/\r?\n/)
+    .filter(line=>!/(?:免审密码|报名密码|打卡密码|访问令牌|身份证号码|证件号码|token\s*[=:])/i.test(line))
+    .map(line=>line.replace(/(?<!\d)1[3-9]\d{9}(?!\d)/g,'[电话已省略]')
+      .replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi,'[邮箱已省略]').trim())
+    .filter(Boolean).join('\n').slice(0,limit) : '';
+}
+
+function normalizeCatalogProject(raw) {
+  const id = projectActivityId(raw?.id);
+  const name = cleanProjectText(raw?.name);
+  const organization = cleanProjectText(raw?.organization);
+  const status = ['运行中','已结项'].includes(raw?.status) ? raw.status : '';
+  const scope = ['own','junior'].includes(raw?.scope) ? raw.scope : '';
+  if (!id || !name || !organization || /[*＊●•]{2,}/.test(organization) || !status || !scope) return null;
+  const project = {id,name,organization,status,scope};
+  for (const [field,limit] of Object.entries({
+    region:120, location:220, serviceTime:800, category:180, beneficiaries:180, description:3000,
+  })) {
+    const value = cleanProjectText(raw[field],limit);
+    if (value && !/^[-—*＊·\s]+$/.test(value)) project[field] = value;
+  }
+  const organizationId = projectActivityId(raw.organizationId);
+  if (organizationId) project.organizationId = organizationId;
+  if (Date.parse(raw.observedAt)>0) project.observedAt = new Date(raw.observedAt).toISOString();
+  return project;
+}
+
+function mergeProjectCatalog(previous,batch,now = new Date()) {
+  if (batch?.kind!==projectCatalogKind || batch.group!==projectCatalogGroup ||
+      !Array.isArray(batch.projects) || batch.projects.length>20000 ||
+      previous && (previous.version!==1 || !Array.isArray(previous.projects))) throw Error('活动台账格式异常。');
+  const existing = new Map((previous?.projects || []).map(project=>[project.id,project]));
+  let changed = 0;
+  const seen = new Set();
+  for (const raw of batch.projects) {
+    const project = normalizeCatalogProject(raw);
+    if (!project || seen.has(project.id)) continue;
+    seen.add(project.id);
+    const before = existing.get(project.id);
+    if (before && project.observedAt && before.observedAt && project.observedAt<before.observedAt) continue;
+    const merged = {...before,...project};
+    const comparable = row=>JSON.stringify(Object.fromEntries(Object.entries(row).filter(([key])=>key!=='observedAt')));
+    if (before && comparable(before)===comparable(merged)) continue;
+    existing.set(project.id,merged);
+    changed++;
+  }
+  const publishedAt = new Date(Math.max(+now,(Date.parse(previous?.publishedAt) || 0)+1)).toISOString();
+  return {changed, catalog:{version:1,publishedAt,projects:[...existing.values()]}};
 }
 
 const validateMonitorSchool = (() => {
@@ -4976,7 +5047,9 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
           if (value == null || String(value).trim()==='' || !Number.isFinite(Number(value))) {
             throw Error('该成员有无法核对的时长值。');
           }
-          return {name:row.activity_name ?? '',date:row.time ?? '',hours:Number(value),notes:row.notes ?? ''};
+          const activityId = [row.activity_id,row.activityId,row.activity_iid,row.activityIid]
+            .map(projectActivityId).find(Boolean) || projectActivityIdFromUrl(row.activity_url ?? row.activityUrl);
+          return {name:row.activity_name ?? '',date:row.time ?? '',hours:Number(value),notes:row.notes ?? '',activityId};
         })};
       },
     });
@@ -5365,7 +5438,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
 
   const exportHeaders = {
     members:['志愿者编号','姓名','学号（目标名单）','性别','年龄','本团体时长（小时）','本团体本年时长（小时）','平台总时长（小时）','手机','电话','邮箱','成员加入时间','明细采集状态','明细条数','明细合计（小时）','目标原表行号','学院（目标名单）','姓名来源','角色代码','区域代码','平台用户名','来源成员 ID'],
-    details:['志愿者编号','姓名','活动名称','参与日期','时长（小时）','备注','明细序号','采集时间','来源成员 ID'],
+    details:['志愿者编号','姓名','活动名称','参与日期','时长（小时）','备注','明细序号','采集时间','来源成员 ID','活动 ID'],
     issues:['目标原表行号','姓名','志愿者编号','待核对原因'],
   };
   const numberOrBlank = value => cleanDetailField(value) !== '' && Number.isFinite(Number(value)) ? Number(value) : '';
@@ -5398,7 +5471,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
       const name = verifiedNameForExport(member,entries.get(member.number));
       const identity = verifiedCampusTarget(member,targets.get(member.targetRow),name,phoneOwners) ||
         (member.targetNumberVerified && member.studentId && name ? {studentId:member.studentId,identityMethod:'roster-number'} : undefined);
-      members.push([member.uid,name,result.checkedAt,result.records.map(row=>[row.name,row.date,row.hours,row.notes]),{
+      members.push([member.uid,name,result.checkedAt,result.records.map(row=>[row.name,row.date,row.hours,row.notes,row.activityId || '']),{
         number:member.number,age:member.age,gender:member.gender,joinedAt:member.joinedAt,
         groupHours:member.groupHours,...identity,
       }]);
@@ -5458,7 +5531,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
         snapshot?rows.reduce((total,row)=>total+row.hours,0):'',member.targetRow || '',
         name ? cleanDetailField(member.school) : '',nameSource,cleanDetailField(member.role),cleanDetailField(member.region),
         cleanDetailField(official?.login),member.uid]);
-      rows.forEach((row,i)=>details.push([member.number,name,row.name,row.date,row.hours,row.notes,i+1,snapshot.checkedAt,member.uid]));
+      rows.forEach((row,i)=>details.push([member.number,name,row.name,row.date,row.hours,row.notes,i+1,snapshot.checkedAt,member.uid,row.activityId || '']));
       const result = profiles.get(member.uid);
       if (result) supplement.push([member.number,name,member.uid,...extras.flatMap(([slot,columns])=>
         [result[slot+'At'],...Object.keys(columns).map(key=>{
@@ -5494,7 +5567,10 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
         header.height = 23;
         sheet.columns.forEach((column,index)=>{column.width = index===0 ? 22 : 24;});
         if (title==='待核对') sheet.getColumn(4).width=42;
-        if (title==='个人时长明细') sheet.getColumn(3).width=38;
+        if (title==='个人时长明细') {
+          sheet.getColumn(3).width=38;
+          sheet.getColumn(10).numFmt='@';
+        }
         if (title==='采集概况') sheet.getColumn(2).width=47;
         if (title!=='采集概况') sheet.autoFilter = {from:{row:1,column:1},to:{row:1,column:rows[0].length}};
       }
@@ -5503,7 +5579,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     } else {
       const zip = new JSZip();
       for (const [title,rows] of tables) zip.file(title+'.csv','\uFEFF'+rows.map(row=>row.map(csvValue).join(',')).join('\r\n'));
-      zip.file('打开说明.txt','CSV 使用 UTF-8。用 Excel 从文本导入时，把志愿者编号、学号、手机和电话列设为文本。\r\n');
+      zip.file('打开说明.txt','CSV 使用 UTF-8。用 Excel 从文本导入时，把活动 ID、志愿者编号、学号、手机和电话列设为文本。\r\n');
       blob = await zip.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:3}});
       filename = label+'.zip';
     }
@@ -5872,16 +5948,381 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
   };
 }
 
+const projectListRoutes = {
+  own:'#/projectActivityManage/myProject/index',
+  junior:'#/projectActivityManage/juniorActivityReview',
+};
+const catalogRowId = /(?:活动\s*(?:ID|编号)|项目\s*ID)\s*[:：]\s*(\d{5,24})(?!\d)/i;
+const catalogMask = /[*＊●•]{2,}/;
+const catalogLabels = {
+  organization:['活动团体','发布团体','立项单位','发起团体','团体名称'],
+  name:['活动名称','项目名称'],
+  location:['活动地点','服务地点','活动地址','详细地址','服务地址'],
+  region:['所在区域','活动区域','所属区域','区域'],
+  serviceTime:['服务时间','服务日期','活动起止日期','活动时间'],
+  category:['服务类别'],beneficiaries:['服务对象'],description:['活动描述','活动简介','项目描述'],
+};
+const catalogPause = ms=>new Promise(resolve=>setTimeout(resolve,ms));
+const catalogText = element=>(element?.innerText || element?.textContent || '').trim();
+const catalogShown = element=>Boolean(element && element.getClientRects().length && !element.closest('[hidden],[aria-hidden="true"]'));
+const catalogInteractive = 'button,a,[role="button"],[role="tab"],.ant-tabs-tab,.el-tabs__item,.ivu-tabs-tab';
+const catalogEye = 'button[aria-label*="显示"],[title*="点击查看"],.anticon-eye-invisible,.el-icon-view,.ivu-icon-ios-eye,img[src*="/ttqx/eye"]';
+
+function revealCatalogField(holder) {
+  const eye = holder?.querySelector(catalogEye);
+  if (!eye || eye.dataset.buaaProjectRevealed || !catalogShown(eye)) return false;
+  eye.dataset.buaaProjectRevealed = '1';
+  (eye.closest('button,a,[role=button]') || eye).click();
+  return true;
+}
+
+function catalogLabelValue(text, labels) {
+  const compact = text.replace(/[\r\n]+/g,' ').trim();
+  const marker = labels.join('|');
+  return compact.match(new RegExp('(?:'+marker+')\\s*[:：]\\s*(.*?)(?=\\s+(?:活动ID|项目ID|区域|活动团体|活动名称|分享)\\s*[:：]?|$)','i'))?.[1].trim() || '';
+}
+
+function catalogTable(doc) {
+  const tables = [...doc.querySelectorAll('table')].filter(catalogShown);
+  const header = tables.find(table=>/活动信息|活动名称/.test(catalogText(table.tHead)));
+  if (!header) return null;
+  // A table with fixed columns may render its header separately from its rows.
+  return header.tBodies.length ? header :
+    [...(header.closest('.ant-table-wrapper') || header.parentElement.parentElement).querySelectorAll('table')]
+      .find(table=>catalogShown(table) && table.tBodies.length) || header;
+}
+
+function catalogListRows(doc, scope, status, group) {
+  const table = catalogTable(doc);
+  if (!table) return [];
+  const rows = new Map();
+  const headers = [...(table.tHead?.rows[0]?.cells || [])].map(catalogText);
+  const dateColumn = headers.findIndex(text=>text==='活动起止日期');
+  for (const row of table.querySelectorAll('tbody tr')) {
+    if (!catalogShown(row)) continue;
+    const source = [...row.cells].find(cell=>catalogRowId.test(catalogText(cell)));
+    const first = catalogText(source);
+    if (!first) continue;
+    const match = catalogRowId.exec(first);
+    const id = projectActivityId(match[1]);
+    const name = first.slice(0,match.index).replace(/(?:活动团体|发布团体|立项单位|发起团体|团体名称)\s*[:：][\s\S]*$/,'').trim();
+    let rawOrganization = scope==='own' ? group : catalogLabelValue(first,catalogLabels.organization);
+    if (catalogMask.test(rawOrganization) && revealCatalogField(source)) {
+      rawOrganization = catalogLabelValue(catalogText(source),catalogLabels.organization);
+    }
+    const organization = catalogMask.test(rawOrganization) ? '' : rawOrganization;
+    if (!name || !id) continue;
+    const region = catalogLabelValue(first,catalogLabels.region);
+    const serviceTime = dateColumn<0 ? '' : catalogText(row.cells[dateColumn]);
+    rows.set(id,{id,name,organization,status,scope,region,serviceTime,observedAt:new Date().toISOString()});
+  }
+  return [...rows.values()];
+}
+
+function catalogDetailFields(doc, id) {
+  const root = doc.querySelector('#app') || doc.body;
+  const items = [...root.querySelectorAll('label,dt,th,span,p,div, h2,h3,h4')].filter(element=>
+    catalogShown(element) && element.childElementCount===0 && catalogText(element).length<30);
+  function locate(labels) {
+    const label = items.find(element=>labels.includes(catalogText(element).replace(/\s*[:：]$/,'').trim()));
+    if (!label) return {};
+    let holder = label;
+    for (let depth=0; depth<3 && holder && holder!==root; depth++,holder=holder.parentElement) {
+      const value = holder.nextElementSibling;
+      if (!value || !catalogShown(value)) continue;
+      const text = catalogText(value);
+      if (text && !/^(?:活动|服务|招募|打卡|报名)[^\n]{0,10}[：:]$/.test(text)) {
+        return {text,value};
+      }
+    }
+    return {};
+  }
+  const fieldId = locate(['活动ID','活动编号','项目ID']).text?.match(/^\d{5,24}$/)?.[0];
+  const name = locate(catalogLabels.name).text;
+  if (fieldId!==id || !name) return null;
+  const result = {id,name};
+  for (const [field,labels] of Object.entries(catalogLabels)) {
+    if (field==='name') continue;
+    const {text,value} = locate(labels);
+    if (text && catalogMask.test(text) && ['organization','location','description'].includes(field)) {
+      if (revealCatalogField(value) || revealCatalogField(value?.parentElement)) return null;
+      continue;
+    }
+    if (text) result[field] = text;
+  }
+  return result;
+}
+
+function projectCollectorGroup() {
+  let active;
+  const type = 'buaa-volunteer-group-result';
+  const receive = event=>{try {active = JSON.parse(event.detail);} catch {}};
+  document.addEventListener(type,receive,{once:true});
+  document.dispatchEvent(new CustomEvent('buaa-volunteer-read-group'));
+  document.removeEventListener(type,receive);
+  return active?.name || '';
+}
+
+function createProjectCollector(ExcelJS) {
+  const element = document.createElement('div');
+  element.className = 'workbench-tool';
+  element.innerHTML = `
+    <article class="card">
+      <h2>活动台账</h2>
+      <div class="row">
+        <label>范围 <select data-project="scope"><option value="own">联合会本级</option><option value="junior">二级团体</option></select></label>
+        <label>状态 <select data-project="state"><option>运行中</option><option selected>已结项</option></select></label>
+        <label>每批页数 <select data-project="pages"><option>1</option><option selected>3</option><option>5</option><option>10</option></select></label>
+      </div>
+      <p class="hint">从官网当前页开始。本级按左侧项目目录分批采集。切换目录后可以继续，台账会按活动 ID 合并。</p>
+      <div class="row">
+        <button type="button" data-project="go">打开官网列表</button>
+        <button type="button" class="primary" data-project="collect">采集本批</button>
+        <button type="button" data-project="pause" disabled>暂停</button>
+        <button type="button" data-project="retry">补采缺失详情</button>
+      </div>
+      <p data-project="status" role="status"></p>
+      <div class="row">
+        <button type="button" data-project="export">导出台账 Excel</button>
+        <button type="button" data-project="sync">同步到监控平台</button>
+        <a data-project="publish" target="_blank" rel="noopener noreferrer" hidden>打开监控发布页</a>
+      </div>
+    </article>`;
+  const get = key=>element.querySelector('[data-project="'+key+'"]');
+  const status = value=>{get('status').textContent = value;};
+  const savedKey = 'buaa-project-catalog-v1';
+  const groupRequired = ()=>{
+    if (projectCollectorGroup()!==projectCatalogGroup) throw Error('请先切换到北京航空航天大学志愿者联合会。');
+  };
+  let running = false, stopped = false, detailFrame;
+  const lookup = async()=>(await GM.getValue(savedKey)) || {projects:[]};
+  const scope = ()=>get('scope').value;
+  const selectedStatus = ()=>get('state').value;
+  function setBusy(value) {
+    running = value;
+    for (const key of ['go','collect','scope','state','pages','retry','export','sync']) get(key).disabled = value;
+    get('pause').disabled = !value;
+  }
+  async function until(test,message,ms=12000) {
+    const deadline = Date.now()+ms;
+    while (Date.now()<deadline && !stopped) {
+      const value = test();
+      if (value) return value;
+      await catalogPause(180);
+    }
+    if (stopped) return null;
+    throw Error(message);
+  }
+  const tab = label=>[...document.querySelectorAll(catalogInteractive)]
+    .find(item=>catalogShown(item) && catalogText(item)===label &&
+      (item.matches('[role=tab],.ant-tabs-tab,.el-tabs__item,.ivu-tabs-tab') ||
+       item.closest('.ant-tabs-nav,.el-tabs__nav,.ivu-tabs-nav,.ant-tabs-nav-list')));
+  const isActive = item=>item && (item.matches('[aria-selected="true"],.ant-tabs-tab-active,.ivu-tabs-tab-active,.is-active') ||
+    item.closest('.ant-tabs-tab-active,.ivu-tabs-tab-active,.is-active'));
+  const listReady = ()=>catalogTable(document) && ![...document.querySelectorAll(
+    '.ant-spin-spinning,.el-loading-mask,[aria-busy=true]'
+  )].some(item=>catalogShown(item) && !element.contains(item));
+  async function openList() {
+    groupRequired();
+    const route = projectListRoutes[scope()];
+    const changing = location.hash.split('?')[0]!==route;
+    const priorTable = changing ? catalogTable(document) : null;
+    if (changing) location.hash = route;
+    const control = await until(()=>location.hash.split('?')[0]===route &&
+      (!priorTable || !priorTable.isConnected) && tab(selectedStatus()),'官网活动列表尚未打开。');
+    if (!control) return;
+    if (!isActive(control)) {
+      control.click();
+      await until(()=>isActive(tab(selectedStatus())),'未能确认已切到所选活动状态。');
+      await catalogPause(420);
+    }
+    await until(listReady,'活动列表没有加载完成。');
+  }
+  const pageNext = ()=>[...document.querySelectorAll(
+    '.ant-pagination-next,.el-pagination .btn-next,.ivu-page-next,[aria-label="Next Page"],[title="下一页"]'
+  )].find(item=>catalogShown(item) && !item.closest('[aria-disabled=true],.ant-pagination-disabled,.ivu-page-disabled,[disabled]'));
+  const fingerprint = ()=>catalogListRows(document,scope(),selectedStatus(),projectCatalogGroup).map(row=>row.id).join(',');
+  async function advance() {
+    const next = pageNext();
+    if (!next) return false;
+    const prior = fingerprint();
+    (next.querySelector('button,a') || next).click();
+    return Boolean(await until(()=>listReady() && fingerprint() && fingerprint()!==prior,
+      '官网下一页没有返回新活动，当前进度已保存。'));
+  }
+  async function readDetails(row) {
+    detailFrame?.remove();
+    detailFrame = document.createElement('iframe');
+    detailFrame.title = '志愿北京活动详情';
+    detailFrame.setAttribute('aria-hidden','true');
+    detailFrame.tabIndex = -1;
+    detailFrame.style.cssText = 'position:fixed;left:-12000px;top:0;width:1200px;height:900px;pointer-events:none';
+    detailFrame.src = location.origin+officialActivityPath+row.id;
+    document.body.append(detailFrame);
+    return until(()=>{
+      const doc = detailFrame?.contentDocument;
+      const detail = doc && catalogDetailFields(doc,row.id);
+      if (detail && (detail.description || detail.serviceTime || detail.location)) return detail;
+      return null;
+    },'官网活动详情暂未返回。',7500);
+  }
+  function hasOfficialExport() {
+    return [...document.querySelectorAll(catalogInteractive)].some(item=>catalogShown(item) &&
+      /^(?:批量导出活动|导出活动(?:总表|列表|清单)|导出项目(?:总表|列表|清单)|下载活动清单)$/.test(catalogText(item).replace(/\s/g,'')));
+  }
+  async function completeRow(row) {
+    const detail = await readDetails(row);
+    if (!detail) return null;
+    const organization = row.organization || detail.organization;
+    const sanitized = normalizeCatalogProject({...row,...detail,organization});
+    if (!sanitized) throw Error('活动的立项单位或详情仍未完整显示。');
+    return {...sanitized,detailsAt:new Date().toISOString()};
+  }
+
+  async function retryDetails() {
+    groupRequired();
+    const saved = await lookup();
+    const missing = saved.projects.filter(row=>!row.detailsAt);
+    let completed = 0;
+    let attempted = 0;
+    for (const row of missing.slice(0,25)) {
+      if (stopped) break;
+      attempted++;
+      status('正在补采缺失详情 '+attempted+' / '+Math.min(missing.length,25)+'。');
+      const detail = await completeRow(row).catch(()=>null);
+      if (!detail) continue;
+      Object.assign(row,detail);
+      await GM.setValue(savedKey,saved);
+      completed++;
+    }
+    status('补齐 '+completed+' 项详情，台账还有 '+(missing.length-completed)+' 项详情待补采。');
+  }
+  async function collect() {
+    await openList();
+    if (stopped) return;
+    if (hasOfficialExport()) {
+      status('官网列表提供活动导出，请优先下载官网活动总表。');
+      return;
+    }
+    const selectedPages = Number(get('pages').value);
+    const saved = await lookup();
+    const projects = new Map(saved.projects.map(row=>[row.id,row]));
+    let unavailable = 0, read = 0, pages = 0, hasMore = false;
+    function update(row) {
+      const previous = projects.get(row.id);
+      const refreshed = previous?.status===row.status ? previous : {...previous,detailsAt:undefined};
+      projects.set(row.id,{...refreshed,...Object.fromEntries(Object.entries(row).filter(([,value])=>value!==''))});
+    }
+    for (let page=0; page<selectedPages && !stopped; page++) {
+      groupRequired();
+      const rows = catalogListRows(document,scope(),selectedStatus(),projectCatalogGroup);
+      if (!rows.length) {
+        status('官网当前范围没有可读取的活动。已保存 '+projects.size+' 个活动。');
+        return;
+      }
+      rows.forEach(update);
+      await GM.setValue(savedKey,{projects:[...projects.values()]});
+      pages++;
+      for (const row of rows) {
+        if (stopped) break;
+        const before = projects.get(row.id);
+        if (before.detailsAt && before.status===row.status && Date.now()-Date.parse(before.detailsAt)<86400000) continue;
+        status('第 '+pages+' 页 · 正在读取活动详情 '+(++read)+' 项 · 本机已有 '+projects.size+' 个活动。');
+        try {
+          const detail = await completeRow(row);
+          if (!detail) break;
+          update(detail);
+        } catch {
+          unavailable++;
+        }
+        await GM.setValue(savedKey,{projects:[...projects.values()]});
+        if (stopped) break;
+      }
+      hasMore = Boolean(pageNext());
+      if (!hasMore || stopped) break;
+      if (!(await advance())) break;
+    }
+    status((stopped ? '已暂停' : '本批已完成')+' · '+pages+' 页 · 本机共 '+projects.size+' 个活动。'+
+      (unavailable ? ' '+unavailable+' 项详情暂不可用，可重跑这些页。' : '')+
+      (hasMore && !stopped ? ' 已前往下一页，可继续采集。' : ''));
+  }
+  async function batch() {
+    const {projects} = await lookup();
+    const records = projects.map(normalizeCatalogProject).filter(Boolean);
+    if (!records.length) throw Error('请先采集含活动 ID 和立项单位的活动。');
+    return {kind:projectCatalogKind,group:projectCatalogGroup,projects:records};
+  }
+  async function exportWorkbook() {
+    const {projects} = await batch();
+    const book = new ExcelJS.Workbook();
+    const sheet = book.addWorksheet('活动台账',{views:[{state:'frozen',ySplit:1}]});
+    sheet.addRow(['活动 ID','活动名称','立项单位','范围','状态','服务时间','地点','服务类别','服务对象','活动详情','志愿北京链接']);
+    for (const row of projects) sheet.addRow([row.id,row.name,row.organization,row.scope==='own'?'本级':'二级团体',
+      row.status,row.serviceTime,row.location || row.region,row.category,row.beneficiaries,row.description,
+      location.origin+officialActivityPath+row.id]);
+    sheet.getColumn(1).numFmt = '@';
+    sheet.columns.forEach((column,i)=>{column.width = i===9 ? 58 : i===1 || i===2 ? 33 : 22;});
+    const url = URL.createObjectURL(new Blob([await book.xlsx.writeBuffer()],{
+      type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    }));
+    const anchor = document.createElement('a');
+    anchor.href = url;anchor.download = '志愿北京活动台账.xlsx';anchor.click();
+    setTimeout(()=>URL.revokeObjectURL(url),2000);
+    status('已导出 '+projects.length+' 个活动，编号列按文本保存。');
+  }
+  async function publish(id) {
+    const data = await batch();
+    const compressed = new Uint8Array(await new Response(new Blob([JSON.stringify(data)]).stream()
+      .pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
+    const parts = [];
+    for (let start=0;start<compressed.length;start+=16384) {
+      parts.push(String.fromCharCode(...compressed.subarray(start,start+16384)));
+    }
+    await GM.setValue(monitorTransferKey(id),{state:'ready',payload:btoa(parts.join(''))});
+    const link = get('publish');
+    link.href = monitorPublishPage+'#'+id;
+    link.hidden = false;
+    status('已准备 '+data.projects.length+' 个活动，请在监控发布页确认同步。');
+    link.click();
+  }
+  function run(task) {
+    if (running) return;
+    stopped = false;
+    setBusy(true);
+    void (async()=>{
+      try {
+        if (task!==collect && task!==retryDetails) return await task();
+        await navigator.locks.request('buaa-project-catalog', {ifAvailable:true}, async lock=>{
+          if (!lock) throw Error('另一个志愿北京标签正在采集活动台账。');
+          await task();
+        });
+      } catch (error) { status(error.message); }
+      finally {
+        detailFrame?.remove();
+        detailFrame = null;
+        setBusy(false);
+      }
+    })();
+  }
+  get('go').addEventListener('click',()=>run(openList));
+  get('collect').addEventListener('click',()=>run(collect));
+  get('pause').addEventListener('click',()=>{stopped = true;status('正在保存本批进度…');});
+  get('retry').addEventListener('click',()=>run(retryDetails));
+  get('export').addEventListener('click',()=>run(exportWorkbook));
+  get('sync').addEventListener('click',()=>run(()=>publish((Date.now()+1800000)+'-'+crypto.randomUUID())));
+  return {element,busy:()=>running,refresh:()=>{}};
+}
+
 
 (() => {
   if (document.getElementById('buaa-volunteer-batch-panel')) return;
-  const version = "0.19.1";
+  const version = "0.20.0";
   const host = document.createElement('div');
   host.id = 'buaa-volunteer-batch-panel';
   host.style.cssText = 'position:fixed;right:14px;top:68px;z-index:2147483000;max-width:calc(100vw - 28px)';
   const shadow = host.attachShadow({mode: 'open'});
   const style = document.createElement('style');
-  style.textContent = ":host {\n  color-scheme: light;\n  font-family: \"Segoe UI\", \"Microsoft YaHei\", system-ui, sans-serif;\n  color: #17253a;\n  background: #f1f5fa;\n  line-height: 1.55;\n}\n* { box-sizing: border-box; }\n[hidden] { display: none !important; }\nbody { margin: 0; }\nmain { max-width: 1040px; margin: auto; padding: 36px 22px 60px; }\nheader { padding: 0 2px 12px; }\nh1 { margin: 0; font-size: clamp(1.8rem, 4vw, 2.65rem); }\nh2 { margin: 0 0 10px; font-size: 1.18rem; }\np { margin: 8px 0; }\n.eyebrow { color: #075f83; font-size: .91rem; font-weight: 700; }\n.mode-nav { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }\n.mode-nav a { padding: 6px 12px; border: 1px solid #b9c9d8; border-radius: 6px; color: #16436c; text-decoration: none; }\n.mode-nav a[aria-current=\"page\"] { background: #e4f1f7; border-color: #075f83; font-weight: 650; }\n.card { margin: 12px 0; padding: 20px; background: white; border: 1px solid #d8e2ee; border-radius: 12px; }\n.hint { color: #465d74; font-size: .92rem; }\n.actions[hidden] { display: none; }\n.actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0; }\nlabel, button, input, select, textarea, summary { font: inherit; }\nlabel:not(.check) { display: block; margin: 8px 0 4px; }\nbutton, select { border: 1px solid #a6b8cc; border-radius: 6px; background: white; padding: 6px 11px; color: #16436c; }\nbutton:not(:disabled), summary { cursor: pointer; }\nbutton:not(:disabled):hover { border-color: #075f83; background: #eef7fc; }\nbutton.primary { background: #075f83; border-color: #075f83; color: white; font-weight: 650; }\nbutton.primary:not(:disabled):hover { background: #054865; }\nbutton:disabled { opacity: .48; }\n:focus-visible { outline: 2px solid #0877ab; outline-offset: 2px; }\ndetails { margin: 12px 0; }\ntextarea { width: 100%; display: block; margin-bottom: 8px; padding: 8px; border: 1px solid #a6b8cc; border-radius: 6px; }\n.check { display: flex; align-items: baseline; gap: 7px; }\n#target, #counts { font-weight: 650; }\n#notice { color: #704400; }\n.result-filters { justify-content: flex-end; }\n.table-wrap { overflow: auto; max-height: 420px; border: 1px solid #d8e2ee; border-radius: 7px; }\ntable { width: 100%; min-width: 560px; border-collapse: collapse; font-size: .93rem; text-align: left; }\nth, td { padding: 8px 12px; border-bottom: 1px solid #e8edf3; }\nth { position: sticky; top: 0; background: #eaf1f8; }\ntr[data-state=\"added\"] td:nth-child(4), tr[data-state=\"existing\"] td:nth-child(4) { color: #126549; }\ntr[data-state=\"rejected\"] td:nth-child(4), tr[data-state=\"invalid\"] td:nth-child(4) { color: #a02627; }\ntr[data-state=\"unknown\"] td:nth-child(4) { color: #815000; font-weight: 700; }\ndialog { max-width: min(510px, 92vw); border: 1px solid #d8e2ee; border-radius: 12px; padding: 20px; }\ndialog::backdrop { background: #14273a66; }\n.input-error { padding: 10px; border: 1px solid #c33; color: #a02627; background: #fff4f4; }\n#hours-status { color: #704400; }\n#hours-proof-image { display: block; max-width: 100%; max-height: 400px; object-fit: contain; border: 1px solid #d8e2ee; margin: 8px 0; }\n\nth:nth-child(1) { min-width: 80px; }\nth:nth-child(2), td:nth-child(2) { min-width: 80px; }\nth:nth-child(3), td:nth-child(3) { min-width: 140px; }\nth:nth-child(4), td:nth-child(4) { min-width: 90px; }\n\n#result-jump-number { width: 6rem; }\n\n:host { background: transparent; color: #182b36; }\n#buaa-panel {\n  width: min(830px, calc(100vw - 28px));\n  max-height: calc(100vh - 84px);\n  max-height: calc(100dvh - 84px);\n  overflow: auto;\n  overscroll-behavior: contain;\n  scrollbar-gutter: stable;\n  border: 1px solid #d1e0df;\n  border-radius: 18px;\n  background: #f2f7f7;\n  box-shadow: 0 18px 50px #133a3e35, 0 3px 12px #15383d20;\n  color: #182b36;\n}\n#buaa-launcher {\n  box-shadow: 0 5px 20px #123d4260;\n  background: #126052;\n  border-color: #126052;\n  border-radius: 100px;\n  padding: 9px 17px;\n}\n#buaa-launcher:hover { background: #0c4d42; }\n.workbench-header {\n  position: sticky;\n  top: 0;\n  z-index: 3;\n  padding: 15px 20px 0;\n  background: #123b3b;\n  color: #f6fcfa;\n}\n.workbench-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }\n#buaa-title { font-size: 1.25rem; font-weight: 730; letter-spacing: .035em; }\n#buaa-close { border-color: #6b9290; background: transparent; color: #f6fcfa; padding: 4px 12px; }\n#buaa-close:hover { background: #285857; }\n.workbench-navigation { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; margin-top: 13px; }\n.workbench-navigation button {\n  border: 1px solid transparent;\n  border-bottom: 0;\n  border-radius: 8px 8px 0 0;\n  background: transparent;\n  color: #d4e8e4;\n  padding: 8px 5px;\n  white-space: nowrap;\n}\n.workbench-navigation button:hover { background: #285857; color: #fff; }\n.workbench-navigation button[aria-pressed=\"true\"] { background: #f2f7f7; color: #174339; font-weight: 720; }\n#buaa-switch-notice { margin: 0 -20px; padding: 6px 20px; background: #fbefdc; color: #593a15; font-size: .9rem; }\n:is(#buaa-outlet,.workbench-tool) main { padding: 16px 20px 24px; }\n:is(#buaa-outlet,.workbench-tool) header { padding: 0 0 4px; }\n:is(#buaa-outlet,.workbench-tool) header h1, :is(#buaa-outlet,.workbench-tool) header h2 { margin: 0; font-size: 1.32rem; line-height: 1.4; }\n:is(#buaa-outlet,.workbench-tool) .eyebrow { display: none; }\n:is(#buaa-outlet,.workbench-tool) .card { margin: 10px 0; border-color: #dbe6e5; padding: 15px; border-radius: 12px; }\n:is(#buaa-outlet,.workbench-tool) .card h3 { margin: 0 0 8px; font-size: 1rem; }\n:is(#buaa-outlet,.workbench-tool) button.primary { background: #126052; border-color: #126052; }\n:is(#buaa-outlet,.workbench-tool) button.primary:not(:disabled):hover { background: #0c4d42; }\n:is(#buaa-outlet,.workbench-tool) button:focus-visible, #buaa-launcher:focus-visible { outline-color: #09877a; }\n:is(#buaa-outlet,.workbench-tool) .table-wrap { max-height: 270px; }\n:is(#buaa-outlet,.workbench-tool) th { background: #e9f3f1; }\n:is(#buaa-outlet,.workbench-tool) tbody tr:hover td { background: #edf5f4; }\n:is(#buaa-outlet,.workbench-tool) :is(input, select, button, textarea) { max-width: 100%; }\n.detail-workspace [data-target-only] { margin-top: 12px; padding: 12px; background: #f1f7f6; border: 1px solid #dcebe8; border-radius: 10px; }\n.detail-workspace .detail-progress { font-weight: 650; }\n.detail-workspace .actions { margin: 8px 0 0; }\n#detail-status:not(:empty) { color: #255752; }\n@media (max-width: 520px) {\n  .workbench-header { padding: 12px 10px 0; }\n  .workbench-navigation { gap: 2px; }\n  .workbench-navigation button { font-size: .86rem; }\n  #buaa-switch-notice { margin: 0 -10px; padding-inline: 10px; }\n  :is(#buaa-outlet,.workbench-tool) main { padding: 12px 10px 16px; }\n  :is(#buaa-outlet,.workbench-tool) .card { padding: 11px; }\n}\n";
+  style.textContent = ":host {\n  color-scheme: light;\n  font-family: \"Segoe UI\", \"Microsoft YaHei\", system-ui, sans-serif;\n  color: #17253a;\n  background: #f1f5fa;\n  line-height: 1.55;\n}\n* { box-sizing: border-box; }\n[hidden] { display: none !important; }\nbody { margin: 0; }\nmain { max-width: 1040px; margin: auto; padding: 36px 22px 60px; }\nheader { padding: 0 2px 12px; }\nh1 { margin: 0; font-size: clamp(1.8rem, 4vw, 2.65rem); }\nh2 { margin: 0 0 10px; font-size: 1.18rem; }\np { margin: 8px 0; }\n.eyebrow { color: #075f83; font-size: .91rem; font-weight: 700; }\n.mode-nav { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }\n.mode-nav a { padding: 6px 12px; border: 1px solid #b9c9d8; border-radius: 6px; color: #16436c; text-decoration: none; }\n.mode-nav a[aria-current=\"page\"] { background: #e4f1f7; border-color: #075f83; font-weight: 650; }\n.card { margin: 12px 0; padding: 20px; background: white; border: 1px solid #d8e2ee; border-radius: 12px; }\n.hint { color: #465d74; font-size: .92rem; }\n.actions[hidden] { display: none; }\n.actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0; }\nlabel, button, input, select, textarea, summary { font: inherit; }\nlabel:not(.check) { display: block; margin: 8px 0 4px; }\nbutton, select { border: 1px solid #a6b8cc; border-radius: 6px; background: white; padding: 6px 11px; color: #16436c; }\nbutton:not(:disabled), summary { cursor: pointer; }\nbutton:not(:disabled):hover { border-color: #075f83; background: #eef7fc; }\nbutton.primary { background: #075f83; border-color: #075f83; color: white; font-weight: 650; }\nbutton.primary:not(:disabled):hover { background: #054865; }\nbutton:disabled { opacity: .48; }\n:focus-visible { outline: 2px solid #0877ab; outline-offset: 2px; }\ndetails { margin: 12px 0; }\ntextarea { width: 100%; display: block; margin-bottom: 8px; padding: 8px; border: 1px solid #a6b8cc; border-radius: 6px; }\n.check { display: flex; align-items: baseline; gap: 7px; }\n#target, #counts { font-weight: 650; }\n#notice { color: #704400; }\n.result-filters { justify-content: flex-end; }\n.table-wrap { overflow: auto; max-height: 420px; border: 1px solid #d8e2ee; border-radius: 7px; }\ntable { width: 100%; min-width: 560px; border-collapse: collapse; font-size: .93rem; text-align: left; }\nth, td { padding: 8px 12px; border-bottom: 1px solid #e8edf3; }\nth { position: sticky; top: 0; background: #eaf1f8; }\ntr[data-state=\"added\"] td:nth-child(4), tr[data-state=\"existing\"] td:nth-child(4) { color: #126549; }\ntr[data-state=\"rejected\"] td:nth-child(4), tr[data-state=\"invalid\"] td:nth-child(4) { color: #a02627; }\ntr[data-state=\"unknown\"] td:nth-child(4) { color: #815000; font-weight: 700; }\ndialog { max-width: min(510px, 92vw); border: 1px solid #d8e2ee; border-radius: 12px; padding: 20px; }\ndialog::backdrop { background: #14273a66; }\n.input-error { padding: 10px; border: 1px solid #c33; color: #a02627; background: #fff4f4; }\n#hours-status { color: #704400; }\n#hours-proof-image { display: block; max-width: 100%; max-height: 400px; object-fit: contain; border: 1px solid #d8e2ee; margin: 8px 0; }\n\nth:nth-child(1) { min-width: 80px; }\nth:nth-child(2), td:nth-child(2) { min-width: 80px; }\nth:nth-child(3), td:nth-child(3) { min-width: 140px; }\nth:nth-child(4), td:nth-child(4) { min-width: 90px; }\n\n#result-jump-number { width: 6rem; }\n\n:host { background: transparent; color: #182b36; }\n#buaa-panel {\n  width: min(830px, calc(100vw - 28px));\n  max-height: calc(100vh - 84px);\n  max-height: calc(100dvh - 84px);\n  overflow: auto;\n  overscroll-behavior: contain;\n  scrollbar-gutter: stable;\n  border: 1px solid #d1e0df;\n  border-radius: 18px;\n  background: #f2f7f7;\n  box-shadow: 0 18px 50px #133a3e35, 0 3px 12px #15383d20;\n  color: #182b36;\n}\n#buaa-launcher {\n  box-shadow: 0 5px 20px #123d4260;\n  background: #126052;\n  border-color: #126052;\n  border-radius: 100px;\n  padding: 9px 17px;\n}\n#buaa-launcher:hover { background: #0c4d42; }\n.workbench-header {\n  position: sticky;\n  top: 0;\n  z-index: 3;\n  padding: 15px 20px 0;\n  background: #123b3b;\n  color: #f6fcfa;\n}\n.workbench-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }\n#buaa-title { font-size: 1.25rem; font-weight: 730; letter-spacing: .035em; }\n#buaa-close { border-color: #6b9290; background: transparent; color: #f6fcfa; padding: 4px 12px; }\n#buaa-close:hover { background: #285857; }\n.workbench-navigation { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; margin-top: 13px; }\n.workbench-navigation button {\n  border: 1px solid transparent;\n  border-bottom: 0;\n  border-radius: 8px 8px 0 0;\n  background: transparent;\n  color: #d4e8e4;\n  padding: 8px 5px;\n  white-space: nowrap;\n}\n.workbench-navigation button:hover { background: #285857; color: #fff; }\n.workbench-navigation button[aria-pressed=\"true\"] { background: #f2f7f7; color: #174339; font-weight: 720; }\n#buaa-switch-notice { margin: 0 -20px; padding: 6px 20px; background: #fbefdc; color: #593a15; font-size: .9rem; }\n:is(#buaa-outlet,.workbench-tool) main { padding: 16px 20px 24px; }\n:is(#buaa-outlet,.workbench-tool) header { padding: 0 0 4px; }\n:is(#buaa-outlet,.workbench-tool) header h1, :is(#buaa-outlet,.workbench-tool) header h2 { margin: 0; font-size: 1.32rem; line-height: 1.4; }\n:is(#buaa-outlet,.workbench-tool) .eyebrow { display: none; }\n:is(#buaa-outlet,.workbench-tool) .card { margin: 10px 0; border-color: #dbe6e5; padding: 15px; border-radius: 12px; }\n:is(#buaa-outlet,.workbench-tool) .card h3 { margin: 0 0 8px; font-size: 1rem; }\n:is(#buaa-outlet,.workbench-tool) button.primary { background: #126052; border-color: #126052; }\n:is(#buaa-outlet,.workbench-tool) button.primary:not(:disabled):hover { background: #0c4d42; }\n:is(#buaa-outlet,.workbench-tool) button:focus-visible, #buaa-launcher:focus-visible { outline-color: #09877a; }\n:is(#buaa-outlet,.workbench-tool) .table-wrap { max-height: 270px; }\n:is(#buaa-outlet,.workbench-tool) th { background: #e9f3f1; }\n:is(#buaa-outlet,.workbench-tool) tbody tr:hover td { background: #edf5f4; }\n:is(#buaa-outlet,.workbench-tool) :is(input, select, button, textarea) { max-width: 100%; }\n.detail-workspace [data-target-only] { margin-top: 12px; padding: 12px; background: #f1f7f6; border: 1px solid #dcebe8; border-radius: 10px; }\n.detail-workspace .detail-progress { font-weight: 650; }\n.detail-workspace .actions { margin: 8px 0 0; }\n#detail-status:not(:empty) { color: #255752; }\n@media (max-width: 520px) {\n  .workbench-header { padding: 12px 10px 0; }\n  .workbench-navigation { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; }\n  .workbench-navigation button { font-size: .86rem; }\n  #buaa-switch-notice { margin: 0 -10px; padding-inline: 10px; }\n  :is(#buaa-outlet,.workbench-tool) main { padding: 12px 10px 16px; }\n  :is(#buaa-outlet,.workbench-tool) .card { padding: 11px; }\n}\n";
   const launcher = document.createElement('button');
   launcher.type = 'button';
   launcher.className = 'primary';
@@ -5905,6 +6346,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
         <button type="button" data-mode="activity">活动岗位</button>
         <button type="button" data-mode="hours">时长录入</button>
         <button type="button" data-mode="detail">服务明细</button>
+        <button type="button" data-mode="projects">活动台账</button>
       </nav>
       <p id="buaa-switch-notice" role="status" hidden></p>
     </header>
@@ -5915,7 +6357,8 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
   const notice = shadow.getElementById('buaa-switch-notice');
   const panes = new Map();
   let currentMode = null;
-  const preventSwitch = () => Boolean(panes.get(currentMode)?.busy);
+  const preventSwitch = () => Boolean(panes.get(currentMode)?.busy) || Boolean(projects?.busy());
+  let projects;
   const detailSync = createVolunteerDetailSync(JSZip, () =>
     !preventSwitch() && (panel.hidden || currentMode !== 'detail'));
   document.body.append(host);
@@ -5929,6 +6372,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
   }
   function refresh() {
     if (currentMode === 'detail') detailSync.refresh();
+    else if (currentMode === 'projects') projects.refresh();
     else {
       const root = panes.get(currentMode)?.root;
       (root?.getElementById('connect') || root?.getElementById('hours-connect'))?.click();
@@ -5956,6 +6400,14 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
         outlet.append(detailSync.element);
       }
       detailSync.refresh();
+      return;
+    }
+    if (selectedMode === 'projects') {
+      if (!projects) {
+        projects = createProjectCollector(ExcelJS);
+        panes.set('projects',{element:projects.element});
+        outlet.append(projects.element);
+      }
       return;
     }
     if (panes.has(selectedMode)) {
@@ -7939,6 +8391,7 @@ load(connect);
   window.addEventListener('hashchange', () => {
     if (currentMode === null || preventSwitch()) return;
     if (currentMode === 'detail') detailSync.refresh();
+    else if (currentMode === 'projects') return;
     else if (!panel.hidden && currentMode !== modeForPage()) openMode(modeForPage());
     else refresh();
   });

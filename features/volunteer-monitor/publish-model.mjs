@@ -1,5 +1,6 @@
 import { buildVolunteerCampusScope, verifiedAgeOwners, volunteerNumberKey as numberKey } from './campus-scope.mjs?v=4';
 import {ageConflict, chinaDate, dayKey, sharedChanges} from './shared-model.mjs?v=3';
+import {projectActivityId} from './project-catalog.mjs?v=1';
 
 export const publishGroup = '北京航空航天大学志愿者联合会';
 const nameKey = name => String(name ?? '').normalize('NFKC').replace(/[\s\u200b-\u200d\ufeff]+/g,'');
@@ -30,33 +31,48 @@ function volunteerProfile(raw, prior = {}, fresh = false) {
 
 function mergeRows(original, rows) {
   const oldByRecord = groupMonitorRows(original);
-  const available = new Map();
-  for (const [id,group] of groupMonitorRows(rows)) {
-    const old = oldByRecord.get(id) || [];
-    // With fewer indistinguishable rows, there is no basis for choosing which activity ID survived.
-    if (old.length<=group.length || old.every(row=>JSON.stringify(row)===JSON.stringify(old[0]))) {
-      available.set(id,[...old].reverse());
+  const incoming = groupMonitorRows(rows);
+  const withoutIds = new Map();
+  for (const [key,group] of incoming) {
+    const old = oldByRecord.get(key) || [];
+    if (group.every(row=>!row[4]) && old.every(row=>row[4]===old[0][4]) &&
+        (old.length<=group.length || old.every(row=>JSON.stringify(row)===JSON.stringify(old[0])))) {
+      withoutIds.set(key,[...old].reverse());
     }
   }
   return rows.map(row=>{
-    const prior = available.get(recordKey(row))?.pop();
+    const key = recordKey(row);
+    const old = oldByRecord.get(key) || [];
+    const candidates = incoming.get(key);
+    const exact = row[4] ? old.filter(item=>item[4]===row[4]) : [];
+    const prior = exact.length===1 ? exact[0] :
+      old.length===1 && candidates.length===1 && (!row[4] || !old[0][4]) ? old[0] :
+      !row[4] ? withoutIds.get(key)?.pop() : undefined;
     if (!prior) return row;
-    return row[6]===undefined ? prior : [...prior.slice(0,3),prior[3] || '',prior[4] || '',prior[5] || '',row[6]];
+    if (!row[4] && row[6]===undefined) return prior;
+    const merged = [...row.slice(0,3),prior[3] || '',row[4] || prior[4] || '',prior[5] || ''];
+    if (row[6] || prior[6]) merged.push(row[6] || prior[6]);
+    return merged;
   });
 }
 
 function fillMissingNotes(original, rows) {
-  if (!rows.some(row=>typeof row[3]==='string' && row[3])) return original;
-  const incoming = groupMonitorRows(rows.map(([title,date,hours,notes])=>[title,dayKey(date),hours,notes]));
+  if (!rows.some(row=>(typeof row[3]==='string' && row[3]) || projectActivityId(row[4]))) return original;
+  const incoming = groupMonitorRows(rows.map(([title,date,hours,notes,id])=>[title,dayKey(date),hours,notes,projectActivityId(id)]));
   let updated = false;
   const groups = groupMonitorRows(original);
   const filled = original.map(row=>{
     const key = recordKey(row);
     const matches = incoming.get(key);
-    const notes = matches?.[0][3];
-    if (row[6] || matches?.length!==1 || groups.get(key).length!==1 || typeof notes!=='string' || !notes) return row;
+    if (matches?.length!==1 || groups.get(key).length!==1) return row;
+    const id = row[4] || matches[0][4];
+    if (row[4] && matches[0][4] && row[4]!==matches[0][4]) return row;
+    const notes = row[6] || (typeof matches[0][3]==='string' ? matches[0][3].slice(0,4000) : '');
+    if (id===(row[4] || '') && notes===(row[6] || '')) return row;
     updated = true;
-    return [row[0],row[1],row[2],row[3] || '',row[4] || '',row[5] || '',notes.slice(0,4000)];
+    const merged = [row[0],row[1],row[2],row[3] || '',id,row[5] || ''];
+    if (notes) merged.push(notes);
+    return merged;
   });
   return updated ? filled : original;
 }
@@ -123,8 +139,8 @@ export async function mergeMonitorBatch(previous, roster, batch, digest, now = n
     }
     let rows = prior?.[4] || [];
     if (fresh) {
-      const present = records.map(([title,date,hours,notes])=>{
-        const row = [title,dayKey(date),hours,'','',''];
+      const present = records.map(([title,date,hours,notes,id])=>{
+        const row = [title,dayKey(date),hours,'',projectActivityId(id),''];
         if (typeof notes==='string' && notes) row.push(notes.slice(0,4000));
         return row;
       });

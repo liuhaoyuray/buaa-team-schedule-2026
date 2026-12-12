@@ -1,4 +1,5 @@
 /*__DETAIL_SYNC__*/
+/*__PROJECT_COLLECTOR__*/
 
 (() => {
   if (document.getElementById('buaa-volunteer-batch-panel')) return;
@@ -32,6 +33,7 @@
         <button type="button" data-mode="activity">活动岗位</button>
         <button type="button" data-mode="hours">时长录入</button>
         <button type="button" data-mode="detail">服务明细</button>
+        <button type="button" data-mode="projects">活动台账</button>
       </nav>
       <p id="buaa-switch-notice" role="status" hidden></p>
     </header>
@@ -42,7 +44,8 @@
   const notice = shadow.getElementById('buaa-switch-notice');
   const panes = new Map();
   let currentMode = null;
-  const preventSwitch = () => Boolean(panes.get(currentMode)?.busy);
+  const preventSwitch = () => Boolean(panes.get(currentMode)?.busy) || Boolean(projects?.busy());
+  let projects;
   const detailSync = createVolunteerDetailSync(JSZip, () =>
     !preventSwitch() && (panel.hidden || currentMode !== 'detail'));
   document.body.append(host);
@@ -56,6 +59,7 @@
   }
   function refresh() {
     if (currentMode === 'detail') detailSync.refresh();
+    else if (currentMode === 'projects') projects.refresh();
     else {
       const root = panes.get(currentMode)?.root;
       (root?.getElementById('connect') || root?.getElementById('hours-connect'))?.click();
@@ -83,6 +87,14 @@
         outlet.append(detailSync.element);
       }
       detailSync.refresh();
+      return;
+    }
+    if (selectedMode === 'projects') {
+      if (!projects) {
+        projects = createProjectCollector(ExcelJS);
+        panes.set('projects',{element:projects.element});
+        outlet.append(projects.element);
+      }
       return;
     }
     if (panes.has(selectedMode)) {
@@ -141,6 +153,7 @@
   window.addEventListener('hashchange', () => {
     if (currentMode === null || preventSwitch()) return;
     if (currentMode === 'detail') detailSync.refresh();
+    else if (currentMode === 'projects') return;
     else if (!panel.hidden && currentMode !== modeForPage()) openMode(modeForPage());
     else refresh();
   });

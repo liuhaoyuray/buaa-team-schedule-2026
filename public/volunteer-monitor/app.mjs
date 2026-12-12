@@ -1,11 +1,12 @@
 import {chinaDate, dayKey, sharedRecord, recordRange, defaultMonitorLimits, ageFromSchoolBirthDate} from './shared-model.mjs?v=4';
-import {decryptMonitorData, monitorDataBytes, monitorDataKey} from './access.mjs?v=2';
+import {decryptMonitorData, monitorDataBytes, monitorDataKey, readMonitorData} from './access.mjs?v=2';
 import {readMonitorStudentBlock, recordBlockKey} from './record-files.mjs?v=1';
 import {createPrivateDirectory,privateStudentFields} from '../students/private-directory.mjs?v=2';
 import {departmentText} from '../students/directory-model.mjs?v=6';
 import {validateRoster} from '../students/model.mjs';
 import {buildMonitorDirectory,summarizeMonitorStudents} from './directory.mjs?v=5';
 import {yearlyFindingsEntry} from './findings-model.mjs?v=1';
+import {officialActivityPath,projectActivityId,projectCatalogFile} from './project-catalog.mjs?v=1';
 
 const root = document.getElementById('volunteer-monitorView');
 if (root) init(root);
@@ -34,6 +35,7 @@ function init(root) {
   const schoolAgeDirectory = createPrivateDirectory(schoolDirectoryUrl);
   let schoolAgeReady, dashboardRequest, graduateProfilesRequest;
   let annualController, annualModule;
+  let projectRequest = 0, projectCatalogRequest, projectTrigger;
   const gender = value=>({1:'男',2:'女',3:'未知'}[value] || value);
   const detailFiles = new Map();
   const detailPageSize = 25;
@@ -119,6 +121,57 @@ function init(root) {
       if (request===studentRequest) status.textContent = '暂时无法读取敏感资料。';
     }
   }
+  function hideProject() {
+    projectRequest++;
+    get('project-detail').hidden = true;
+    projectTrigger = null;
+  }
+
+  async function showProject(record,button) {
+    const id = projectActivityId(record.activityId);
+    if (!id) return;
+    const request = ++projectRequest;
+    projectTrigger = button;
+    get('project-title').textContent = record.name || '活动详情';
+    get('project-fields').replaceChildren();
+    get('project-description').textContent = '';
+    get('project-original').hidden = true;
+    get('project-status').textContent = '正在读取活动台账…';
+    get('project-detail').hidden = false;
+    get('project-title').focus();
+    try {
+      if (!projectCatalogRequest || Date.now()-projectCatalogRequest.at>60000) {
+        const pending = readMonitorData(import.meta.url,projectCatalogFile,accessKey,{
+          cache:'no-cache',signal:AbortSignal.timeout(12000),
+        }).then(catalog=>{
+          if (catalog.version!==1 || !Array.isArray(catalog.projects)) throw Error('活动台账格式异常。');
+          return new Map(catalog.projects.map(row=>[row.id,row]));
+        });
+        projectCatalogRequest = {pending,at:Date.now()};
+      }
+      const project = (await projectCatalogRequest.pending).get(id);
+      if (request!==projectRequest) return;
+      if (!project) {
+        get('project-status').textContent = '这项活动的编号已核实，台账中暂未找到详情。';
+        return;
+      }
+      get('project-status').textContent = '';
+      get('project-title').textContent = project.name;
+      profileFields(get('project-fields'),[
+        ['活动 ID',project.id],['立项单位',project.organization],['状态',project.status],
+        ['服务时间',project.serviceTime],['地点',project.location || project.region],
+        ['服务类别',project.category],['服务对象',project.beneficiaries],
+      ].filter(([,value])=>value));
+      get('project-description').textContent = project.description || '';
+      get('project-original').href = 'https://www.bv2008.cn'+officialActivityPath+id;
+      get('project-original').hidden = false;
+    } catch {
+      if (request!==projectRequest) return;
+      projectCatalogRequest = null;
+      get('project-status').textContent = '活动台账暂不可用，请稍后重新打开。';
+    }
+  }
+
   function renderStudent() {
     if (!student) return;
     const year = get('student-year').value;
@@ -128,7 +181,15 @@ function init(root) {
     get('student-year').disabled = !student.records.length;
     get('student-rows').replaceChildren(...records.slice(studentPage*detailPageSize,(studentPage+1)*detailPageSize).map(record=>{
       const row = node('tr');
-      td(row,record.date);td(row,record.name);td(row,format.format(record.hours));td(row,record.notes);
+      let title = record.name;
+      if (projectActivityId(record.activityId)) {
+        const button = node('button',record.name || '查看活动详情','campus-name-link');
+        button.type='button';
+        button.setAttribute('aria-controls','vm-project-detail');
+        button.addEventListener('click',()=>showProject(record,button));
+        title = button;
+      }
+      td(row,record.date);td(row,title);td(row,format.format(record.hours));td(row,record.notes);
       return row;
     }));
     get('student-empty').hidden = records.length > 0;
@@ -156,6 +217,7 @@ function init(root) {
   }
   async function openStudent(member) {
     const request = ++studentRequest;
+    hideProject();
     activeMember = member;
     student = null;
     studentPage = 0;
@@ -484,8 +546,14 @@ function init(root) {
   get('student-year').addEventListener('change',()=>{studentPage=0;renderStudent();});
   get('student-prev').addEventListener('click',()=>{studentPage--;renderStudent();});
   get('student-next').addEventListener('click',()=>{studentPage++;renderStudent();});
+  get('project-close').addEventListener('click',()=>{
+    const button = projectTrigger;
+    hideProject();
+    button?.focus();
+  });
   get('student').addEventListener('close',()=>{
     studentRequest++;
+    hideProject();
     activeMember = student = null;
     get('private-fields').replaceChildren();
     get('private-password').value = '';

@@ -1,5 +1,6 @@
 import { readMonitorData, unlockMonitorData } from './access.mjs';
-import { checkMonitorWriteAccess, monitorGitHubRequest, publishMonitorBatch } from './publish-api.mjs?v=12';
+import { checkMonitorWriteAccess, monitorGitHubRequest, publishMonitorBatch, publishProjectCatalog } from './publish-api.mjs?v=13';
+import { projectCatalogFile,projectCatalogKind } from './project-catalog.mjs?v=1';
 import { clearDeviceToken, readDeviceToken, rememberDeviceToken, unlockDeviceToken } from './device-publish-token.mjs';
 import { publishGroup } from './publish-model.mjs';
 
@@ -63,6 +64,11 @@ async function readBatch(draft) {
   const bytes = Uint8Array.from(atob(draft.payload),char=>char.charCodeAt(0));
   const json = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
   const batch = await new Response(json).json();
+  if (batch?.group===publishGroup && batch.kind===projectCatalogKind && batch.projects?.length) {
+    field('batch-summary').textContent = '活动台账共有 '+batch.projects.length+' 个活动。';
+    field('batch-summary').hidden = false;
+    return batch;
+  }
   if (batch?.group!==publishGroup || !batch.members?.length) throw Error('采集批次格式异常。');
   const range = batch.scope==='target' ? '目标名单' : batch.scope==='group' ? '全团采集' : '本轮采集';
   field('batch-summary').textContent = range+'批次共有 '+batch.members.length+' 人。';
@@ -88,12 +94,12 @@ function publishSummary(stats) {
   return details.length ? ' · '+details.join(' · ') : '';
 }
 
-async function checkDeployment(capturedAt,key,summary) {
+async function checkDeployment(capturedAt,key,summary,projects) {
   for (let attempt=0;attempt<12;attempt++) {
-    const directory = await readMonitorData(import.meta.url,'directory.bin',key,{
+    const directory = await readMonitorData(import.meta.url,projects ? projectCatalogFile : 'directory.bin',key,{
       cache:'no-store',signal:AbortSignal.timeout(5000),
     }).catch(()=>null);
-    if (Date.parse(directory?.capturedAt)>=Date.parse(capturedAt)) {
+    if (Date.parse(projects ? directory?.publishedAt : directory?.capturedAt)>=Date.parse(capturedAt)) {
       notice('已同步 '+summary);
       return;
     }
@@ -195,8 +201,10 @@ async function openPublisher() {
           cancelWait.hidden = true;
         }
       }
-      const result = await publishMonitorBatch({batch:readyBatch,password,github,progress:notice});
-      const details = publishSummary(result.stats);
+      const projects = readyBatch.kind===projectCatalogKind;
+      const publish = projects ? publishProjectCatalog : publishMonitorBatch;
+      const result = await publish({batch:readyBatch,password,github,progress:notice});
+      const details = projects ? '' : publishSummary(result.stats);
       if (!result.capturedAt) {
         notice('本次没有可更新的记录'+details+'。');
         if (automatic) {
@@ -219,10 +227,10 @@ async function openPublisher() {
       field('monitor-link').hidden = false;
       passwordField.value = tokenField.value = '';
       token = '';
-      const summary = result.stats.updated+' 人'+details;
+      const summary = projects ? result.changed+' 个活动' : result.stats.updated+' 人'+details;
       notice('已提交 '+summary+'，正在等待监控平台发布…');
       void transfer('clear');
-      await checkDeployment(result.capturedAt,result.key,summary);
+      await checkDeployment(result.capturedAt,result.key,summary,projects);
     } catch (error) {
       const cancelled = waiting?.signal.aborted || error.name==='AbortError';
       field('credentials').hidden = Boolean(cancelled);
