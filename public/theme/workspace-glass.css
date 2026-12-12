@@ -1,4 +1,13 @@
 @font-face {
+  font-family: "Campus Text";
+  src: url("./fonts/campus-text-ui.woff2") format("woff2");
+  font-weight: 400 800;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0020-007E, U+00A0-00FF, U+2013-2014, U+2018-2019, U+201C-201D, U+2026, U+2212;
+}
+
+@font-face {
   font-family: "Campus Sans SC";
   src: url("./fonts/noto-sans-sc-ui.woff2") format("woff2");
   font-weight: 400 800;
@@ -42,7 +51,13 @@
     --glass-caution: #874311;
     --glass-error: #9b2938;
     --glass-round: 22px;
-    --glass-font: "Campus Sans SC", "PingFang SC", system-ui, sans-serif;
+    --glass-font: "Campus Text", "Campus Sans SC", "PingFang SC", system-ui, sans-serif;
+    --type-title: clamp(1.6875rem, 3.4vw, 2.375rem);
+    --type-title-weight: 650;
+    --type-title-leading: 1.24;
+    --type-title-tracking: -.018em;
+    --type-section-weight: 620;
+    --type-caption: .8125rem;
     --glass-wallpaper: radial-gradient(ellipse at 78% -9%, #d6e4fa, transparent 54%),
       radial-gradient(ellipse at 108% 40%, #d6eef6, transparent 48%),
       radial-gradient(ellipse at -7% 20%, #e7def7, transparent 45%), var(--glass-bg);
@@ -65,6 +80,7 @@
     color: var(--glass-text);
     background: var(--glass-wallpaper) fixed;
     font-family: var(--glass-font);
+    font-optical-sizing: auto;
     accent-color: var(--glass-fill);
   }
 
@@ -154,8 +170,10 @@
   [data-workspace-glass] .ws-welcome::after { content: none; }
   [data-workspace-glass] body[data-platform-theme="night"] :is(header.top,.ws-welcome) h1 {
     color: var(--glass-text);
-    font-weight: 720;
-    letter-spacing: -.035em;
+    font-size: var(--type-title);
+    font-weight: var(--type-title-weight);
+    line-height: var(--type-title-leading);
+    letter-spacing: var(--type-title-tracking);
   }
   [data-workspace-glass] body[data-platform-theme="night"] :is(h2,h3,.brand strong,.stat-num,.planner-pool strong,.slot-top strong,.slot-time,.duty-stat strong,.person-name,.event-line strong) {
     color: var(--glass-text);
@@ -356,6 +374,14 @@
     padding: clamp(14px,2.5vw,23px);
     border-radius: 17px;
   }
+  [data-workspace-glass] #volunteer-monitorView .vm-source h2 { font-weight: var(--type-section-weight); }
+  [data-workspace-glass] #volunteer-monitorView .vm-source p {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .15rem .85rem;
+    font-size: var(--type-caption);
+  }
+  [data-workspace-glass] #volunteer-monitorView .vm-source time { white-space: nowrap; }
   [data-workspace-glass] #volunteer-monitorView .vm-overview > div {
     container-type: inline-size;
     background: linear-gradient(155deg, #fff, #edf4ff 72%);
@@ -364,13 +390,24 @@
   }
   [data-workspace-glass] #volunteer-monitorView .vm-overview dd {
     color: #214374;
-    letter-spacing: -.025em;
+    font-size: clamp(1.25rem,18cqi,2rem);
+    font-weight: 620;
+    line-height: 1.14;
+    font-variant-numeric: lining-nums tabular-nums;
+    letter-spacing: -.02em;
   }
   [data-workspace-glass] #volunteer-monitorView .vm-overview dd:has(small) {
     font-size: clamp(.95rem,14cqi,1.7rem);
   }
   [data-workspace-glass] #volunteer-monitorView .vm-overview dd > span {
     white-space: nowrap;
+  }
+  [data-workspace-glass] #volunteer-monitorView .vm-overview :is(dt,p) {
+    letter-spacing: .008em;
+  }
+  [data-workspace-glass] #volunteer-monitorView .vm-overview p { text-wrap: balance; }
+  [data-workspace-glass] :is(.campus-numeric,.student-id,.secret-number,.volunteer-number,#vm-student-total) {
+    font-variant-numeric: lining-nums tabular-nums;
   }
   [data-workspace-glass] #volunteer-monitorView .vm-tabs {
     width: fit-content;

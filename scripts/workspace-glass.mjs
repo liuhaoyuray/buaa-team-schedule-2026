@@ -8,7 +8,7 @@ const modules = [
 ];
 
 function themeMarkup(html, base, shell = false) {
-  const assets = '<link rel="stylesheet" href="'+base+'theme/workspace-glass.css?v=3">'+
+  const assets = '<link rel="stylesheet" href="'+base+'theme/workspace-glass.css?v=4">'+
     (shell ? '<script type="module" src="theme/glisse-loader.mjs?v=1"></script>' : '');
   return html
     .replace(/(<html\b)(?: data-workspace-glass="[^"]*"(?: data-theme="(?:dark|light)")?)?/i,

@@ -411,7 +411,17 @@ function init(root) {
     for (const [college,code] of colleges) get('college').add(new Option([code,college].filter(Boolean).join(' · '),college));
     for (const stage of [...new Set(students.map(row=>row.profile.stage))]) get('stage').add(new Option(stage,stage));
     for (const year of [...new Set(students.map(row=>row.profile.year))].sort((a,b)=>b-a)) get('grade').add(new Option(year+'级',year));
-    get('status').textContent = '时长更新于 ' + time(source.capturedAt) + ' · 在校名录 ' + roster.date;
+    const stamps = [
+      ['时长更新于',time(source.capturedAt),source.capturedAt],
+      ['在校名录',roster.date,roster.date],
+    ];
+    get('status').replaceChildren(...stamps.map(([label,value,date])=>{
+      const field = node('span',label+' ');
+      const dateText = node('time',value);
+      dateText.dateTime = date;
+      field.append(dateText);
+      return field;
+    }));
     render();
   }
 

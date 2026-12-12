@@ -1,4 +1,4 @@
-"""Build the small interface subset from the OFL Noto Sans SC variable TTF."""
+"""Build interface subsets from the OFL Noto Sans SC and Inter variable fonts."""
 
 from argparse import ArgumentParser
 from pathlib import Path
@@ -33,28 +33,41 @@ def is_interface_character(character):
         or 0xFF00 <= value <= 0xFFEF
     )
 
-def build(input_font):
-    characters = set(COMMON_SURNAMES + '·×←→↗−—–…％℃ⅠⅡⅢ')
-    for name in SOURCES:
-        characters.update(c for c in (ROOT / name).read_text(encoding='utf-8') if is_interface_character(c))
-    characters.update(chr(i) for i in range(32,127))
-    characters.update(chr(i) for i in range(160,256))
+def save_subset(input_font, characters, filename, layout_features, rename_inter=False):
     font = TTFont(input_font)
     options = subset.Options()
     options.hinting = False
-    options.layout_features = ['ccmp','locl','kern']
-    options.name_IDs = [0,1,2,3,4,5,6,11,13,14,16,17]
+    options.layout_features = layout_features
+    options.name_IDs = [0,1,2,3,4,5,6,8,9,10,11,12,13,14,16,17,25]
     cut = subset.Subsetter(options=options)
     cut.populate(text=''.join(sorted(characters)))
     cut.subset(font)
     font = instantiateVariableFont(font, {'wght':(400,800)}, inplace=True)
+    if rename_inter:
+        # The OFL reserves Inter for the original font. Keep the licensing records.
+        for record in font['name'].names:
+            if record.nameID in (1,2,3,4,6,16,17,25):
+                alias = 'CampusText' if record.nameID in (6,25) else 'Campus Text'
+                record.string = record.toUnicode().replace('InterVariable',alias).replace('Inter',alias)
     font.flavor = 'woff2'
-    output = ROOT / 'public/theme/fonts/noto-sans-sc-ui.woff2'
+    output = ROOT / 'public/theme/fonts' / filename
     output.parent.mkdir(parents=True, exist_ok=True)
     font.save(output)
-    print(f'{len(font.getBestCmap())} supported characters, {output.stat().st_size} bytes')
+    print(f'{filename}: {len(font.getBestCmap())} supported characters, {output.stat().st_size} bytes')
+
+def build(chinese, latin):
+    characters = set(COMMON_SURNAMES + '·×←→↗−—–…％℃ⅠⅡⅢ')
+    for name in SOURCES:
+        characters.update(c for c in (ROOT / name).read_text(encoding='utf-8') if is_interface_character(c))
+    western = {chr(i) for i in [*range(32,127),*range(160,256)]}
+    western.update('–—‘’“”…−')
+    save_subset(chinese, characters-western, 'noto-sans-sc-ui.woff2', ['ccmp','locl','kern'])
+    save_subset(latin, western, 'campus-text-ui.woff2', ['ccmp','kern','calt','tnum','lnum'],
+                rename_inter=True)
 
 if __name__ == '__main__':
     parser = ArgumentParser(description=__doc__)
-    parser.add_argument('input_font',type=Path)
-    build(parser.parse_args().input_font)
+    parser.add_argument('noto_sans_sc',type=Path)
+    parser.add_argument('inter',type=Path)
+    args = parser.parse_args()
+    build(args.noto_sans_sc,args.inter)

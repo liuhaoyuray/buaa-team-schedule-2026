@@ -4,7 +4,7 @@
 .monitor-page main:has(#vm-access:not([hidden])) { max-width: 500px; padding-top: clamp(40px, 13vh, 125px); }
 .monitor-page main:has(#vm-access:not([hidden])) .monitor-heading { text-align: center; }
 .monitor-heading { margin-bottom: 20px; }
-.monitor-heading h1 { margin: 0; font-size: clamp(25px, 4vw, 38px); letter-spacing: -.035em; line-height: 1.22; }
+.monitor-heading h1 { margin: 0; font-size: var(--type-title); font-weight: var(--type-title-weight); letter-spacing: var(--type-title-tracking); line-height: var(--type-title-leading); text-wrap: balance; }
 .monitor-page .card { margin-bottom: 16px; padding: clamp(13px, 2.5vw, 25px); border: 1px solid var(--campus-line); }
 .monitor-page #volunteer-monitorView .vm-access { max-width: none; }
 .monitor-page button, .monitor-page :is(input,select) { font: inherit; padding: 7px 10px; }
@@ -56,6 +56,7 @@
 #volunteer-monitorView .vm-empty{margin:12px 0}
 @media(max-width:980px){#volunteer-monitorView .vm-overview{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:740px){
+  .monitor-page :is(input,select) { font-size: 1rem; }
   #volunteer-monitorView .vm-filters,#volunteer-monitorView .vm-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
   #volunteer-monitorView .vm-limits button{grid-column:1/-1}
   #volunteer-monitorView .vm-overview>div{min-height:83px;padding:9px 11px}
