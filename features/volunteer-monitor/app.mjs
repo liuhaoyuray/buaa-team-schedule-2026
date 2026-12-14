@@ -124,7 +124,7 @@ function init(root) {
   function readProjects() {
     if (!projectCatalogRequest || Date.now()-projectCatalogRequest.at>60000) {
       const pending = readMonitorData(import.meta.url,projectCatalogFile,accessKey,{
-        cache:'no-cache',signal:AbortSignal.timeout(12000),
+        cache:'no-cache',priority:'high',signal:AbortSignal.timeout(90000),
       }).then(catalog=>{
         if (catalog.version!==1 || !Array.isArray(catalog.projects)) throw Error('活动台账格式异常。');
         return new Map(catalog.projects.map(row=>[row.id,row]));
