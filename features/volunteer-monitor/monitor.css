@@ -122,3 +122,11 @@
   #volunteer-monitorView .vm-annual-filters label:last-child{grid-column:1/-1}
   #volunteer-monitorView .vm-month{font-size:.68rem}
 }
+
+#volunteer-monitorView .vm-catalog-table td:first-child{width:38%;min-width:220px}
+#volunteer-monitorView .vm-catalog-table td:nth-child(2){min-width:200px}
+#volunteer-monitorView .vm-catalog-table td:nth-last-child(-n+2){white-space:nowrap}
+#volunteer-monitorView .vm-catalog-table .campus-name-link{white-space:normal;overflow-wrap:anywhere}
+#volunteer-monitorView #vm-project-dialog{width:min(740px,calc(100vw - 24px))}
+#volunteer-monitorView #vm-project-dialog .vm-project-detail{margin:0;padding:0;border:0;background:transparent}
+#volunteer-monitorView #vm-project-title{overflow-wrap:anywhere}

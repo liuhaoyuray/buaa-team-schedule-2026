@@ -8,8 +8,8 @@
   <title>学生志愿时长监控</title>
   <link rel="stylesheet" href="../students/directory-ui.css">
   <link rel="icon" href="brand-buaa.png" type="image/png">
-  <link rel="stylesheet" href="monitor.css?v=13">
-  <script type="module" src="app.mjs?v=16"></script>
+  <link rel="stylesheet" href="monitor.css?v=14">
+  <script type="module" src="app.mjs?v=17"></script>
 <!--GLASS-START--><link rel="stylesheet" href="../theme/fonts/workspace-fonts-v2.css"><link rel="stylesheet" href="../theme/workspace-glass.css?v=5"><!--GLASS-END--></head>
 <body class="monitor-page">
   <main>
@@ -41,9 +41,16 @@
     <div class="quick vm-tabs" aria-label="结果类型">
       <button type="button" data-vm-tab="students" aria-pressed="true">全校在校生</button>
       <button type="button" data-vm-tab="annual" aria-controls="vm-annual" aria-pressed="false">年度看板</button>
+      <button type="button" data-vm-tab="catalog" aria-pressed="false">活动台账</button>
       <button type="button" data-vm-tab="activity" aria-pressed="false">活动时长异常</button>
       <button type="button" data-vm-tab="day" aria-pressed="false">单日时长异常</button>
       <button type="button" data-vm-tab="changes" aria-pressed="false">最近变化</button>
+    </div>
+    <div class="vm-filters" id="vm-catalog-filters" hidden>
+      <label>搜索活动<input id="vm-catalog-query" class="campus-field" type="search" placeholder="活动名称、ID 或立项单位"></label>
+      <label>立项单位<select id="vm-catalog-unit"><option value="">全部单位</option></select></label>
+      <label>团体范围<select id="vm-catalog-scope"><option value="">全部范围</option><option value="own">联合会本级</option><option value="junior">二级团体</option></select></label>
+      <label>活动状态<select id="vm-catalog-state"><option value="">全部状态</option><option>已结项</option><option>运行中</option><option>待审批</option></select></label>
     </div>
     <div class="vm-summary" id="vm-stats" aria-label="本期核查概况">
       <div><span>本期有记录</span><strong id="vm-observed">—</strong></div>
@@ -132,6 +139,15 @@
       <dl class="vm-summary" id="vm-annual-events-list"></dl>
     </details>
   </section>
+  <dialog id="vm-project-dialog" class="vm-student" aria-labelledby="vm-project-title">
+    <section id="vm-project-detail" class="vm-project-detail" aria-labelledby="vm-project-title" hidden>
+      <header class="vm-student-head"><h3 id="vm-project-title" tabindex="-1">活动详情</h3><button id="vm-project-close" type="button">收起详情</button></header>
+      <p id="vm-project-status" role="status"></p>
+      <dl id="vm-project-fields" class="vm-profile"></dl>
+      <p id="vm-project-description"></p>
+      <a id="vm-project-original" target="_blank" rel="noopener noreferrer" hidden>前往志愿北京查看</a>
+    </section>
+  </dialog>
   <dialog id="vm-student" class="vm-student" aria-labelledby="vm-student-name">
     <div class="vm-student-head">
       <h2 id="vm-student-name"></h2>
@@ -154,13 +170,6 @@
       <label>明细年份<select id="vm-student-year"><option value="">全部年份</option></select></label>
       <p id="vm-student-total" role="status"></p>
     </div>
-    <section id="vm-project-detail" class="vm-project-detail" aria-labelledby="vm-project-title" hidden>
-      <header class="vm-student-head"><h3 id="vm-project-title" tabindex="-1">活动详情</h3><button id="vm-project-close" type="button">收起详情</button></header>
-      <p id="vm-project-status" role="status"></p>
-      <dl id="vm-project-fields" class="vm-profile"></dl>
-      <p id="vm-project-description"></p>
-      <a id="vm-project-original" target="_blank" rel="noopener noreferrer" hidden>前往志愿北京查看</a>
-    </section>
     <div class="vm-table campus-table"><table><thead><tr><th scope="col">参与日期</th><th scope="col">活动名称</th><th scope="col">时长</th><th scope="col">备注</th></tr></thead>
       <tbody id="vm-student-rows"></tbody></table></div>
     <p class="muted vm-empty" id="vm-student-empty" hidden>该范围暂无时长明细。</p>

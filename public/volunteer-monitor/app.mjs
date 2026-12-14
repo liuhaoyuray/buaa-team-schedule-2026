@@ -121,7 +121,63 @@ function init(root) {
       if (request===studentRequest) status.textContent = '暂时无法读取敏感资料。';
     }
   }
+  function readProjects() {
+    if (!projectCatalogRequest || Date.now()-projectCatalogRequest.at>60000) {
+      const pending = readMonitorData(import.meta.url,projectCatalogFile,accessKey,{
+        cache:'no-cache',signal:AbortSignal.timeout(12000),
+      }).then(catalog=>{
+        if (catalog.version!==1 || !Array.isArray(catalog.projects)) throw Error('活动台账格式异常。');
+        return new Map(catalog.projects.map(row=>[row.id,row]));
+      });
+      projectCatalogRequest = {pending,at:Date.now()};
+    }
+    return projectCatalogRequest.pending;
+  }
+
+  let catalogRows, catalogError = '';
+  async function loadCatalog() {
+    catalogError = '';
+    catalogRows = undefined;
+    try {
+      const projects = await readProjects();
+      const unit = get('catalog-unit');
+      const selected = unit.value;
+      const units = [...new Set([...projects.values()].map(p=>p.organization))].sort(new Intl.Collator('zh-CN').compare);
+      unit.replaceChildren(new Option('全部单位',''),...units.map(name=>new Option(name,name)));
+      if (units.includes(selected)) unit.value = selected;
+      catalogRows = [...projects.values()].map(p=>({...p,
+        query:[p.name,p.id,p.organization].join(' ').normalize('NFKC').toLowerCase(),
+      }));
+    } catch {
+      projectCatalogRequest = null;
+      catalogError = '活动台账暂不可用，请重新点击「活动台账」。';
+    }
+    if (view==='catalog') render();
+  }
+  function renderCatalog() {
+    const q = get('catalog-query').value.normalize('NFKC').trim().toLowerCase();
+    const unit = get('catalog-unit').value;
+    const scope = get('catalog-scope').value;
+    const state = get('catalog-state').value;
+    const items = (catalogRows || []).filter(p=>(!q || p.query.includes(q)) &&
+      (!unit || p.organization===unit) && (!scope || p.scope===scope) && (!state || p.status===state));
+    const count = catalogRows ? '共 '+format.format(items.length)+' 项活动' : catalogError || '正在读取活动台账…';
+    renderTable(['活动名称','立项单位','活动 ID','范围','状态'],items,project=>{
+      const row = node('tr');
+      const button = node('button',project.name,'campus-name-link');
+      button.type='button';
+      button.setAttribute('aria-haspopup','dialog');
+      button.addEventListener('click',()=>showProject({activityId:project.id,name:project.name},button));
+      td(row,button);
+      td(row,project.organization);
+      td(row,project.id).className = 'campus-numeric';
+      td(row,project.scope==='own'?'本级':'二级团体');
+      td(row,project.status);
+      return row;
+    },count,catalogRows ? '没有符合条件的活动。' : '');
+  }
   function hideProject() {
+    get('project-dialog').close();
     projectRequest++;
     get('project-detail').hidden = true;
     projectTrigger = null;
@@ -138,18 +194,10 @@ function init(root) {
     get('project-original').hidden = true;
     get('project-status').textContent = '正在读取活动台账…';
     get('project-detail').hidden = false;
+    get('project-dialog').showModal();
     get('project-title').focus();
     try {
-      if (!projectCatalogRequest || Date.now()-projectCatalogRequest.at>60000) {
-        const pending = readMonitorData(import.meta.url,projectCatalogFile,accessKey,{
-          cache:'no-cache',signal:AbortSignal.timeout(12000),
-        }).then(catalog=>{
-          if (catalog.version!==1 || !Array.isArray(catalog.projects)) throw Error('活动台账格式异常。');
-          return new Map(catalog.projects.map(row=>[row.id,row]));
-        });
-        projectCatalogRequest = {pending,at:Date.now()};
-      }
-      const project = (await projectCatalogRequest.pending).get(id);
+      const project = (await readProjects()).get(id);
       if (request!==projectRequest) return;
       if (!project) {
         get('project-status').textContent = '这项活动的编号已核实，台账中暂未找到详情。';
@@ -324,8 +372,12 @@ function init(root) {
 
   function render() {
     const annual = view==='annual';
+    const catalog = view==='catalog';
     for (const name of ['source','overview','directory-filters','results']) get(name).hidden = annual;
     get('annual').hidden = !annual;
+    get('catalog-filters').hidden = !catalog;
+    get('table').classList.toggle('vm-catalog-table',catalog);
+    get('table').setAttribute('aria-label',catalog?'活动台账':'学生志愿时长结果');
     if (annual) {
       get('stats').hidden = get('limits').hidden = true;
       if (annualController) annualController.open();
@@ -343,10 +395,14 @@ function init(root) {
     }
     annualController?.close();
     const directory = view === 'students';
-    get('stats').hidden = directory;
+    get('stats').hidden = directory || catalog;
     get('limits').hidden = view!=='activity' && view!=='day';
     for (const item of root.querySelectorAll('[data-vm-period]')) item.hidden = directory;
     for (const item of root.querySelectorAll('[data-vm-directory]')) item.hidden = !directory;
+    if (catalog) {
+      get('directory-filters').hidden = get('rule').hidden = true;
+      return renderCatalog();
+    }
     get('search').placeholder = directory ? '姓名、学号、志愿者编号或专业' : '姓名、学号或活动';
     const rule = view==='activity' ? '所选日期内，同一活动累计超过 '+limitFormat.format(limits.activity)+' 小时。' :
       view==='day' ? '按参与日期累计，单日超过 '+limitFormat.format(limits.day)+' 小时。' :
@@ -377,17 +433,13 @@ function init(root) {
     const columns = directory ? ['姓名','学号','系号','学院／书院','培养层次','入学年级','志愿者编号','明细条数','累计时长（小时）'] :
       view === 'changes' ? ['姓名','学号','学院','活动','参与日期','变化','发现时间'] :
       ['姓名','学号','学院',view==='activity'?'活动':'参与日期','累计时长','明细'];
-    const heading = node('tr');
-    for (const name of columns) {
-      const cell = node('th',name);cell.scope='col';heading.append(cell);
-      if (name==='姓名') cell.className = 'campus-name-column';
-    }
-    get('head').replaceChildren(heading);
-    const pageSize = Number(get('page-size').value);
-    const pages = Math.max(1,Math.ceil(items.length/pageSize));
-    page = Math.max(0,Math.min(page,pages-1));
+    const empty = !directoryData ? '正在加载数据。' : !directory && !valid ? '请选择有效的日期区间。' :
+      directory ? '没有符合条件的在校生。' : view !== 'changes' && !period ?
+        findingError || '正在计算异常…' : '没有符合条件的记录。';
+    const count = !directory && view!=='changes' && valid && !period && !findingError ?
+      '正在读取…' : '共 ' + format.format(items.length) + (directory?' 人':' 条');
     let lastUnit;
-    get('rows').replaceChildren(...items.slice(page*pageSize,(page+1)*pageSize).map(item=>{
+    renderTable(columns,items,item=>{
       const row = node('tr');
       const member = directory ? item : item.member;
       studentCells(row,member);
@@ -409,15 +461,25 @@ function init(root) {
         }
       }
       return row;
-    }));
-    get('empty').hidden = Boolean(items.length);
-    get('empty').textContent = !directoryData ? '正在加载数据。' : !directory && !valid ? '请选择有效的日期区间。' :
-      directory ? '没有符合条件的在校生。' : view !== 'changes' && !period ?
-        findingError || '正在计算异常…' : '没有符合条件的记录。';
+    },count,empty);
+  }
+
+  function renderTable(columns,items,makeRow,count,empty) {
+    const heading = node('tr');
+    for (const name of columns) {
+      const cell = node('th',name);cell.scope='col';heading.append(cell);
+      if (name==='姓名') cell.className = 'campus-name-column';
+    }
+    get('head').replaceChildren(heading);
+    const pageSize = Number(get('page-size').value);
+    const pages = Math.max(1,Math.ceil(items.length/pageSize));
+    page = Math.max(0,Math.min(page,pages-1));
+    get('rows').replaceChildren(...items.slice(page*pageSize,(page+1)*pageSize).map(makeRow));
+    get('empty').hidden = Boolean(items.length) || !empty;
+    get('empty').textContent = empty;
+    get('count').textContent = count;
     get('table').hidden = !items.length;
     get('table').scrollTop = 0;
-    get('count').textContent = !directory && view!=='changes' && valid && !period && !findingError ?
-      '正在读取…' : '共 ' + format.format(items.length) + (directory?' 人':' 条');
     get('pager').hidden = pages===1;
     get('page-info').textContent = '第 '+(page+1)+' / '+format.format(pages)+' 页';
     get('page-number').max = pages;
@@ -531,10 +593,12 @@ function init(root) {
   });
   for (const button of root.querySelectorAll('[data-vm-tab]')) button.addEventListener('click',()=>{
     view=button.dataset.vmTab;
+    if (view==='catalog') void loadCatalog();
     page=0;
     root.querySelectorAll('[data-vm-tab]').forEach(el=>el.setAttribute('aria-pressed',String(el===button)));
     render();
   });
+  get('catalog-filters').addEventListener('input',()=>{page=0;render();});
   get('prev').addEventListener('click',()=>{page--;render();});
   get('next').addEventListener('click',()=>{page++;render();});
   get('page-size').addEventListener('change',()=>{page=0;render();});
@@ -546,6 +610,10 @@ function init(root) {
   get('student-year').addEventListener('change',()=>{studentPage=0;renderStudent();});
   get('student-prev').addEventListener('click',()=>{studentPage--;renderStudent();});
   get('student-next').addEventListener('click',()=>{studentPage++;renderStudent();});
+  get('project-dialog').addEventListener('cancel',event=>{
+    event.preventDefault();
+    hideProject();
+  });
   get('project-close').addEventListener('click',()=>{
     const button = projectTrigger;
     hideProject();
