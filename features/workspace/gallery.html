@@ -2,13 +2,15 @@
   <link rel="stylesheet" href="gallery/gallery.css">
   <div class="photo-archive">
     <header class="photo-archive-header">
-      <h2 id="photoArchiveHeading">照片档案</h2>
+      <h2 id="photoArchiveHeading">活动照片墙</h2>
       <p id="photoArchiveTotal"></p>
+      <div class="collection tools" id="albumActions"><button id="showDesk" type="button">收图管理</button><button type="button" id="openNewEvent" class="fill">＋ 新建活动</button></div>
     </header>
     <div class="photo-archive-filters">
       <label>年份 <select id="photoArchiveYear"><option value="">全部年份</option></select></label>
       <label>活动 <input id="photoArchiveSearch" type="search" placeholder="例如 九三、冬奥、马拉松"></label>
     </div>
+    <p id="cloudNotice" role="status"></p>
     <p id="photoArchiveStatus" role="status"></p>
     <div id="photoArchiveAlbums" class="photo-album-grid"></div>
   </div>
@@ -34,6 +36,23 @@
       <button type="button" id="photoNext">下一张</button>
     </footer>
   </dialog>
+  <link rel="stylesheet" href="gallery/collection.css?v=1">
+  <dialog class="photo-archive-dialog collection" id="collectionDesk" aria-labelledby="deskTitle">
+    <header><h2 id="deskTitle">活动收图</h2><button type="button" id="deskClose" aria-label="关闭收图管理">关闭</button></header>
+    <form id="deskLogin"><label>工作平台访问密码<input type="password" autocomplete="current-password" id="deskPassword" required></label><button class="fill">进入管理</button></form>
+    <div id="deskWork" hidden>
+      <div class="tools"><button type="button" id="deskNew" class="fill">新建活动</button><button type="button" id="deskRefresh">刷新投稿</button><button type="button" id="deskLogout">退出管理</button></div>
+      <form id="deskCreate" hidden>
+        <label>活动名称<input id="deskName" required maxlength="64" placeholder="例如 校园开放日志愿服务"></label>
+        <label>活动日期<input type="date" id="deskDate" required></label>
+        <label>主办单位<input id="deskHost" maxlength="56" placeholder="选填"></label>
+        <button class="fill">创建并开始收图</button>
+      </form>
+      <label id="selectEvent">选择活动<select id="deskEvents"></select></label>
+      <div id="deskContent"></div>
+    </div>
+    <p id="deskMsg" role="status"></p>
+  </dialog>
   <noscript><p>启用 JavaScript 后可浏览照片档案。</p></noscript>
-  <script type="module" src="gallery/gallery.js"></script>
+  <script type="module" src="gallery/gallery.js?v=2"></script>
 </section>

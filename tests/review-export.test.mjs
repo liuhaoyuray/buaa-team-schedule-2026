@@ -47,3 +47,12 @@ test('Fallback uses the project resolver with the original member and activity i
   assert.equal(calls,1);
   assert.equal(reviewRows(e,{view:'activity',limits:{activity:8}},1).summary[7],3);
 });
+
+test('Exports put the saved outcome and feedback in the two editable columns only',()=>{
+  const item=entry();
+  item.review={verdict:'需更正',note:'等待学院反馈',ticket:'never-export',key:'private'};
+  const result=reviewRows(item,query,1);
+  assert.deepEqual(result.summary.slice(12),['需更正','等待学院反馈']);
+  assert.ok(!JSON.stringify(result).includes('never-export'));
+  assert.ok(!JSON.stringify(result).includes('private'));
+});

@@ -1,3 +1,4 @@
+import {request,photoUrl} from './collection.mjs?v=1';
 const get = id => document.getElementById(id);
 const year = get('photoArchiveYear');
 const search = get('photoArchiveSearch');
@@ -40,7 +41,7 @@ function render() {
     const button = element('button', '', 'photo-album');
     button.type = 'button';
     const copy = element('span', '', 'photo-album-copy');
-    copy.append(element('span', album.year + '年 · ' + album.photos.length + ' 张'),
+    copy.append(element('span', (album.day||album.year+'年')+' · '+album.photos.length+' 张'),
       element('strong', album.title));
     button.append(preview(album.photos[0].thumb, ''), copy);
     button.addEventListener('click', () => openAlbum(album));
@@ -55,7 +56,7 @@ function render() {
 function openAlbum(album) {
   selectedAlbum = album;
   get('photoAlbumTitle').textContent = album.title;
-  get('photoAlbumCount').textContent = album.year + '年 · ' + album.photos.length + ' 张照片';
+  get('photoAlbumCount').textContent = [album.day||album.year+'年',album.host,album.photos.length+' 张照片'].filter(Boolean).join(' · ');
   get('photoAlbumGrid').replaceChildren(...album.photos.map((photo, index) => {
     const button = element('button', '', 'photo-thumbnail');
     button.type = 'button';
@@ -104,33 +105,56 @@ lightbox.addEventListener('keydown', event => {
 year.addEventListener('change', () => { if (albums) render(); });
 search.addEventListener('input', () => { if (albums) render(); });
 
-async function load() {
-  if (document.body.dataset.workspaceView !== 'gallery' || albums || loading) return;
-  loading = true;
-  status.textContent = '正在读取相册…';
-  try {
-    const response = await fetch(mediaURL('albums.json'), { cache: 'no-cache' });
-    if (!response.ok) throw new Error('读取相册失败');
-    const catalog = await response.json();
-    albums = catalog.sort((first, second) => second.year - first.year);
-    for (const value of new Set(albums.map(album => album.year))) {
-      year.add(new Option(value + '年', String(value)));
-    }
-    const count = albums.reduce((total, album) => total + album.photos.length, 0);
-    get('photoArchiveTotal').textContent = albums.length + ' 个相册 · ' + count + ' 张照片';
-    render();
-    routeObserver.disconnect();
-  } catch {
-    albums = undefined;
-    const retry = element('button', '重试');
-    retry.type = 'button';
-    retry.addEventListener('click', load);
-    status.replaceChildren('暂时无法读取相册。 ', retry);
-  } finally {
-    loading = false;
+const primary=location.hostname==='buaavolunteer.cpolar.top'||['localhost','127.0.0.1'].includes(location.hostname);
+let original;
+function updateCatalog(cloud=[]){
+  const previous=year.value;
+  albums=[...cloud,...original].sort((a,b)=>b.year-a.year);
+  year.options.length=1;
+  for(const value of new Set(albums.map(a=>Number(a.year))))year.add(new Option(value+'年',String(value)));
+  if([...year.options].some(o=>o.value===previous))year.value=previous;
+  get('photoArchiveTotal').textContent=albums.length+' 场活动 · '+albums.reduce((sum,a)=>sum+a.photos.length,0)+' 张照片';
+  render();
+}
+let serial=0;
+async function reload(){
+  const seq=++serial;
+  if(!primary)return;
+  try{
+    const {albums:cloud}=await request('catalog');
+    if(seq!==serial)return;
+    updateCatalog(cloud.map(a=>({...a,year:Number(a.day.slice(0,4)),aliases:[a.host,a.day],
+      photos:a.photos.map(p=>({...p,thumb:photoUrl(p.id,true),file:photoUrl(p.id)}))})));
+    get('cloudNotice').textContent='';
+  }catch{
+    const retry=element('button','重试');retry.onclick=reload;
+    get('cloudNotice').replaceChildren('线上相册加载失败，历史照片仍可浏览。',retry);
   }
 }
-
+async function load(){
+  if(document.body.dataset.workspaceView!=='gallery'||loading)return;
+  if(original){await reload();return;}
+  loading=true;
+  status.textContent='正在读取相册…';
+  try{
+    const response=await fetch(mediaURL('albums.json'),{cache:'no-cache'});
+    if(!response.ok)throw Error();
+    original=await response.json();
+    updateCatalog();
+    if(primary){
+      const desk=await import('./desk.mjs?v=1');desk.init(reload);
+      await reload();
+    }else{
+      const a=element('a','到主站新建活动与收图 ↗');a.href='https://buaavolunteer.cpolar.top/#gallery';
+      get('albumActions').replaceChildren(a);
+    }
+  }catch{
+    original=null;
+    const retry=element('button','重试');retry.onclick=load;
+    status.replaceChildren('暂时无法读取相册。',retry);
+  }finally{loading=false;}
+}
+window.addEventListener('focus',()=>{if(original&&document.body.dataset.workspaceView==='gallery'&&!get('collectionDesk').open)reload();});
 const routeObserver = new MutationObserver(load);
 routeObserver.observe(document.body, { attributes: true, attributeFilter: ['data-workspace-view'] });
 load();

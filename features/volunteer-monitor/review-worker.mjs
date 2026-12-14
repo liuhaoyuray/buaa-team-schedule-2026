@@ -1,6 +1,6 @@
 // Load the platform's local ZIP library only on an explicit export.
 import '../vendor/jszip-3.10.1.min.js';
-import {reviewRows} from './review-model.mjs?v=1';
+import {reviewRows} from './review-model.mjs?v=2';
 
 const head='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
 const ns='http://schemas.openxmlformats.org/spreadsheetml/2006/main';
@@ -53,7 +53,7 @@ function sheet(headers,widths,summary){
     },
     finish(title,subtitle){
       const start=head+'<worksheet xmlns="'+ns+'"><dimension ref="A1:'+last+n+'"/><sheetViews><sheetView workbookViewId="0" showGridLines="0"><pane xSplit="3" ySplit="3" topLeftCell="D4" activePane="bottomRight" state="frozen"/><selection pane="bottomRight" activeCell="D4" sqref="D4"/></sheetView></sheetViews>'+
-        '<cols>'+widths.map((w,i)=>'<col min="'+(i+1)+'" max="'+(i+1)+'" width="'+w+'" customWidth="1"/>').join('')+'</cols><sheetData>'+
+        '<cols>'+widths.map((w,i)=>'<col '+(summary&&i===14?'hidden="1" ':'')+'min="'+(i+1)+'" max="'+(i+1)+'" width="'+w+'" customWidth="1"/>').join('')+'</cols><sheetData>'+
         row(1,[title],30)+row(2,[subtitle],35)+row(3,headers,31);
       const end='</sheetData><autoFilter ref="A3:'+last+n+'"/><mergeCells count="2"><mergeCell ref="A1:'+last+'1"/><mergeCell ref="A2:'+last+'2"/></mergeCells>'+
         (summary?'<dataValidations count="1"><dataValidation type="list" allowBlank="1" sqref="M4:M'+n+'"><formula1>"待核查,核实无误,需更正,已更正"</formula1></dataValidation></dataValidations>':'')+
@@ -67,8 +67,8 @@ async function workbook(items,q,group){
   const book=new self.JSZip();
   const common=['核查编号','学号','姓名','学生所属学院／书院'];
   const activity=q.view==='activity';
-  const roster=sheet([...common,activity?'异常活动名称':'异常参与日','累计时长（小时）','阈值（小时）','超出（小时）','明细条数','筛中时长（小时）','筛中归属','筛中立项单位','核查结果','核查备注'],
-    [14,17,17,31,activity?42:18,20,16,16,13,21,18,45,16,32],true);
+  const roster=sheet([...common,activity?'异常活动名称':'异常参与日','累计时长（小时）','阈值（小时）','超出（小时）','明细条数','筛中时长（小时）','筛中归属','筛中立项单位','核查结果','核查备注','核验标识'],
+    [14,17,17,31,activity?42:18,20,16,16,13,21,18,45,16,32,10],true);
   const detail=sheet([...common,'参与日期','活动名称','时长（小时）','活动归属','立项单位','匹配情况','符合筛选','候选单位（未确定）','关联活动 ID','匹配依据'],
     [14,17,17,31,17,42,16,14,44,16,15,46,26,49],false);
   const people=new Set();
@@ -76,14 +76,14 @@ async function workbook(items,q,group){
   for(const [i,item] of items.entries()){
     const {summary,details}=reviewRows(item,q,i+1);
     people.add(summary[1]);
-    roster.add(summary);
+    roster.add([...summary,item.review?.marker||'']);
     for(const row of details)detail.add(row);
     count+=details.length;
   }
   const conditions=[q.start+' 至 '+q.end,(activity?'同一活动累计':'同一参与日累计')+'超过 '+q.limits[q.view]+' 小时',group||'全部学院',
-    q.area==='inside'?'校内':q.area==='outside'?'校外':'全部归属',q.org==='__uncertain'?'单位存疑或不确定':q.org||'全部立项单位',q.q?'搜索「'+q.q+'」':''].filter(Boolean).join('  ·  ');
+    q.area==='inside'?'校内':q.area==='outside'?'校外':'全部归属',q.org==='__uncertain'?'单位存疑或不确定':q.org||'全部立项单位',q.verdict||'',q.q?'搜索「'+q.q+'」':''].filter(Boolean).join('  ·  ');
   const title='北航志愿服务数据中心    '+(activity?'活动':'单日')+'时长核查    '+people.size+' 人  /  '+items.length+' 条异常  /  '+count+' 条明细';
-  book.file('xl/worksheets/sheet1.xml',roster.finish(title,conditions+'。按核查编号查阅完整明细。黄色列供学院填写。'));
+  book.file('xl/worksheets/sheet1.xml',roster.finish(title,conditions+'。按核查编号查阅完整明细。仅填写黄色列，保留核验标识以便回填。'));
   book.file('xl/worksheets/sheet2.xml',detail.finish(title,conditions+'。同一编号保留全部时长依据，“符合筛选”标明命中归属和立项单位的记录。'));
   book.file('xl/styles.xml',styles);
   book.file('xl/workbook.xml',head+'<workbook xmlns="'+ns+'" xmlns:r="'+rel+'"><sheets><sheet name="异常名单" sheetId="1" r:id="rId1"/><sheet name="时长明细" sheetId="2" r:id="rId2"/></sheets></workbook>');
@@ -101,7 +101,7 @@ self.onmessage=async({data})=>{
     if(data.items){for(const item of data.items)received.push(item);return;}
     const {query:q,split,total}=data;
     if(received.length!==total||!total)throw Error('记录数变化，请刷新后重新导出。');
-    const title=(q.view==='activity'?'活动':'单日')+'时长异常_'+q.start+'至'+q.end+(q.area==='inside'?'_校内':q.area==='outside'?'_校外':'')+(q.org?'_'+safe(q.org==='__uncertain'?'单位待定':q.org):'');
+    const title=(q.view==='activity'?'活动':'单日')+'时长异常_'+(q.verdict?safe(q.verdict)+'_':'')+q.start+'至'+q.end+(q.area==='inside'?'_校内':q.area==='outside'?'_校外':'')+(q.org?'_'+safe(q.org==='__uncertain'?'单位待定':q.org):'');
     let content,file;
     if(split){
       const groups=new Map(),archive=new self.JSZip();
