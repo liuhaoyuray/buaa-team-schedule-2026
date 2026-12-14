@@ -40,3 +40,12 @@ test('限制访问或团体切换后停止，无自动重试',async()=>{
   await assert.rejects(site.request('junior',{}),/团体/);
   assert.equal(calls,1);
 });
+test('缺名称的历史项目按 ID 补齐，无法确认 ID 的记录仅保留复核位置',async()=>{
+  const site={request:()=>({totalCount:3,dataList:[{...row,activityName:null},{...row,iid:Number(row.iid)},{...row,iid:null}]})};
+  const {rows,issues}=await catalogPage(site,junior,1);
+  assert.equal(rows.length,1);
+  assert.equal(catalogDetail(rows[0],{details:row},{}).name,row.activityName);
+  assert.deepEqual(issues.map(x=>x.index),[2,3]);
+  assert.equal(issues[0].reason,'数字超出精确范围');
+  assert.equal(issues[1].reason,'缺少活动 ID');
+});

@@ -70,6 +70,7 @@ function createProjectCollector(ExcelJS) {
   const runKey = ()=>'api-v1:'+JSON.stringify(selection());
   const chosen = row=>selection().some(item=>item.scope===row.scope && item.status===row.status);
   const idsFor = run=>new Set(Object.values(run.lists).flatMap(list=>list.ids));
+  const issuesFor = run=>Object.values(run?.lists || {}).flatMap(list=>list.issues || []);
   function setBusy(value) {
     running = value;
     for (const key of ['collect','scope','state','retry','export','sync']) get(key).disabled = value;
@@ -79,7 +80,7 @@ function createProjectCollector(ExcelJS) {
     const rows = await storage.load();
     const run = await storage.progress(runKey());
     const ids = run && idsFor(run);
-    return rows.filter(row=>chosen(row) && (!ids?.size || ids.has(row.id)));
+    return rows.filter(row=>chosen(row) && (!ids || ids.has(row.id)));
   }
   async function connect() {
     return catalogSite(await globalThis.__buaaProjectNative.module(),()=>stopped);
@@ -102,12 +103,17 @@ function createProjectCollector(ExcelJS) {
       status('列表已保存 · '+rows.length+' 项 · 读取详情 '+(index+1)+' / '+missing.length);
       if (!row.basicAt) {
         const info = await site.request('detail',{iid:row.id});
+        if (projectActivityId(info.dataMap?.details?.iid)!==row.id) {
+          incomplete++;
+          continue;
+        }
         row = catalogDetail(row,info.dataMap,dict);
         await storage.save([row]);
       }
       const data = await site.request('content',{iid:row.id});
-      if (!data.dataMap || (data.dataMap.iid!=null && projectActivityId(data.dataMap.iid)!==row.id)) {
-        throw Error('官网没有返回对应的活动描述，已保存基本信息。');
+      if (!data.dataMap || (data.dataMap.activityId!=null && projectActivityId(data.dataMap.activityId)!==row.id)) {
+        incomplete++;
+        continue;
       }
       const text = description(data.dataMap.content);
       const normalized = normalizeCatalogProject({...row,description:text});
@@ -134,20 +140,23 @@ function createProjectCollector(ExcelJS) {
     const projects = new Map((await storage.load()).map(row=>[row.id,row]));
     const save = rows=>storage.save(rows,key,run);
     const selectionList = selection();
+    const issueCount = ()=>issuesFor(run).length;
+    const issueText = ()=>issueCount() ? ' · '+issueCount()+' 条 ID 待核实' : '';
     async function readList(task) {
       const {dir,scope,status:state} = task;
       const tag = JSON.stringify([scope,state,dir?.id]);
       let list = run.lists[tag];
       if (list?.done) return;
       const label = (dir?.name || '二级团体')+' · '+state;
-      const progress = message=>status(label+' · '+message+' · 已保存 '+idsFor(run).size+' 项');
+      const progress = message=>status(label+' · '+message+' · 已保存 '+idsFor(run).size+' 项'+issueText());
       const fetchPage = page=>{
         progress('读取第 '+page+' 页');
         return catalogPage(site,task,page);
       };
       // Recheck the first and last saved page when resuming an unfinished list.
       const first = await fetchPage(1);
-      const signature = data=>data.rows.map(r=>r.id).join(',');
+      const signature = data=>data.rows.map(r=>r.id).join(',')+
+        (data.issues.length ? JSON.stringify(data.issues) : '');
       if (list && (list.total!==first.total || list.first!==signature(first) ||
           list.page>1 && list.last!==signature(await fetchPage(list.page)))) list = null;
       if (!list) list = run.lists[tag] = {page:0,total:first.total,first:signature(first),ids:[]};
@@ -173,9 +182,11 @@ function createProjectCollector(ExcelJS) {
           projects.set(row.id,merged);
           updates.push(merged);
         }
-        Object.assign(list,{page,last:signature(data),ids:[...seen],done:seen.size===list.total});
+        list.issues = (list.issues || []).concat(data.issues);
+        const accounted = seen.size+list.issues.length;
+        Object.assign(list,{page,last:signature(data),ids:[...seen],done:accounted===list.total});
         await save(updates);
-        progress(seen.size+' / '+list.total);
+        progress(accounted+' / '+list.total);
       }
     }
     if (!run.listComplete) {
@@ -183,7 +194,7 @@ function createProjectCollector(ExcelJS) {
       const own = selectionList.filter(item=>item.scope==='own');
       if (own.length) {
         if (!run.dirs) {
-          status('正在读取本级项目和子项目目录 · 已保存 '+idsFor(run).size+' 项');
+          status('正在读取本级项目和子项目目录 · 已保存 '+idsFor(run).size+' 项'+issueText());
           run.dirs = await catalogDirectories(site);
           await save([]);
         }
@@ -195,8 +206,9 @@ function createProjectCollector(ExcelJS) {
     const rows = [...idsFor(run)].map(id=>projects.get(id)).filter(row=>row && chosen(row));
     const total = rows.length;
     const junior = rows.filter(row=>row.scope==='junior').length;
-    const summary = '本级 '+(total-junior)+' 项 · 二级团体 '+junior+' 项';
+    const summary = '本级 '+(total-junior)+' 项 · 二级团体 '+junior+' 项'+issueText();
     status('名单已保存 · '+summary);
+    get('export').disabled = false;
     const left = await fill(site,rows) || 0;
     run.finished = true;
     await save([]);
@@ -210,13 +222,21 @@ function createProjectCollector(ExcelJS) {
   }
   async function exportWorkbook() {
     const projects = await selectedRows();
-    if (!projects.length) throw Error('请先采集活动台账。');
+    const issues = issuesFor(await storage.progress(runKey()));
+    if (!projects.length && !issues.length) throw Error('请先采集活动台账。');
     const book = new ExcelJS.Workbook();
     const sheet = book.addWorksheet('活动台账',{views:[{state:'frozen',ySplit:1}]});
     sheet.addRow(['活动 ID','活动名称','立项单位','范围','状态','服务时间','地点','服务类别','服务对象','活动详情','志愿北京链接','详情采集状态','项目名称','子项目名称','立项单位 ID']);
     for (const row of projects) sheet.addRow([row.id,row.name,row.organization,row.scope==='own'?'本级':'二级团体',
       row.status,row.serviceTime,row.location || row.region,row.category,row.beneficiaries,row.description,
       location.origin+officialActivityPath+row.id,row.detailsAt ? '已采集' : '待补采',row.projectName,row.subprojectName,row.organizationId]);
+    if (issues.length) {
+      const review = book.addWorksheet('ID 待核实');
+      review.addRow(['范围','状态','项目目录','官网页码','页内序号','活动名称','立项单位','原因']);
+      for (const item of issues) review.addRow([item.scope==='own'?'本级':'二级团体',item.status,item.dir,
+        item.pageNo,item.index,item.name,item.organization,item.reason]);
+      review.columns.forEach((column,i)=>{column.width=i===5 || i===6 ? 36 : 22;});
+    }
     sheet.getColumn(1).numFmt = '@';
     sheet.columns.forEach((column,i)=>{column.width = i===9 ? 58 : i===1 || i===2 ? 33 : 22;});
     const url = URL.createObjectURL(new Blob([await book.xlsx.writeBuffer()],{
@@ -269,7 +289,12 @@ function createProjectCollector(ExcelJS) {
   get('collect').addEventListener('click',()=>run(collect));
   get('pause').addEventListener('click',()=>{stopped = true;status('正在保存采集进度…');});
   get('retry').addEventListener('click',()=>run(retryDetails));
-  get('export').addEventListener('click',()=>run(exportWorkbook));
+  get('export').addEventListener('click',async()=>{
+    if (!running) return run(exportWorkbook);
+    get('export').disabled = true;
+    try { await exportWorkbook(); } catch (error) {status(error.message);}
+    finally { get('export').disabled = false; }
+  });
   get('sync').addEventListener('click',()=>run(()=>publish((Date.now()+1800000)+'-'+crypto.randomUUID())));
   return {element,busy:()=>running,refresh:()=>{}};
 }

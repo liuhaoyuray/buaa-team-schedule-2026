@@ -114,7 +114,7 @@ export async function catalogDirectories(site) {
 export function catalogRecord(raw,scope,status) {
   const id = projectActivityId(raw?.iid);
   const name = catalogValue(raw?.activityName);
-  if (!id || !name) throw Error('官网返回的活动 ID 或名称不完整，已暂停且未跳过该页。');
+  if (!id) throw Error('活动 ID 无法核实。');
   const organization = scope==='own'?projectCatalogGroup:catalogValue(raw.orgName);
   const organizationId = scope==='own'?'3474710':projectActivityId(raw.orgId);
   const serviceTime = catalogValue(raw.serverTime,800) ||
@@ -132,9 +132,19 @@ export async function catalogPage(site,task,pageNo) {
   const expected = Math.min(catalogPageSize,Math.max(0,total-(pageNo-1)*catalogPageSize));
   if (data.totalCount==null || data.totalCount==='' || !Number.isSafeInteger(total) || total<0 ||
       !Array.isArray(items) || items.length!==expected) throw Error('官网活动数量与分页不符，已保留进度。');
-  const rows = items.map(raw=>catalogRecord(raw,scope,status));
+  const rows = [], issues = [];
+  for (const [index,raw] of items.entries()) {
+    if (projectActivityId(raw?.iid)) {
+      rows.push(catalogRecord(raw,scope,status));
+    } else {
+      const reason = raw?.iid==null || raw.iid==='' ? '缺少活动 ID' :
+        typeof raw.iid==='number' && !Number.isSafeInteger(raw.iid) ? '数字超出精确范围' : '活动 ID 格式异常';
+      issues.push({scope,status,dir:dir?.name,pageNo,index:index+1,reason,
+        name:catalogValue(raw?.activityName),organization:scope==='own'?projectCatalogGroup:catalogValue(raw?.orgName)});
+    }
+  }
   if (new Set(rows.map(row=>row.id)).size!==rows.length) throw Error('官网本页出现重复活动，已暂停。');
-  return {rows,total};
+  return {rows,total,issues};
 }
 
 export function catalogDetail(row,map,dict) {
