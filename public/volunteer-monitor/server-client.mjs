@@ -1,5 +1,5 @@
 export function dashboardClient(get) {
-  let token='', sequence=0, controller, debounce, unitsReady=false;
+  let token='', sequence=0, controller, debounce;
   const busy=get('busy'), label=get('busy-label'), retry=get('retry');
   async function post(op,params={},signal,retryRead=true) {
     const abort=new AbortController();
@@ -46,14 +46,9 @@ export function dashboardClient(get) {
   function query(view,page,limits,onReady,delayed=false){
     cancel();
     const seq=sequence;
-    const catalog=view==='catalog';
-    const q=get(catalog?'catalog-query':'search').value;
-    const data={q,view,limits,page,size:Number(get('page-size').value),...(catalog?{
-      unit:get('catalog-unit').value,scope:get('catalog-scope').value,status:get('catalog-state').value,units:!unitsReady,
-    }:{
+    const data={q:get('search').value,view,limits,page,size:Number(get('page-size').value),
       college:get('college').value,stage:get('stage').value,grade:get('grade').value,
-      start:get('start').value,end:get('end').value,
-    })};
+      start:get('start').value,end:get('end').value};
     const begin=async()=>{
       controller=new AbortController();
       label.textContent=({activity:'正在统计活动时长…',day:'正在统计单日时长…',catalog:'正在查询活动台账…',changes:'正在读取最近变化…'})[view]||'正在查询学生…';
@@ -63,11 +58,6 @@ export function dashboardClient(get) {
       try{
         const result=await post('list',data,controller.signal);
         if(seq!==sequence)return;
-        if(result.units){
-          const field=get('catalog-unit');
-          field.replaceChildren(new Option('全部单位',''),...result.units.map(u=>new Option(u,u)));
-          unitsReady=true;
-        }
         busy.hidden=true;
         onReady(result);
       }catch(error){

@@ -1,9 +1,9 @@
-import {cleanProjectText,projectActivityId,projectCatalogGroup} from '../volunteer-monitor/project-catalog.mjs';
+import {cleanProjectText,projectActivityId,projectCatalogGroup,projectPeriod,projectRegistration} from '../volunteer-monitor/project-catalog.mjs';
 import {detailApiEnvelope,detailApiError} from './detail-response.mjs';
 
 const catalogMethods = {
   junior:'findSubordinateOrgActivityList', directories:'queryProjectList',
-  own:'findListByActivityIdAndName', detail:'findDetailsByIid', content:'findContentByIid',
+  own:'findListByActivityIdAndName', detail:'findDetailsByIid', content:'findContentByIid', schedule:'getServerTimeByActivityId',
 };
 const catalogStates = {'已结项':'3','运行中':'2','待审批':'1'};
 const catalogPageSize = 50;
@@ -160,7 +160,8 @@ export function catalogSite(api, stopped, wait=catalogDelay) {
     if (![8,10].every(k=>Object.keys(dict.dictDataMap?.[k] || {}).length)) throw Error('官网未返回服务分类，已暂停。');
     return dict.dictDataMap;
   }
-  return {request,orgId,dictionaries};
+  const schedule=exports.some(fn=>Function.prototype.toString.call(fn).includes('/getServerTimeByActivityId"'));
+  return {request,orgId,dictionaries,schedule};
 }
 
 export async function catalogDirectories(site) {
@@ -181,15 +182,29 @@ export async function catalogDirectories(site) {
   return [...result.values()];
 }
 
+export function catalogTimes(raw,prior={}) {
+  // On BV2008 startTime/endTime are registration times, not the service period.
+  const from=catalogValue(raw.serverMinTime), to=catalogValue(raw.serverMaxTime);
+  const serviceTime=catalogValue(raw.serverTime,800).replaceAll(',','、') ||
+    (from && to ? from+' 至 '+to : prior.serviceTime || '');
+  const range=projectPeriod({serviceTime,serviceStart:from,serviceEnd:to});
+  const reg=projectRegistration({registrationStart:raw.startTime,registrationEnd:raw.endTime});
+  const result={serviceTime,...reg};
+  for(const key of ['serviceStart','serviceEnd']){
+    const old=prior[key],fresh=range[key];
+    if(fresh)result[key]=old && old.startsWith(fresh) ? old : fresh;
+    else if(!serviceTime && old)result[key]=old;
+  }
+  return result;
+}
+
 export function catalogRecord(raw,scope,status) {
   const id = projectActivityId(raw?.iid);
   const name = catalogValue(raw?.activityName);
   if (!id) throw Error('活动 ID 无法核实。');
   const organization = scope==='own'?projectCatalogGroup:catalogValue(raw.orgName);
   const organizationId = scope==='own'?'3474710':projectActivityId(raw.orgId);
-  const serviceTime = catalogValue(raw.serverTime,800) ||
-    [...new Set([raw.serverMinTime,raw.serverMaxTime].filter(Boolean).map(v=>catalogValue(v)))].join(' 至 ');
-  return {id,name,organization,organizationId,serviceTime,status,scope,observedAt:new Date().toISOString()};
+  return {id,name,organization,organizationId,...catalogTimes(raw),status,scope,observedAt:new Date().toISOString()};
 }
 
 export async function catalogPage(site,task,pageNo) {
@@ -226,7 +241,7 @@ export function catalogDetail(row,map,dict) {
   if (orgId && row.organizationId && orgId!==row.organizationId) throw Error('活动立项单位编号不一致，已暂停。');
   return {...row,name:catalogValue(d.activityName) || row.name,organization:row.organization || org,
     organizationId:row.organizationId || orgId,location:catalogValue(d.address),
-    serviceTime:catalogValue(d.serverTime,800).replaceAll(',','、') || row.serviceTime,
+    ...catalogTimes(d,row),
     category:labels(d.serverClassify,8),beneficiaries:labels(d.serverObj,10),
     projectName:catalogValue(map.proOneIdName),subprojectName:catalogValue(map.proTwoIdName),
     basicAt:new Date().toISOString()};

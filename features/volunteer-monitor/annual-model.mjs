@@ -33,12 +33,15 @@ export function buildAnnualDashboard({roster,departments,registration,index,reco
     if (uid) result.collected++;
   }
   const asOf = chinaDate(index.capturedAt);
+  const priorYear=String(Number(asOf.slice(0,4))-1);
+  const prior={};
   const years = new Map([[asOf.slice(0,4),new Map()]]);
   for (const [uid,rows] of records) {
     const member = byVolunteer.get(uid);
     if (!member) continue;
     const participation = new Map();
     const events = new Set();
+    const previousMonths=new Array(12).fill(0);
     for (const [name,date,hours] of rows) {
       if (!Number.isFinite(hours) || hours<=0) continue;
       const day = dayKey(date);
@@ -47,9 +50,15 @@ export function buildAnnualDashboard({roster,departments,registration,index,reco
       const month = Number(day.slice(5,7))-1;
       if (!participation.has(year)) participation.set(year,new Array(12).fill(0));
       participation.get(year)[month] += hours;
+      if(year===priorYear && day.slice(5)<=asOf.slice(5))previousMonths[month]+=hours;
       if (year==='2026') {
         eventRules.forEach(([,pattern],i)=>{if (pattern.test(name)) events.add(i);});
       }
+    }
+    if(previousMonths.some(Boolean)){
+      const group=prior[member.profile.unit] ||= emptyAnnualActivity();
+      group.people++;
+      previousMonths.forEach((h,i)=>{if(h){group.hours+=h;group.months[i][0]+=h;group.months[i][1]++;}});
     }
     for (const [year,months] of participation) {
       if (!years.has(year)) years.set(year,new Map());
@@ -58,6 +67,10 @@ export function buildAnnualDashboard({roster,departments,registration,index,reco
       if (!yearUnits.has(unit)) yearUnits.set(unit,emptyAnnualActivity());
       const result = yearUnits.get(unit);
       result.people++;
+      const sum=months.reduce((a,b)=>a+b,0);
+      const bands=result.bands ||= [0,0,0,0,0];
+      bands[sum<10?0:sum<20?1:sum<50?2:sum<100?3:4]++;
+      if(months.filter(Boolean).length>=3)result.regular=(result.regular||0)+1;
       for (const [month,hours] of months.entries()) {
         if (!hours) continue;
         result.hours += hours;
@@ -71,8 +84,76 @@ export function buildAnnualDashboard({roster,departments,registration,index,reco
     }
   }
   return {
-    version:1,asOf,capturedAt:index.capturedAt,schoolDate:roster.date,
+    version:1,asOf,prior,capturedAt:index.capturedAt,schoolDate:roster.date,
     hasRegistration:Boolean(registration),units:[...units.values()],
     years:Object.fromEntries([...years].map(([year,groups])=>[year,Object.fromEntries(groups)])),
   };
+}
+
+// Compare the current partial year with the same cut-off last year.
+// Students are always grouped by their current school, never by the host.
+export function projectUnit(project,units) {
+  if(project.scope==='own')return 'central';
+  const org=project.organization.replace(/^(北京航空航天大学|北航)/,'');
+  const aliases={
+    '交通学院志愿服务队':'13','航空学院1205党支部志愿服务队':'05','数学院研会志愿服务队':'09',
+    '材料学院学生会':'01','能源与动力学院140415':'04','新媒体志愿服务队':'26',
+    '人工智能研究院志愿服务队':'42','国际通用工程学院志愿服务队':'24',
+  };
+  const matched=units.filter(u=>org.startsWith(u.name));
+  if(matched.length===1)return matched[0].id;
+  const alias=Object.prototype.hasOwnProperty.call(aliases,org)?aliases[org]:null;
+  return alias && units.some(u=>u.id===alias)?alias:'other';
+}
+
+export function annualProjects(annual,projects,records,students,resolve) {
+  const owners=new Map(students.filter(m=>m.uid).map(m=>[m.uid,m.profile.unit]));
+  const years={},metrics=new Map();
+  const limit=annual.asOf;
+  for(const p of projects){
+    const host=projectUnit(p,annual.units);
+    const start=p.serviceStart?.slice(0,10),end=p.serviceEnd?.slice(0,10);
+    if(!start||!end||end<start)continue;
+    for(const y of Object.keys(annual.years)){
+      const through=y+'-12-31';
+      if(start>through||end<y+'-01-01')continue;
+      if(!years[y])years[y]=[];
+      const row=[p.id,host,0,0,0,0];
+      years[y].push(row);
+      metrics.set(y+':'+p.id,{row,seen:new Set()});
+    }
+  }
+  for(const [uid,items] of records){
+    const unit=owners.get(uid);
+    if(!unit)continue;
+    for(const [name,date,hours,,id] of items){
+      if(!(hours>0))continue;
+      const day=dayKey(date);
+      if(!day||day>limit)continue;
+      const link=resolve(id,name,day);
+      if(!link)continue;
+      const year=day.slice(0,4);
+      const group=annual.years[year]?.[unit];
+      if(group)group.matchedHours=(group.matchedHours||0)+hours;
+      const hit=metrics.get(year+':'+link.id);
+      if(!hit)continue;
+      const {seen,row}=hit;
+      row[3]+=hours;
+      if(link.method==='id')row[5]+=hours;
+      if(!seen.has(uid)){
+        seen.add(uid);
+        row[2]++;
+        if(unit!==row[1]&&row[1]!=='other'&&row[1]!=='central')row[4]++;
+      }
+    }
+  }
+  annual.hosts={};
+  for(const [y,entries] of Object.entries(years)){
+    const groups=annual.hosts[y]={};
+    for(const [,host,people,hours,external,verified] of entries){
+      const g=groups[host] ||= {count:0,people:0,hours:0,external:0,verified:0};
+      g.count++;g.people+=people;g.hours+=hours;g.external+=external;g.verified+=verified;
+    }
+  }
+  return years;
 }

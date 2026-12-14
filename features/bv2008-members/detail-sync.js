@@ -935,7 +935,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
 
   const exportHeaders = {
     members:['志愿者编号','姓名','学号（目标名单）','性别','年龄','本团体时长（小时）','本团体本年时长（小时）','平台总时长（小时）','手机','电话','邮箱','成员加入时间','明细采集状态','明细条数','明细合计（小时）','目标原表行号','学院（目标名单）','姓名来源','角色代码','区域代码','平台用户名','来源成员 ID'],
-    details:['志愿者编号','姓名','活动名称','参与日期','时长（小时）','备注','明细序号','采集时间','来源成员 ID','活动 ID'],
+    details:['志愿者编号','姓名','活动名称','参与日期','时长（小时）','备注','明细序号','采集时间','来源成员 ID','活动 ID','立项单位','活动开始时间','活动结束时间','台账活动 ID','关联依据'],
     issues:['目标原表行号','姓名','志愿者编号','待核对原因'],
   };
   const numberOrBlank = value => cleanDetailField(value) !== '' && Number.isFinite(Number(value)) ? Number(value) : '';
@@ -1001,6 +1001,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     const byId = new Map(snapshots.map(result=>[result.uid,result]));
     const profiles = new Map(review.map(result=>[result.uid,result]));
     const failures = new Map(failed.map(result=>[result.uid,result.reason]));
+    const resolveProject=projectResolver(await createCatalogStorage().load().catch(()=>[]));
     const members = [exportHeaders.members], details = [exportHeaders.details];
     const issues = [exportHeaders.issues,...(run.issues || []).map(({row,name,id,reason})=>[row,name,id,reason])];
     const extras = Object.entries(reviewColumns);
@@ -1028,7 +1029,11 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
         snapshot?rows.reduce((total,row)=>total+row.hours,0):'',member.targetRow || '',
         name ? cleanDetailField(member.school) : '',nameSource,cleanDetailField(member.role),cleanDetailField(member.region),
         cleanDetailField(official?.login),member.uid]);
-      rows.forEach((row,i)=>details.push([member.number,name,row.name,row.date,row.hours,row.notes,i+1,snapshot.checkedAt,member.uid,row.activityId || '']));
+      rows.forEach((row,i)=>{
+        const link=resolveProject(row.activityId,row.name,row.date);
+        details.push([member.number,name,row.name,row.date,row.hours,row.notes,i+1,snapshot.checkedAt,member.uid,row.activityId || '',
+          link?.organization||'',link?.serviceStart||'',link?.serviceEnd||'',link?.id||'',link?(link.method==='id'?'官网活动 ID':'名称和参与日期唯一对应（推定）'):'']);
+      });
       const result = profiles.get(member.uid);
       if (result) supplement.push([member.number,name,member.uid,...extras.flatMap(([slot,columns])=>
         [result[slot+'At'],...Object.keys(columns).map(key=>{

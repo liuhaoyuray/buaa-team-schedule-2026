@@ -55,7 +55,7 @@ function createProjectCollector(ExcelJS) {
         <button type="button" class="primary" data-project="collect">开始增量更新</button>
         <button type="button" data-project="resume" hidden>继续上次采集</button>
         <button type="button" data-project="pause" disabled>暂停</button>
-        <button type="button" data-project="retry">补采缺失详情</button>
+        <button type="button" data-project="retry">补采缺失日期和详情</button>
       </div>
       <p data-project="status" role="status"></p>
       <div class="row">
@@ -107,8 +107,12 @@ function createProjectCollector(ExcelJS) {
     template.content.querySelectorAll('script,style,iframe,object').forEach(el=>el.remove());
     return catalogValue(template.content.textContent,3000);
   }
+  const hasDates=row=>{
+    const period=projectPeriod(row);
+    return !!(period.serviceStart && period.serviceEnd);
+  };
   async function fill(site,rows,refreshSince=0) {
-    const missing = rows.filter(row=>!row.detailsAt || Date.parse(row.detailsAt)<refreshSince);
+    const missing = rows.filter(row=>!row.detailsAt || !hasDates(row) || Date.parse(row.detailsAt)<refreshSince);
     if (!missing.length) return;
     status('列表已保存 · '+rows.length+' 项 · 正在读取服务分类');
     const dict = await site.dictionaries();
@@ -125,6 +129,15 @@ function createProjectCollector(ExcelJS) {
         row = catalogDetail(row,info.dataMap,dict);
         await storage.save([row]);
       }
+      if(!hasDates(row) && site.schedule){
+        const days=await site.request('schedule',{activityId:row.id});
+        if(Array.isArray(days) && days.length && days.every(d=>typeof d==='string' && /^\d{4}-\d{2}-\d{2}$/.test(d))){
+          const time=[...new Set(days)].sort().join('、');
+          row={...row,serviceTime:time,...projectPeriod({serviceTime:time})};
+          await storage.save([row]);
+        }
+      }
+      if(item.detailsAt && !refreshSince && hasDates(row))continue;
       const data = await site.request('content',{iid:row.id});
       if (!data.dataMap || (data.dataMap.activityId!=null && projectActivityId(data.dataMap.activityId)!==row.id)) {
         incomplete++;
@@ -136,13 +149,14 @@ function createProjectCollector(ExcelJS) {
         incomplete++;
         continue;
       }
+      if(!hasDates(normalized))incomplete++;
       await storage.save([{...normalized,listTime:row.listTime,detailsAt:new Date().toISOString()}]);
     }
     return incomplete;
   }
   async function retryDetails() {
     const rows = await selectedRows();
-    if (!rows.some(row=>!row.detailsAt)) return status('当前范围没有待补采的活动。');
+    if (!rows.some(row=>!row.detailsAt || !hasDates(row))) return status('当前范围没有待补采的活动。');
     const left = await fill(await connect(),rows);
     status('已核对 '+rows.length+' 项，'+left+' 项详情待补采。');
   }
@@ -246,7 +260,7 @@ function createProjectCollector(ExcelJS) {
     const skipped = Object.values(run.lists).reduce((n,list)=>n+(list.skipped||0),0);
     const targets = full ? rows : rows.filter(row=>changes.has(row.id));
     const left = await fill(site,targets,full?run.started:0) || 0;
-    const pending = left+(full?0:rows.filter(row=>!changes.has(row.id) && !row.detailsAt).length);
+    const pending = left+(full?0:rows.filter(row=>!changes.has(row.id) && (!row.detailsAt || !hasDates(row))).length);
     run.finished = true;
     await save([]);
     status((full?'全量采集完成':'增量更新完成')+' · '+summary+' · 新增或变化 '+changes.size+' 项'+
@@ -259,15 +273,15 @@ function createProjectCollector(ExcelJS) {
     return {kind:projectCatalogKind,group:projectCatalogGroup,projects:records};
   }
   async function exportWorkbook() {
-    const projects = await selectedRows();
+    const projects = (await selectedRows()).map(row=>({...row,...projectPeriod(row)}));
     const issues = issuesFor(await storage.progress(runKey()) || await storage.progress(legacyKey()));
     if (!projects.length && !issues.length) throw Error('请先采集活动台账。');
     const book = new ExcelJS.Workbook();
     const sheet = book.addWorksheet('活动台账',{views:[{state:'frozen',ySplit:1}]});
-    sheet.addRow(['活动 ID','活动名称','立项单位','范围','状态','服务时间','地点','服务类别','服务对象','活动详情','志愿北京链接','详情采集状态','项目名称','子项目名称','立项单位 ID']);
+    sheet.addRow(['活动 ID','活动名称','立项单位','范围','状态','服务时间','地点','服务类别','服务对象','活动详情','志愿北京链接','详情采集状态','项目名称','子项目名称','立项单位 ID','活动开始时间','活动结束时间','报名开始时间','报名结束时间']);
     for (const row of projects) sheet.addRow([row.id,row.name,row.organization,row.scope==='own'?'本级':'二级团体',
       row.status,row.serviceTime,row.location || row.region,row.category,row.beneficiaries,row.description,
-      location.origin+officialActivityPath+row.id,row.detailsAt ? '已采集' : '待补采',row.projectName,row.subprojectName,row.organizationId]);
+      location.origin+officialActivityPath+row.id,row.detailsAt ? '已采集' : '待补采',row.projectName,row.subprojectName,row.organizationId,row.serviceStart,row.serviceEnd,row.registrationStart,row.registrationEnd]);
     if (issues.length) {
       const review = book.addWorksheet('ID 待核实');
       review.addRow(['范围','状态','项目目录','官网页码','页内序号','活动名称','立项单位','原因']);
@@ -275,7 +289,7 @@ function createProjectCollector(ExcelJS) {
         item.pageNo,item.index,item.name,item.organization,item.reason]);
       review.columns.forEach((column,i)=>{column.width=i===5 || i===6 ? 36 : 22;});
     }
-    sheet.getColumn(1).numFmt = '@';
+    for(const col of [1,15,16,17,18,19])sheet.getColumn(col).numFmt='@';
     sheet.columns.forEach((column,i)=>{column.width = i===9 ? 58 : i===1 || i===2 ? 33 : 22;});
     const url = URL.createObjectURL(new Blob([await book.xlsx.writeBuffer()],{
       type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -283,7 +297,7 @@ function createProjectCollector(ExcelJS) {
     const anchor = document.createElement('a');
     anchor.href = url;anchor.download = '志愿北京活动台账.xlsx';anchor.click();
     setTimeout(()=>URL.revokeObjectURL(url),2000);
-    const missing = projects.filter(row=>!row.detailsAt).length;
+    const missing = projects.filter(row=>!row.detailsAt || !hasDates(row)).length;
     status('已导出 '+projects.length+' 个活动，编号列按文本保存。'+(missing ? '其中 '+missing+' 项详情待补采。' : ''));
   }
   async function publish(id) {

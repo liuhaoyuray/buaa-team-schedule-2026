@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         志愿北京 · 批量录入助手
 // @namespace    buaa-volunteer-tools
-// @version      0.23.0
+// @version      0.24.0
 // @description  添加志愿者、录入时长、采集个人明细与活动台账。
 // @match        https://www.bv2008.cn/*
 // @match        https://bv2008.cn/*
@@ -885,6 +885,81 @@ function cleanProjectText(value,limit = 220) {
     .filter(Boolean).join('\n').slice(0,limit) : '';
 }
 
+// Dates stay in the Beijing calendar. A single date has no implied clock time.
+function serviceStamp(value) {
+  if (typeof value!=='string') return '';
+  const m=value.trim().match(/^(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})日?(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
+  if(!m)return '';
+  const pad=v=>v.padStart(2,'0');
+  const day=m[1]+'-'+pad(m[2])+'-'+pad(m[3]);
+  const date=new Date(day+'T00:00:00Z');
+  if(!Number.isFinite(date.getTime())||date.toISOString().slice(0,10)!==day)return '';
+  if(!m[4])return day;
+  if(+m[4]>23||+m[5]>59||+m[6]>59)return '';
+  return day+' '+pad(m[4])+':'+m[5]+(m[6]?':'+m[6]:'');
+}
+
+function projectPeriod(raw) {
+  const text=String(raw?.serviceTime||'').trim();
+  const parts=text.replace(/^起\s*[:：]\s*/,'').split(/\s*(?:至|到|[~～—]|止\s*[:：]|\s+-\s+)\s*/);
+  const list=parts.length===1?text.split(/[,，、;；\n]/).map(serviceStamp):[];
+  const dates=list.length && list.every(Boolean)?[...new Set(list)].sort():[];
+  const first=serviceStamp(raw?.serviceStart), last=serviceStamp(raw?.serviceEnd);
+  const start=first || (parts.length===2?serviceStamp(parts[0]):dates[0]);
+  const end=last || (parts.length===2?serviceStamp(parts[1]):dates[dates.length-1]);
+  const period={};
+  if(start && end && (start.slice(0,10)>end.slice(0,10) || (start.length>10 && end.length>10 && start>end))) return period;
+  if(start)period.serviceStart=start;
+  if(end)period.serviceEnd=end;
+  if(dates.length>1)period.serviceDates=dates.map(t=>t.slice(0,10));
+  return period;
+}
+
+function projectRegistration(raw){
+  const result={};
+  const start=serviceStamp(raw?.registrationStart);
+  const end=serviceStamp(raw?.registrationEnd);
+  if(start)result.registrationStart=start;
+  if(end)result.registrationEnd=end;
+  return result;
+}
+
+// IDs on the source record are authoritative. A date match is display-only.
+function projectResolver(projects){
+  const ids=new Map(),names=new Map();
+  const norm=s=>String(s??'').normalize('NFC').trim();
+  for(const item of projects){
+    const id=projectActivityId(item.id);
+    if(!id||!item.organization)continue;
+    const p={...item,...projectPeriod(item),id};
+    ids.set(id,p);
+    const name=norm(item.name);
+    if(!name||/[*＊●•]/.test(name))continue;
+    if(!names.has(name))names.set(name,[]);
+    names.get(name).push(p);
+  }
+  const link=(p,method)=>({id:p.id,organization:p.organization,serviceStart:p.serviceStart,serviceEnd:p.serviceEnd,method});
+  return (id,name,date)=>{
+    if(id){
+      const p=ids.get(projectActivityId(id));
+      return p?link(p,'id'):null;
+    }
+    const rows=names.get(norm(name));
+    if(!rows)return null;
+    const day=serviceStamp(date).slice(0,10);
+    if(!day)return null;
+    let hit;
+    for(const p of rows){
+      if(!p.serviceStart||!p.serviceEnd)return null;
+      if(day<p.serviceStart.slice(0,10)||day>p.serviceEnd.slice(0,10))continue;
+      if(p.serviceDates && !p.serviceDates.includes(day))continue;
+      if(hit)return null;
+      hit=p;
+    }
+    return hit?link(hit,'name-date'):null;
+  };
+}
+
 function normalizeCatalogProject(raw) {
   const id = projectActivityId(raw?.id);
   const name = cleanProjectText(raw?.name);
@@ -899,6 +974,10 @@ function normalizeCatalogProject(raw) {
     const value = cleanProjectText(raw[field],limit);
     if (value && !/^[-—*＊·\s]+$/.test(value)) project[field] = value;
   }
+  const {serviceStart,serviceEnd}=projectPeriod({...raw,serviceTime:project.serviceTime});
+  if(serviceStart)project.serviceStart=serviceStart;
+  if(serviceEnd)project.serviceEnd=serviceEnd;
+  Object.assign(project,projectRegistration(raw));
   const organizationId = projectActivityId(raw.organizationId);
   if (organizationId) project.organizationId = organizationId;
   if (Date.parse(raw.observedAt)>0) project.observedAt = new Date(raw.observedAt).toISOString();
@@ -919,6 +998,9 @@ function mergeProjectCatalog(previous,batch,now = new Date()) {
     const before = existing.get(project.id);
     if (before && project.observedAt && before.observedAt && project.observedAt<before.observedAt) continue;
     const merged = {...before,...project};
+    if(project.serviceTime && project.serviceTime!==before?.serviceTime && (project.serviceStart||project.serviceEnd)){
+      for(const key of ['serviceStart','serviceEnd'])if(!project[key])delete merged[key];
+    }
     const comparable = row=>JSON.stringify(Object.fromEntries(Object.entries(row).filter(([key])=>key!=='observedAt')));
     if (before && comparable(before)===comparable(merged)) continue;
     existing.set(project.id,merged);
@@ -5440,7 +5522,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
 
   const exportHeaders = {
     members:['志愿者编号','姓名','学号（目标名单）','性别','年龄','本团体时长（小时）','本团体本年时长（小时）','平台总时长（小时）','手机','电话','邮箱','成员加入时间','明细采集状态','明细条数','明细合计（小时）','目标原表行号','学院（目标名单）','姓名来源','角色代码','区域代码','平台用户名','来源成员 ID'],
-    details:['志愿者编号','姓名','活动名称','参与日期','时长（小时）','备注','明细序号','采集时间','来源成员 ID','活动 ID'],
+    details:['志愿者编号','姓名','活动名称','参与日期','时长（小时）','备注','明细序号','采集时间','来源成员 ID','活动 ID','立项单位','活动开始时间','活动结束时间','台账活动 ID','关联依据'],
     issues:['目标原表行号','姓名','志愿者编号','待核对原因'],
   };
   const numberOrBlank = value => cleanDetailField(value) !== '' && Number.isFinite(Number(value)) ? Number(value) : '';
@@ -5506,6 +5588,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     const byId = new Map(snapshots.map(result=>[result.uid,result]));
     const profiles = new Map(review.map(result=>[result.uid,result]));
     const failures = new Map(failed.map(result=>[result.uid,result.reason]));
+    const resolveProject=projectResolver(await createCatalogStorage().load().catch(()=>[]));
     const members = [exportHeaders.members], details = [exportHeaders.details];
     const issues = [exportHeaders.issues,...(run.issues || []).map(({row,name,id,reason})=>[row,name,id,reason])];
     const extras = Object.entries(reviewColumns);
@@ -5533,7 +5616,11 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
         snapshot?rows.reduce((total,row)=>total+row.hours,0):'',member.targetRow || '',
         name ? cleanDetailField(member.school) : '',nameSource,cleanDetailField(member.role),cleanDetailField(member.region),
         cleanDetailField(official?.login),member.uid]);
-      rows.forEach((row,i)=>details.push([member.number,name,row.name,row.date,row.hours,row.notes,i+1,snapshot.checkedAt,member.uid,row.activityId || '']));
+      rows.forEach((row,i)=>{
+        const link=resolveProject(row.activityId,row.name,row.date);
+        details.push([member.number,name,row.name,row.date,row.hours,row.notes,i+1,snapshot.checkedAt,member.uid,row.activityId || '',
+          link?.organization||'',link?.serviceStart||'',link?.serviceEnd||'',link?.id||'',link?(link.method==='id'?'官网活动 ID':'名称和参与日期唯一对应（推定）'):'']);
+      });
       const result = profiles.get(member.uid);
       if (result) supplement.push([member.number,name,member.uid,...extras.flatMap(([slot,columns])=>
         [result[slot+'At'],...Object.keys(columns).map(key=>{
@@ -5953,7 +6040,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
 
 const catalogMethods = {
   junior:'findSubordinateOrgActivityList', directories:'queryProjectList',
-  own:'findListByActivityIdAndName', detail:'findDetailsByIid', content:'findContentByIid',
+  own:'findListByActivityIdAndName', detail:'findDetailsByIid', content:'findContentByIid', schedule:'getServerTimeByActivityId',
 };
 const catalogStates = {'已结项':'3','运行中':'2','待审批':'1'};
 const catalogPageSize = 50;
@@ -6110,7 +6197,8 @@ function catalogSite(api, stopped, wait=catalogDelay) {
     if (![8,10].every(k=>Object.keys(dict.dictDataMap?.[k] || {}).length)) throw Error('官网未返回服务分类，已暂停。');
     return dict.dictDataMap;
   }
-  return {request,orgId,dictionaries};
+  const schedule=exports.some(fn=>Function.prototype.toString.call(fn).includes('/getServerTimeByActivityId"'));
+  return {request,orgId,dictionaries,schedule};
 }
 
 async function catalogDirectories(site) {
@@ -6131,15 +6219,29 @@ async function catalogDirectories(site) {
   return [...result.values()];
 }
 
+function catalogTimes(raw,prior={}) {
+  // On BV2008 startTime/endTime are registration times, not the service period.
+  const from=catalogValue(raw.serverMinTime), to=catalogValue(raw.serverMaxTime);
+  const serviceTime=catalogValue(raw.serverTime,800).replaceAll(',','、') ||
+    (from && to ? from+' 至 '+to : prior.serviceTime || '');
+  const range=projectPeriod({serviceTime,serviceStart:from,serviceEnd:to});
+  const reg=projectRegistration({registrationStart:raw.startTime,registrationEnd:raw.endTime});
+  const result={serviceTime,...reg};
+  for(const key of ['serviceStart','serviceEnd']){
+    const old=prior[key],fresh=range[key];
+    if(fresh)result[key]=old && old.startsWith(fresh) ? old : fresh;
+    else if(!serviceTime && old)result[key]=old;
+  }
+  return result;
+}
+
 function catalogRecord(raw,scope,status) {
   const id = projectActivityId(raw?.iid);
   const name = catalogValue(raw?.activityName);
   if (!id) throw Error('活动 ID 无法核实。');
   const organization = scope==='own'?projectCatalogGroup:catalogValue(raw.orgName);
   const organizationId = scope==='own'?'3474710':projectActivityId(raw.orgId);
-  const serviceTime = catalogValue(raw.serverTime,800) ||
-    [...new Set([raw.serverMinTime,raw.serverMaxTime].filter(Boolean).map(v=>catalogValue(v)))].join(' 至 ');
-  return {id,name,organization,organizationId,serviceTime,status,scope,observedAt:new Date().toISOString()};
+  return {id,name,organization,organizationId,...catalogTimes(raw),status,scope,observedAt:new Date().toISOString()};
 }
 
 async function catalogPage(site,task,pageNo) {
@@ -6176,7 +6278,7 @@ function catalogDetail(row,map,dict) {
   if (orgId && row.organizationId && orgId!==row.organizationId) throw Error('活动立项单位编号不一致，已暂停。');
   return {...row,name:catalogValue(d.activityName) || row.name,organization:row.organization || org,
     organizationId:row.organizationId || orgId,location:catalogValue(d.address),
-    serviceTime:catalogValue(d.serverTime,800).replaceAll(',','、') || row.serviceTime,
+    ...catalogTimes(d,row),
     category:labels(d.serverClassify,8),beneficiaries:labels(d.serverObj,10),
     projectName:catalogValue(map.proOneIdName),subprojectName:catalogValue(map.proTwoIdName),
     basicAt:new Date().toISOString()};
@@ -6239,7 +6341,7 @@ function createProjectCollector(ExcelJS) {
         <button type="button" class="primary" data-project="collect">开始增量更新</button>
         <button type="button" data-project="resume" hidden>继续上次采集</button>
         <button type="button" data-project="pause" disabled>暂停</button>
-        <button type="button" data-project="retry">补采缺失详情</button>
+        <button type="button" data-project="retry">补采缺失日期和详情</button>
       </div>
       <p data-project="status" role="status"></p>
       <div class="row">
@@ -6291,8 +6393,12 @@ function createProjectCollector(ExcelJS) {
     template.content.querySelectorAll('script,style,iframe,object').forEach(el=>el.remove());
     return catalogValue(template.content.textContent,3000);
   }
+  const hasDates=row=>{
+    const period=projectPeriod(row);
+    return !!(period.serviceStart && period.serviceEnd);
+  };
   async function fill(site,rows,refreshSince=0) {
-    const missing = rows.filter(row=>!row.detailsAt || Date.parse(row.detailsAt)<refreshSince);
+    const missing = rows.filter(row=>!row.detailsAt || !hasDates(row) || Date.parse(row.detailsAt)<refreshSince);
     if (!missing.length) return;
     status('列表已保存 · '+rows.length+' 项 · 正在读取服务分类');
     const dict = await site.dictionaries();
@@ -6309,6 +6415,15 @@ function createProjectCollector(ExcelJS) {
         row = catalogDetail(row,info.dataMap,dict);
         await storage.save([row]);
       }
+      if(!hasDates(row) && site.schedule){
+        const days=await site.request('schedule',{activityId:row.id});
+        if(Array.isArray(days) && days.length && days.every(d=>typeof d==='string' && /^\d{4}-\d{2}-\d{2}$/.test(d))){
+          const time=[...new Set(days)].sort().join('、');
+          row={...row,serviceTime:time,...projectPeriod({serviceTime:time})};
+          await storage.save([row]);
+        }
+      }
+      if(item.detailsAt && !refreshSince && hasDates(row))continue;
       const data = await site.request('content',{iid:row.id});
       if (!data.dataMap || (data.dataMap.activityId!=null && projectActivityId(data.dataMap.activityId)!==row.id)) {
         incomplete++;
@@ -6320,13 +6435,14 @@ function createProjectCollector(ExcelJS) {
         incomplete++;
         continue;
       }
+      if(!hasDates(normalized))incomplete++;
       await storage.save([{...normalized,listTime:row.listTime,detailsAt:new Date().toISOString()}]);
     }
     return incomplete;
   }
   async function retryDetails() {
     const rows = await selectedRows();
-    if (!rows.some(row=>!row.detailsAt)) return status('当前范围没有待补采的活动。');
+    if (!rows.some(row=>!row.detailsAt || !hasDates(row))) return status('当前范围没有待补采的活动。');
     const left = await fill(await connect(),rows);
     status('已核对 '+rows.length+' 项，'+left+' 项详情待补采。');
   }
@@ -6430,7 +6546,7 @@ function createProjectCollector(ExcelJS) {
     const skipped = Object.values(run.lists).reduce((n,list)=>n+(list.skipped||0),0);
     const targets = full ? rows : rows.filter(row=>changes.has(row.id));
     const left = await fill(site,targets,full?run.started:0) || 0;
-    const pending = left+(full?0:rows.filter(row=>!changes.has(row.id) && !row.detailsAt).length);
+    const pending = left+(full?0:rows.filter(row=>!changes.has(row.id) && (!row.detailsAt || !hasDates(row))).length);
     run.finished = true;
     await save([]);
     status((full?'全量采集完成':'增量更新完成')+' · '+summary+' · 新增或变化 '+changes.size+' 项'+
@@ -6443,15 +6559,15 @@ function createProjectCollector(ExcelJS) {
     return {kind:projectCatalogKind,group:projectCatalogGroup,projects:records};
   }
   async function exportWorkbook() {
-    const projects = await selectedRows();
+    const projects = (await selectedRows()).map(row=>({...row,...projectPeriod(row)}));
     const issues = issuesFor(await storage.progress(runKey()) || await storage.progress(legacyKey()));
     if (!projects.length && !issues.length) throw Error('请先采集活动台账。');
     const book = new ExcelJS.Workbook();
     const sheet = book.addWorksheet('活动台账',{views:[{state:'frozen',ySplit:1}]});
-    sheet.addRow(['活动 ID','活动名称','立项单位','范围','状态','服务时间','地点','服务类别','服务对象','活动详情','志愿北京链接','详情采集状态','项目名称','子项目名称','立项单位 ID']);
+    sheet.addRow(['活动 ID','活动名称','立项单位','范围','状态','服务时间','地点','服务类别','服务对象','活动详情','志愿北京链接','详情采集状态','项目名称','子项目名称','立项单位 ID','活动开始时间','活动结束时间','报名开始时间','报名结束时间']);
     for (const row of projects) sheet.addRow([row.id,row.name,row.organization,row.scope==='own'?'本级':'二级团体',
       row.status,row.serviceTime,row.location || row.region,row.category,row.beneficiaries,row.description,
-      location.origin+officialActivityPath+row.id,row.detailsAt ? '已采集' : '待补采',row.projectName,row.subprojectName,row.organizationId]);
+      location.origin+officialActivityPath+row.id,row.detailsAt ? '已采集' : '待补采',row.projectName,row.subprojectName,row.organizationId,row.serviceStart,row.serviceEnd,row.registrationStart,row.registrationEnd]);
     if (issues.length) {
       const review = book.addWorksheet('ID 待核实');
       review.addRow(['范围','状态','项目目录','官网页码','页内序号','活动名称','立项单位','原因']);
@@ -6459,7 +6575,7 @@ function createProjectCollector(ExcelJS) {
         item.pageNo,item.index,item.name,item.organization,item.reason]);
       review.columns.forEach((column,i)=>{column.width=i===5 || i===6 ? 36 : 22;});
     }
-    sheet.getColumn(1).numFmt = '@';
+    for(const col of [1,15,16,17,18,19])sheet.getColumn(col).numFmt='@';
     sheet.columns.forEach((column,i)=>{column.width = i===9 ? 58 : i===1 || i===2 ? 33 : 22;});
     const url = URL.createObjectURL(new Blob([await book.xlsx.writeBuffer()],{
       type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -6467,7 +6583,7 @@ function createProjectCollector(ExcelJS) {
     const anchor = document.createElement('a');
     anchor.href = url;anchor.download = '志愿北京活动台账.xlsx';anchor.click();
     setTimeout(()=>URL.revokeObjectURL(url),2000);
-    const missing = projects.filter(row=>!row.detailsAt).length;
+    const missing = projects.filter(row=>!row.detailsAt || !hasDates(row)).length;
     status('已导出 '+projects.length+' 个活动，编号列按文本保存。'+(missing ? '其中 '+missing+' 项详情待补采。' : ''));
   }
   async function publish(id) {
@@ -6533,7 +6649,7 @@ function createProjectCollector(ExcelJS) {
 
 (() => {
   if (document.getElementById('buaa-volunteer-batch-panel')) return;
-  const version = "0.23.0";
+  const version = "0.24.0";
   const host = document.createElement('div');
   host.id = 'buaa-volunteer-batch-panel';
   host.style.cssText = 'position:fixed;right:14px;top:68px;z-index:2147483000;max-width:calc(100vw - 28px)';
