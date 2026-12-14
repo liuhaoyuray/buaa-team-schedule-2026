@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {activityResolver,onCampus,linkReason} from '../features/volunteer-monitor/activity-scope.mjs';
+import {activityResolver,onCampus,linkReason,linkGrade} from '../features/volunteer-monitor/activity-scope.mjs';
 import {annualProjects} from '../features/volunteer-monitor/annual-model.mjs';
 
 const p={id:'12345',name:'图书整理',scope:'junior',organization:'甲学院志愿队',serviceStart:'2026-04-01',serviceEnd:'2026-04-08'};
@@ -67,4 +67,16 @@ test('后续同步活动台账时保留已有复核结果，不接受上传批�
   const batch={kind:projectCatalogKind,group:projectCatalogGroup,projects:[{...p,status:'已结项'}],reviews:[]};
   const result=mergeProjectCatalog({version:1,projects:[],reviews},batch);
   assert.deepEqual(result.catalog.reviews,reviews);
+});
+
+test('显示分级独立于官方 ID，明确的单位不再反复标为推定',()=>{
+ assert.equal(linkGrade(activityResolver([p])(p.id,'','')),'verified');
+ assert.equal(linkGrade(resolve([p])),'matched');
+ assert.equal(linkGrade(resolve([p,q])),'matched');
+ assert.equal(linkGrade(resolve([p],undefined,'“图书整理”')),'matched');
+ for(const day of ['2026-04-09','2026-04-14'])assert.equal(linkGrade(resolve([p],day)),'inferred');
+ assert.equal(linkGrade({method:'inferred',rule:'H'}),'inferred');
+ assert.equal(linkGrade(resolve([p,s])),'uncertain');
+ assert.equal(linkGrade(resolve([p],'2026-05-01')),'uncertain');
+ assert.equal(linkGrade(null),'outside');
 });

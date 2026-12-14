@@ -201,3 +201,94 @@
 #vm-student td:nth-child(5){white-space:nowrap}
 .vm-doubt{border-radius:5px;padding:2px 5px;background:#ffead9;color:#9c4113;white-space:nowrap;margin-left:5px}
 .vm-candidate{color:#875223;display:block;margin-top:3px;line-height:1.45}
+
+.monitor-page main:not(:has(#vm-access:not([hidden]))){padding-top:25px}
+.monitor-page .monitor-heading h1{font-size:clamp(22px,2.4vw,32px)}
+#volunteer-monitorView .vm-controls{display:flex;flex-direction:column;padding:18px 22px}
+#volunteer-monitorView .vm-tabs{order:-1;margin:0 0 16px}
+#volunteer-monitorView .vm-controls:has(> #vm-source[hidden]) .vm-tabs{margin:0}
+#volunteer-monitorView[data-view=students] #vm-directory-filters{margin-top:12px}
+#volunteer-monitorView[data-view=annual] .vm-controls{padding:10px 12px}
+#volunteer-monitorView .vm-tabs button{padding:8px 16px}
+#volunteer-monitorView #vm-stats>div{background:linear-gradient(135deg,#f2f8ff,#e6f1ff);border:0;border-radius:15px;padding:12px 16px;display:flex;align-items:center;gap:6px 14px;justify-content:space-between;flex-wrap:wrap}
+#volunteer-monitorView #vm-stats>div:nth-child(2){background:#fff4e6}
+#volunteer-monitorView #vm-stats>div:last-child{background:#f4efff}
+#vm-stats strong{color:#145693}
+#vm-activity{color:#994807}
+#vm-day{color:#60449e}
+#volunteer-monitorView:is([data-view=activity],[data-view=day]) #vm-directory-filters{grid-template-columns:.82fr 1fr 1fr 1.4fr 1.5fr}
+#volunteer-monitorView #vm-limits{display:flex;flex-wrap:wrap;align-items:center;gap:10px 20px;margin:0 0 14px}
+#volunteer-monitorView #vm-limits[hidden],#volunteer-monitorView .vm-controls [hidden]{display:none!important}
+#volunteer-monitorView #vm-limits label{display:flex;align-items:center;gap:10px}
+#volunteer-monitorView #vm-limits input{width:90px}
+#volunteer-monitorView #vm-limits button{color:#145eab}
+#vm-table .vm-excess strong{font-weight:650;white-space:nowrap}
+#vm-table .vm-excess small{display:block;color:#a4490c;white-space:nowrap;font-size:12px;margin-top:2px}
+#vm-table .vm-review-link{border-radius:12px;white-space:nowrap;min-height:34px;box-shadow:none;border:1px solid #c2dcf7;background:#ebf5ff;color:#105ca7;padding:6px 12px;font-weight:550}
+#vm-table .vm-review-link::after{content:' ›';font-size:16px;line-height:1}
+#vm-table .vm-review-link:hover{background:#d3eaff}
+#volunteer-monitorView:is([data-view=activity],[data-view=day]) #vm-table :is(td,th):nth-child(4){white-space:normal;min-width:130px;max-width:340px;overflow-wrap:anywhere}
+#volunteer-monitorView #vm-inspect{width:min(760px,calc(100vw - 26px));max-height:min(86dvh,890px);padding:0;overflow:hidden;border:1px solid #fff;font-variant-numeric:tabular-nums;box-shadow:0 25px 90px #112e5633}
+#vm-inspect[open]{display:flex;flex-direction:column}
+.vm-review-header{padding:20px 26px 12px;flex:none}
+.vm-review-header h2{font-size:21px;line-height:1.4;margin:8px 0 14px;max-height:4.2em;overflow:auto;overflow-wrap:anywhere}
+.vm-review-cap,.vm-review-caption{display:flex;justify-content:space-between;align-items:center;gap:12px;color:var(--campus-muted);font-size:13px}
+#vm-inspect-close{flex:none;padding:5px 14px;border-radius:24px}
+#vm-inspect-summary{display:grid;grid-template-columns:repeat(3,1fr);margin:0 0 12px;gap:12px}
+#vm-inspect-summary dt{color:var(--campus-muted);font-size:13px}
+#vm-inspect-summary dd{margin:2px 0 0;font-size:clamp(16px,2vw,22px);font-weight:650;line-height:1.45}
+#vm-inspect-summary div:last-child dd{color:#a44613}
+.vm-review-track,.vm-review-meter{display:flex;background:#2578cc;height:9px;border-radius:8px;overflow:hidden}
+.vm-review-track{justify-content:end;margin:12px 0 18px}
+.vm-review-track i{background:#f2944e}
+.vm-review-caption b{color:var(--campus-text);white-space:nowrap}
+#vm-inspect-status{margin:5px 0 0;font-size:12px;color:var(--campus-muted)}
+#vm-inspect-status:empty{display:none}
+#vm-inspect-list{overflow:auto;overscroll-behavior:contain;min-height:64px;margin:0;padding:0 24px 10px;list-style:none;background:#fcfdff;border-top:1px solid var(--campus-line)}
+#vm-inspect-list li{display:grid;grid-template-columns:minmax(0,1fr) minmax(85px,20%);align-items:center;gap:18px;padding:14px 0;border-bottom:1px solid #e2ecf6}
+.vm-review-name,.vm-review-hours{font-size:15px;font-weight:600;overflow-wrap:anywhere}
+.vm-review-hours{text-align:right}
+.vm-review-meter{background:#e6eff8;height:5px;margin-top:7px}
+.vm-review-meter i{background:#4790df;border-radius:8px}
+.vm-review-info{display:flex;align-items:center;flex-wrap:wrap;gap:5px 10px;color:var(--campus-muted);font-size:13px;margin-top:4px}
+#vm-inspect .vm-review-info button,#vm-inspect .vm-review-name button{padding:0;white-space:normal;text-align:left}
+.vm-review-info :is(.vm-inside,.vm-outside){border-radius:5px;font-size:12px;background:#e8f3ff;padding:1px 6px}
+.vm-review-info .vm-outside{background:#e2f6ef}
+.vm-review-info .vm-review-reason{width:100%;font-size:12px}
+@media(max-width:970px){
+ #volunteer-monitorView:is([data-view=activity],[data-view=day]) #vm-directory-filters{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:740px){
+ #volunteer-monitorView .vm-controls{padding:12px}
+ #volunteer-monitorView:is([data-view=activity],[data-view=day]) #vm-directory-filters{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #volunteer-monitorView:is([data-view=activity],[data-view=day]) #vm-directory-filters label:first-child{grid-column:1/-1}
+ #volunteer-monitorView #vm-stats{grid-template-columns:repeat(2,1fr);gap:7px;margin:10px 0}
+ #volunteer-monitorView #vm-stats>div{padding:8px 11px}
+ #volunteer-monitorView #vm-stats>div:first-child{grid-column:1/-1}
+ #volunteer-monitorView #vm-limits{display:grid;gap:8px;grid-template-columns:repeat(2,minmax(0,1fr))}
+ #volunteer-monitorView #vm-limits label{display:grid;gap:3px}
+ #volunteer-monitorView #vm-limits :is(input,button){width:100%}
+ .vm-review-header{padding:12px 15px}
+ .vm-review-header h2{font-size:17px}
+ #vm-inspect-list{padding:0 15px}
+ #vm-inspect-list li{gap:10px}
+ .vm-review-caption,.vm-review-cap{font-size:12px}
+ #volunteer-monitorView:is([data-view=activity],[data-view=day]) #vm-table table{min-width:0;display:block}
+ #volunteer-monitorView:is([data-view=activity],[data-view=day]) #vm-table thead{position:absolute;clip-path:inset(50%);height:1px;width:1px;overflow:hidden}
+ #volunteer-monitorView:is([data-view=activity],[data-view=day]) #vm-rows{display:block}
+ #volunteer-monitorView:is([data-view=activity],[data-view=day]) #vm-rows tr{display:grid;grid-template-columns:1fr auto;padding:12px;gap:5px 10px;background:#fff;border-bottom:1px solid #cfdeef}
+ #volunteer-monitorView:is([data-view=activity],[data-view=day]) #vm-rows tr td{display:block;position:static;background:none;border:none;box-shadow:none;min-width:0;max-width:none;width:auto;padding:0;text-align:left;font-size:13px;white-space:normal}
+ #volunteer-monitorView:is([data-view=activity],[data-view=day]) #vm-rows tr td:nth-child(4){grid-area:1/1/2/-1;font-weight:600;font-size:15px}
+ #volunteer-monitorView:is([data-view=activity],[data-view=day]) #vm-rows tr td:nth-child(5){grid-area:2/2/4/3;text-align:right}
+ #volunteer-monitorView:is([data-view=activity],[data-view=day]) #vm-rows tr td:last-child{grid-area:4/2}
+ #volunteer-monitorView:is([data-view=activity],[data-view=day]) #vm-rows tr td:nth-child(3){align-self:center}
+}
+
+#vm-inspect-common:not(:empty){margin-bottom:12px}
+#vm-inspect #vm-inspect-range{text-align:right;text-wrap:balance}
+#volunteer-monitorView #vm-stats #vm-activity{color:#994807}
+#volunteer-monitorView #vm-stats #vm-day{color:#60449e}
+@media(max-height:580px){
+ #volunteer-monitorView #vm-inspect[open]{overflow-y:auto;display:block}
+ #vm-inspect-list{overflow:visible}
+}

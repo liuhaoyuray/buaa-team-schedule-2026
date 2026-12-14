@@ -1,4 +1,4 @@
-import {activityResolver,onCampus,linkReason} from './activity-scope.mjs?v=2';
+import {activityResolver,onCampus,linkReason,linkGrade} from './activity-scope.mjs?v=3';
 import {dashboardClient} from './server-client.mjs?v=2';
 import {chinaDate, dayKey, sharedRecord, recordRange, defaultMonitorLimits, ageFromSchoolBirthDate} from './shared-model.mjs?v=4';
 import {decryptMonitorData, monitorDataBytes, monitorDataKey, readMonitorData} from './access.mjs?v=2';
@@ -71,38 +71,93 @@ function init(root) {
     get('end').value = year + '-12-31';
   }
   function linkLabel(link){
-    if(!link||link.method==='id')return '';
-    if(link.method==='uncertain')return link.rule==='G'?'不确定':'存疑';
-    return link.rule==='A'?'仅推定单位':'推定';
+    const grade=linkGrade(link);
+    if(grade==='uncertain')return link.rule==='G'?'不确定':'存疑';
+    return grade==='inferred'?'推定':'';
   }
   function unitText(link){
     return link?.candidates?.join(' ／ ')||link?.organization||'';
   }
-  function recordsDetails(records,uid) {
-    const details = node('details');
-    details.append(node('summary','查看 ' + records.length + ' 条'));
-    details.addEventListener('toggle',async function showRecords() {
-      if (!details.open) return;
-      details.removeEventListener('toggle',showRecords);
-      let catalog;
-      if(!service){
-        try{catalog=await readProjects();}catch{details.append(node('p','台账未加载，暂不判定归属。'));}
-      }
-      const list = node('ul',null,'vm-detail');
-      for(const row of records){
-        if(catalog)row.project=catalog.resolve(row.activityId,row.name,row.date,row.hours,uid);
-        const item=node('li');
-        item.append(row.date+' · ',activityTitle(row)||'—',' · '+format.format(row.hours)+' 小时');
-        if(service||catalog){
-          const link=row.project,label=linkLabel(link);
-          item.append(' · '+(onCampus(link)?'校内':'校外')+(unitText(link)?' · '+unitText(link):'')+(label?'（'+label+'）':''));
-          item.title=linkReason(link);
+  let inspection=0;
+  function recordsDetails(item) {
+    const button=node('button',format.format(item.records.length)+' 条明细','vm-review-link');
+    button.type='button';
+    button.setAttribute('aria-haspopup','dialog');
+    button.onclick=()=>inspect(item);
+    return button;
+  }
+  async function inspect({member,records,label,hours}){
+    const sequence=++inspection;
+    const activity=view==='activity', limit=limits[view];
+    const kind=activity?'活动累计':'单日累计';
+    const dialog=get('inspect');
+    get('inspect-person').textContent=[member.name,member.student.id,member.student.college].filter(Boolean).join('　');
+    get('inspect-title').textContent=label;
+    const gap=hours-limit;
+    get('inspect-summary').replaceChildren(...[[kind,hours],['核查阈值',limit],['超出时长',gap]].map(([text,value])=>{
+      const cell=node('div');
+      cell.append(node('dt',text),node('dd',format.format(value)+' 小时'));
+      return cell;
+    }));
+    const rows=[...records].sort((a,b)=>activity?b.date.localeCompare(a.date)||b.hours-a.hours:b.hours-a.hours);
+    const dates=new Set(rows.map(r=>r.date));
+    const chart=get('inspect-chart'),list=get('inspect-list');
+    const days=[...dates].sort();
+    if(days.length>1&&days[0].slice(0,4)===days.at(-1).slice(0,4))days[days.length-1]=days.at(-1).slice(5);
+    get('inspect-range').textContent=activity?days[0]+(days.length>1?' 至 '+days.at(-1):'')+'　·　'+days.length+' 个服务日':'按时长从高到低排列';
+    get('inspect-size').textContent=rows.length+' 条记录';
+    list.replaceChildren();
+    list.scrollTop=0;
+    chart.replaceChildren();
+    const track=node('div',null,'vm-review-track');
+    const over=node('i');
+    over.style.width=Math.max(0,Math.min(100,gap/hours*100))+'%';
+    track.append(over);chart.append(track);
+    chart.setAttribute('aria-label','阈值内 '+format.format(limit)+' 小时，超出 '+format.format(gap)+' 小时');
+    dialog.showModal();
+    get('inspect-close').focus();
+    const max=rows.reduce((m,r)=>Math.max(m,r.hours),0)||1;
+    const paint=ready=>{
+      const frag=document.createDocumentFragment();
+      const common=get('inspect-common');
+      common.replaceChildren();
+      const same=ready&&activity&&rows.length>1&&rows.every(r=>JSON.stringify(r.project)===JSON.stringify(rows[0].project));
+      for(const record of rows){
+        const el=node('li'),left=node('div'),right=node('div',null,'vm-review-hours');
+        const title=node('div',null,'vm-review-name');
+        if(activity)title.append(record.date);
+        else title.append(activityTitle(record)||'未提供活动名称');
+        const info=node('div',null,'vm-review-info');
+        const link=record.project,badge=linkLabel(link);
+        if(ready&&(!same||record===rows[0])){
+          info.append(node('span',onCampus(link)?'校内':'校外',onCampus(link)?'vm-inside':'vm-outside'));
+          if(activity&&link?.id)info.append(activityTitle({...record,name:link.organization}));
+          else if(unitText(link))info.append(node('span',unitText(link)));
+          if(badge)info.append(node('small',badge,link.method==='uncertain'?'vm-doubt':'vm-inferred'));
+          info.title=linkReason(link);
+          if(badge)info.append(node('small',info.title,'vm-review-reason'));
         }
-        list.append(item);
+        left.append(title);
+        if(info.childNodes.length)(same?common:left).append(info);
+        const meter=node('div',null,'vm-review-meter'),fill=node('i');
+        fill.style.width=record.hours/max*100+'%';meter.append(fill);
+        right.append(node('strong',format.format(record.hours)+' 小时'),meter);
+        el.append(left,right);frag.append(el);
       }
-      details.append(list);
-    });
-    return details;
+      list.replaceChildren(frag);
+      get('inspect-status').textContent=ready?'':'正在读取活动归属…';
+    };
+    paint(!!service);
+    if(!service){
+      try{
+        const catalog=await readProjects();
+        if(sequence!==inspection||!dialog.open)return;
+        for(const row of rows)row.project=catalog.resolve(row.activityId,row.name,row.date,row.hours,member.uid);
+        paint(true);
+      }catch{
+        if(sequence===inspection)get('inspect-status').textContent='台账暂不可用，以下展示原始明细。';
+      }
+    }
   }
   function profileFields(container,fields) {
     container.replaceChildren(...fields.map(([label,value])=>{
@@ -220,7 +275,7 @@ function init(root) {
         get('project-status').textContent = '这项活动的编号已核实，台账中暂未找到详情。';
         return;
       }
-      get('project-status').textContent = record.method&&record.method!=='id'?linkReason(record.link)+'。此项目为推定结果，原始明细没有活动 ID。':'';
+      get('project-status').textContent = record.method&&record.method!=='id'?linkReason(record.link)+(linkGrade(record.link)==='inferred'?'。此项目为推定结果。':'。'):'';
       get('project-title').textContent = project.name;
       profileFields(get('project-fields'),[
         ['活动 ID',project.id],['立项单位',project.organization],['状态',project.status],
@@ -249,7 +304,8 @@ function init(root) {
     filter.disabled=!ready||!student.records.length;
     const records=!ready||!filter.value?pool:pool.filter(({project:p})=>{
       if(filter.value==='uncertain')return p?.method==='uncertain';
-      if(filter.value==='inferred')return ['name-date','unit','inferred'].includes(p?.method);
+      if(filter.value==='inferred')return linkGrade(p)==='inferred';
+      if(filter.value==='matched')return ['verified','matched'].includes(linkGrade(p));
       return onCampus(p)===(filter.value==='inside');
     });
     const inside=sum(pool.filter(r=>onCampus(r.project)));
@@ -266,6 +322,7 @@ function init(root) {
       const link=record.project;
       const unit=td(row,unitText(link),'—');
       const label=linkLabel(link);
+      if(link)unit.title=linkReason(link);
       if(label){
         const badge=node('small',label,link.method==='uncertain'?'vm-doubt':'vm-inferred');
         badge.title=linkReason(link);
@@ -427,12 +484,14 @@ function init(root) {
     const annual = view==='annual';
     for (const name of ['source','overview','directory-filters','results']) get(name).hidden = annual;
     get('annual').hidden = !annual;
+    root.dataset.view=view;
+    get('source').hidden=get('overview').hidden=view!=='students';
     if (annual) {
       get('stats').hidden = get('limits').hidden = true;
       if (annualController) annualController.open();
       else if (!annualModule && accessKey) {
         get('annual-status').textContent = '正在读取年度汇总…';
-        annualModule = import('./annual.mjs?v=5').then(({setupAnnualDashboard})=>{
+        annualModule = import('./annual.mjs?v=6').then(({setupAnnualDashboard})=>{
           annualController = setupAnnualDashboard(get('annual'),service?()=>service.post('annual'):accessKey,yearNow,annualProjectsFor,showProject);
           if (view==='annual') annualController.open();
         }).catch(()=>{
@@ -459,10 +518,6 @@ function init(root) {
     const valid = Boolean(dayKey(range.start) && dayKey(range.end) && range.start <= range.end);
     if(service && directoryData && !result && (directory || valid))return requestPage(delayed);
     const period = directory?null:result||(!directory && directoryData && valid ? compile(range) : null);
-    for (const kind of ['observed','activity','day']) {
-      get(kind).textContent = period ? format.format(kind === 'observed' ? period.observed :
-        period.counts?.[kind] ?? period[kind].length) : '—';
-    }
     let items = [];
     if(result) items=result.items;
     else if (directory) {
@@ -470,6 +525,20 @@ function init(root) {
     } else if (period) {
       items = period[view].map(hit=>({...hit,member:byVolunteer.get(hit.uid)}))
         .filter(hit=>hit.member && (!filter || filter(hit.member,hit.label)));
+    }
+    if(!directory){
+      const college=get('college').value;
+      const filtered=!!college||!!get('search').value.trim();
+      const labels=filtered?[(college||'搜索结果')+' · 涉及学生',view==='activity'?'活动异常记录':'单日异常记录','合计超出（小时）']:
+        ['全校 · 有记录人数','活动超阈值记录','单日超阈值记录'];
+      const values=!period?[]:filtered?[
+        result?.filtered?.people??new Set(items.map(r=>r.uid)).size,result?.total??items.length,
+        result?.filtered?.excess??items.reduce((s,r)=>s+r.hours-limits[view],0)
+      ]:[period.observed,period.counts?.activity??period.activity.length,period.counts?.day??period.day.length];
+      ['observed','activity','day'].forEach((key,i)=>{
+        get(key).previousElementSibling.textContent=labels[i];
+        get(key).textContent=values[i]==null?'—':format.format(values[i]);
+      });
     }
     const columns = directory ? ['姓名','学号','系号','学院／书院','培养层次','入学年级','志愿者编号','明细条数','累计时长（小时）'] :
       ['姓名','学号','学院',view==='activity'?'活动':'参与日期','累计时长','明细'];
@@ -494,7 +563,11 @@ function init(root) {
         td(row,member.hours==null ? '' : format.format(member.hours),'').className = 'campus-numeric';
       } else {
         td(row,member.student.college);
-        td(row,item.label);td(row,format.format(item.hours)+' 小时');td(row,recordsDetails(item.records,member.uid));
+        td(row,item.label);
+        const amount=td(row,node('strong',format.format(item.hours)+' 小时'),'');
+        amount.className='vm-excess';
+        amount.append(node('small','超出 '+format.format(item.hours-limits[view])+' 小时'));
+        td(row,recordsDetails(item));
       }
       return row;
     },count,empty,result?.total);
@@ -667,6 +740,8 @@ function init(root) {
   for(const control of ['student-year','student-scope'])get(control).addEventListener('change',()=>{studentPage=0;renderStudent();});
   get('student-prev').addEventListener('click',()=>{studentPage--;renderStudent();});
   get('student-next').addEventListener('click',()=>{studentPage++;renderStudent();});
+  get('inspect-close').onclick=()=>get('inspect').close();
+  get('inspect').addEventListener('close',()=>{inspection++;get('inspect-list').replaceChildren();});
   get('project-dialog').addEventListener('cancel',event=>{
     event.preventDefault();
     hideProject();

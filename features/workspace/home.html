@@ -1,18 +1,36 @@
 <section id="homeView" class="view" aria-label="部门工作台">
-  <header class="ws-welcome">
-    <div data-workspace-lens aria-hidden="true"></div>
-    <div>
-      <p class="ws-welcome-org">北京航空航天大学 · 校团委</p>
-      <h1>志工部、实践部工作台</h1>
-      <p class="ws-welcome-copy">查课表和排班、办材料、找活动档案。</p>
-    </div>
-    <p id="wsGreeting" class="ws-welcome-date"></p>
-  </header>
+  <div class="ws-day">
+    <header class="ws-welcome">
+      <div data-workspace-lens aria-hidden="true"></div>
+      <svg class="ws-flight" viewBox="0 0 560 210" preserveAspectRatio="xMaxYMid slice" aria-hidden="true" fill="none">
+        <defs>
+          <linearGradient id="sky" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#a4eeff"/><stop offset="1" stop-color="#3881ed"/></linearGradient>
+          <linearGradient id="wing" x1="0" y1="0" x2=".8" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#abe8ff"/></linearGradient>
+          <linearGradient id="ridge" x1=".1" y1="0" x2=".95" y2="0"><stop stop-color="#74b1ff" stop-opacity="0"/><stop offset="1" stop-color="#508fee" stop-opacity=".55"/></linearGradient>
+        </defs>
+        <path d="M0 189 Q180 248 309 164T580 93V223H0Z" fill="url(#ridge)"/>
+        <path d="M30 184C330 262 370 79 580 152V229H30Z" fill="url(#ridge)" stroke="#fff" stroke-opacity=".55"/>
+        <path d="M153 227C372 169 408 245 604 95V227Z" fill="url(#ridge)" stroke="#fff" stroke-opacity=".64"/>
+        <path d="M232 194C324 193 356 177 335 155S298 202 430 107" stroke="white" stroke-width="2.5" stroke-dasharray="5 7" stroke-linecap="round"/>
+        <g stroke-linejoin="round" stroke-width="1.2">
+          <path d="M358 69L512 26L419 92Z" fill="url(#wing)" stroke="white"/>
+          <path d="M419 92L512 26L429 127Z" fill="#5392dc"/>
+          <path d="M429 127L437 96L512 26Z" fill="#2862b4"/>
+          <path d="M432 95L512 26L482 133Z" fill="url(#sky)" stroke="#dbfbff"/>
+          <path d="M432 95L512 26L450 98Z" fill="#e2f6ff" opacity=".65"/>
+        </g>
+      </svg>
+      <div class="ws-headline">
+        <p class="ws-welcome-org">北京航空航天大学 · 校团委</p>
+        <h1>志愿服务与社会实践</h1>
+        <p id="wsGreeting" class="ws-welcome-date"></p>
+      </div>
+    </header>
 
   <section class="ws-current-duty" aria-labelledby="wsDutyTitle">
     <div class="ws-current-duty-head">
       <div><h2 id="wsDutyTitle">当前值班</h2><p id="wsDutyTime"></p></div>
-      <a href="#duty" data-ws-route="duty">查看完整值班表</a>
+      <a href="#duty" data-ws-route="duty">值班表 →</a>
     </div>
     <dl>
       <div><dt>志工部</dt><dd data-current-duty="志工部">—</dd></div>
@@ -20,8 +38,9 @@
     </dl>
   </section>
 
+  </div>
   <section class="ws-quick-start" aria-labelledby="wsQuickTitle">
-    <h2 id="wsQuickTitle">常用操作</h2>
+    <h2 id="wsQuickTitle">常用功能</h2>
     <div class="ws-quick-grid"><!--HOME-COMMON--></div>
   </section>
 
@@ -31,13 +50,4 @@
   </section>
 
   <div class="ws-home-groups" aria-label="其他常用功能"><!--HOME-GROUPS--></div>
-  <section class="ws-quick-start" aria-labelledby="wsBv2008Title">
-    <h2 id="wsBv2008Title">志愿北京</h2>
-    <div class="ws-quick-grid">
-      <a href="bv2008-members.html">
-        <span class="ws-route-icon"><svg class="ws-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="7" r="3"/><path d="M2 20v-2a6 6 0 0 1 12 0v2m5-10v8m-4-4h8"/></svg></span>
-        <span class="ws-route-label"><strong>批量添加志愿者</strong><small>添加成员、岗位志愿者和录入时长</small></span>
-      </a>
-    </div>
-  </section>
 </section>

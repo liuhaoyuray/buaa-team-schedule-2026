@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import {common, groups, icon, routeLink, routes, standaloneRoutes} from '../features/workspace/navigation.mjs';
+import {common, groups, homeGroups, icon, routeLink, routes, standaloneRoutes} from '../features/workspace/navigation.mjs';
 import {writeStudentDirectory} from './student-directory.mjs';
 
 function sections(entries) {
@@ -19,7 +19,7 @@ export async function applyWorkspaceUpgrade(root,template,app){
  const read=name=>fs.readFile(path.join(dir,name),'utf8');
  const [homeSource,barSource,query,dialogSource,css,js,gallery]=await Promise.all(['home.html','workspace.html','query-tools.html','dialogs.html','workspace.css','workspace.js','gallery.html'].map(read));
  const home=homeSource.replace('<!--HOME-COMMON-->',common.map(id=>routeLink(id,true)).join(''))
-  .replace('<!--HOME-GROUPS-->',sections(groups.slice(0,3).map(group=>({...group,ids:group.ids.filter(id=>!common.includes(id))}))));
+  .replace('<!--HOME-GROUPS-->',sections(homeGroups));
  const bar=barSource.replace('<!--SEARCH-ICON-->',icon('search')).replace('<!--LIST-ICON-->',icon('directory'));
  const dialogs=dialogSource.replace('<!--DIALOG-ROUTES-->',sections([{label:'首页',ids:['home']},...groups]))
   .replace('<!--MOBILE-ROUTES-->',mobileNavigation()).replace('<!--SEARCH-ICON-->',icon('search'));
@@ -28,7 +28,7 @@ export async function applyWorkspaceUpgrade(root,template,app){
  template=template.replace('<main>','<main>'+block('BAR',bar));
  template=template.replace('<section id="queryView"',block('HOME',home)+block('GALLERY',gallery.trim())+'<section id="queryView"');
  template=template.replace('<section id="queryView"',block('LEAGUE','<section id="leagueView" class="view" aria-label="团统数据查询"><iframe class="league-frame" title="团统数据查询" src="league/index.html" loading="lazy"></iframe></section>')+'<section id="queryView"');
- const students = '<section id="studentsView" class="view" aria-label="学生信息查询"><iframe class="student-directory-frame" title="学生信息查询" src="students/index.html?v=10" loading="lazy"></iframe></section>';
+ const students = '<section id="studentsView" class="view" aria-label="学生信息查询"><iframe class="student-directory-frame" title="学生信息查询" src="students/index.html?v=11" loading="lazy"></iframe></section>';
  template=template.replace('<section id="queryView"',block('STUDENTS',students)+'<section id="queryView"');
  const teachingRoster = '<section id="teaching-rosterView" class="view" aria-label="历届研支团"><iframe class="teaching-roster-frame" title="历届研究生支教团" src="teaching-roster/index.html" loading="lazy"></iframe></section>';
  template=template.replace('<section id="queryView"',block('TEACHINGROSTER',teachingRoster)+'<section id="queryView"');

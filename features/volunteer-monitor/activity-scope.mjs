@@ -76,10 +76,19 @@ export function activityResolver(projects,reviews=[]){
 }
 
 export const onCampus=link=>!!link&&link.campus!==false;
+// Presentation strength is separate from authoritative project ID verification.
+export function linkGrade(link){
+  if(!link)return 'outside';
+  if(link.method==='id')return 'verified';
+  if(link.method==='uncertain')return 'uncertain';
+  if(link.method==='name-date'||link.rule==='A'||link.rule==='B')return 'matched';
+  return 'inferred';
+}
+
 export function linkReason(link){
   if(!link)return '未匹配到联合会本级或二级团体的项目';
   switch(link.rule){
-    case 'A':return '同名同期的多个项目属于同一单位，仅推定立项单位，未选定活动 ID';
+    case 'A':return '同名同期的多个项目立项单位一致，具体项目未区分';
     case 'B':return '核对标题符号与格式后，参与日期只匹配一个项目';
     case 'C':case 'D':return '台账中只有一个同名项目，参与日期与服务期相差 '+link.gap+' 天';
     case 'E':return '同名项目的服务期相差 '+link.gap+' 天，单位仅供参考';

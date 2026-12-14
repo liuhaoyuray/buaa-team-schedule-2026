@@ -9,7 +9,7 @@ const modules = [
 
 function themeMarkup(html, base, {shell = false, studentDirectory = false} = {}) {
   const assets = '<link rel="stylesheet" href="'+base+'theme/fonts/workspace-fonts-v2.css">'+
-    '<link rel="stylesheet" href="'+base+'theme/workspace-glass.css?v=5">'+
+    '<link rel="stylesheet" href="'+base+'theme/workspace-glass.css?v=6">'+
     (studentDirectory ?
       '<link rel="preload" as="font" type="font/woff2" href="'+base+'theme/fonts/student-directory-sc.woff2" crossorigin>'+
       '<link rel="stylesheet" href="'+base+'theme/fonts/student-directory-first.css">' : '')+

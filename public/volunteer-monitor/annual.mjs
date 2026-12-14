@@ -192,9 +192,9 @@ export function setupAnnualDashboard(panel,key,defaultYear,readProjects,openProj
     get('hoststats').replaceChildren(
       stat('年度服务项目',fmt(sum('count')),'按服务期与当年相交','项'),
       stat('关联参与人次',fmt(sum('people')),'每人每个项目计一次'),
-      stat('关联服务时长',fmt(sum('hours')),'含推定单位的时长','小时'),
+      stat('关联服务时长',fmt(sum('hours')),'按立项单位汇总','小时'),
       ...current?[stat('跨院参与人次',fmt(cross),'占院级活动人次 '+pc(cross,people))]:[]);
-    get('hostnote').textContent='按立项单位统计，存疑和单位不确定的记录不分配给任何单位。官网 ID 确认 '+fmt(sum('verified'))+' 小时，推定 '+fmt(sum('hours')-sum('verified'))+' 小时。仅归到单位的 '+fmt(sum('hostOnly'))+' 小时不计项目人次。';
+    get('hostnote').textContent='按立项单位统计，存疑和单位不确定的记录不分配给任何单位。官网 ID 确认 '+fmt(sum('verified'))+' 小时，按台账关联 '+fmt(sum('hours')-sum('verified'))+' 小时。仅归到单位的 '+fmt(sum('hostOnly'))+' 小时不计项目人次。';
     const table=element('table'),head=element('thead'),tr=element('tr'),body=element('tbody');
     tr.append(...['立项归属','项目数','关联人次','关联时长','其中仅归到单位',...(current?['跨院人次','跨院占比']:[])].map(t=>element('th',t)));
     head.append(tr);table.append(head,body);
