@@ -12,7 +12,7 @@ function addStudent(result,uid,rows,range,limits) {
   result.observed++;
   for (const kind of findingKinds) {
     for (const hit of sharedFindings(rows,range,kind,limits[kind])) {
-      const records = hit.records.map(({name,date,hours})=>({name,date,hours}));
+      const records = hit.records.map(({name,date,hours,activityId})=>({name,date,hours,...activityId?{activityId}:{}}));
       result[kind].push({uid,label:hit.label,hours:hit.hours,records});
     }
   }

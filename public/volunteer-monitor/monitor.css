@@ -292,3 +292,21 @@
  #volunteer-monitorView #vm-inspect[open]{overflow-y:auto;display:block}
  #vm-inspect-list{overflow:visible}
 }
+
+#volunteer-monitorView #vm-finding-filters{margin-top:12px;grid-template-columns:minmax(135px,1fr) minmax(250px,2.2fr) auto;align-items:end;max-width:880px}
+#vm-finding-filters button{min-height:39px}
+#vm-finding-org:disabled{opacity:.65}
+#vm-downloads{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#vm-downloads button{padding:7px 15px;border-radius:13px}
+#vm-export-status:not(:empty){padding:9px 12px;margin:0 0 12px;background:#e7f2fe;color:#1d5887;border-radius:12px;font-size:13px}
+#vm-export-status:empty{display:none}
+#vm-table .vm-selected-hours{display:block;font-size:12px;color:#116a64;margin-top:3px}
+#vm-inspect .vm-match,#vm-inspect .vm-related{font-size:12px;padding:2px 6px;border-radius:7px;color:#056d59;background:#d9f6eb}
+#vm-inspect .vm-related{color:#50647f;background:#ecf2f8}
+@media(max-width:740px){
+ #volunteer-monitorView #vm-finding-filters{grid-template-columns:minmax(0,1fr) auto;gap:8px}
+ #vm-finding-filters label:nth-child(2){grid-row:2;grid-column:1/-1}
+ #vm-finding-filters button{grid-column:2;grid-row:1}
+ #vm-downloads{order:3;width:100%}
+ #vm-downloads button{flex:1;padding:7px 8px;min-height:40px}
+}

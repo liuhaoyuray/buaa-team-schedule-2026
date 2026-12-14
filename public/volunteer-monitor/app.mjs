@@ -1,5 +1,6 @@
+import {reviewMatch,resolveFinding} from './review-model.mjs?v=1';
 import {activityResolver,onCampus,linkReason,linkGrade} from './activity-scope.mjs?v=3';
-import {dashboardClient} from './server-client.mjs?v=2';
+import {dashboardClient} from './server-client.mjs?v=3';
 import {chinaDate, dayKey, sharedRecord, recordRange, defaultMonitorLimits, ageFromSchoolBirthDate} from './shared-model.mjs?v=4';
 import {decryptMonitorData, monitorDataBytes, monitorDataKey, readMonitorData} from './access.mjs?v=2';
 import {readMonitorStudentBlock, recordBlockKey} from './record-files.mjs?v=1';
@@ -136,6 +137,10 @@ function init(root) {
           if(badge)info.append(node('small',badge,link.method==='uncertain'?'vm-doubt':'vm-inferred'));
           info.title=linkReason(link);
           if(badge)info.append(node('small',info.title,'vm-review-reason'));
+        }
+        if(ready&&(areaFilter.value||orgFilter.value)&&!same){
+          const match=reviewMatch(link,activeScope());
+          info.append(node('small',match?'符合筛选':'关联明细',match?'vm-match':'vm-related'));
         }
         left.append(title);
         if(info.childNodes.length)(same?common:left).append(info);
@@ -433,6 +438,98 @@ function init(root) {
     td(row,button).className = 'campus-name-column';
     td(row,member.student.id).className = 'campus-numeric';
   }
+  let staticCatalog,loadingCatalog=false,catalogError=false;
+  let reviewSet,exporting=false;
+  const areaFilter=get('finding-area'),orgFilter=get('finding-org');
+  const activeScope=()=>({area:areaFilter.value,org:orgFilter.value});
+  function showUnits(units){
+    const value=orgFilter.value;
+    orgFilter.options.length=2;
+    for(const name of units)orgFilter.add(new Option(name,name));
+    orgFilter.value=value;
+  }
+  function prepareUnits(){
+    if(service||staticCatalog||loadingCatalog||catalogError)return;
+    loadingCatalog=true;
+    orgFilter.disabled=true;
+    readProjects().then(map=>{
+      staticCatalog=map;
+      showUnits([...new Set([...map.values()].map(p=>p.organization))].sort((a,b)=>a.localeCompare(b,'zh-CN')));
+    }).catch(()=>{catalogError=true;projectCatalogRequest=null;}).finally(()=>{
+      loadingCatalog=false;
+      orgFilter.disabled=areaFilter.value==='outside';
+      if(view==='activity'||view==='day')render();
+    });
+  }
+  function enableDownloads(){
+    for(const name of ['export','split-export'])get(name).disabled=exporting||!reviewSet;
+  }
+  function startExport(split){
+    if(exporting||!reviewSet)return;
+    const {query,total,items,snapshot}=reviewSet;
+    const status=get('export-status');
+    const aborter=new AbortController();
+    let job,finished=false;
+    function end(message){
+      if(finished)return;
+      finished=true;
+      aborter.abort();
+      job?.terminate();
+      exporting=false;
+      enableDownloads();
+      status.textContent=message;
+    }
+    async function run(){
+      exporting=true;
+      enableDownloads();
+      status.textContent='正在读取全部 '+format.format(total)+' 条异常…';
+      job=new Worker(new URL('review-worker.mjs?v=1',import.meta.url),{type:'module'});
+      job.onerror=()=>end('导出组件加载失败，请刷新后重试。');
+      job.onmessage=({data})=>{
+        if(data.error)return end(data.error);
+        if(data.progress){status.textContent=data.progress;return;}
+        const url=URL.createObjectURL(new Blob([data.content],{type:data.type}));
+        const a=node('a');a.download=data.file;a.href=url;
+        document.body.append(a);a.click();a.remove();
+        setTimeout(()=>URL.revokeObjectURL(url),60000);
+        end('已生成 '+format.format(total)+' 条异常及完整明细'+(split?'，按学生所属学院分包。':'。'));
+      };
+      let n=0,index=0;
+      while(n<total&&!finished){
+        let batch;
+        if(service){
+          const res=await service.post('list',{...query,page:index,reviewExport:true,snapshot},aborter.signal,false);
+          if(res.snapshot!==snapshot||res.total!==total||res.page!==index||!res.items?.length||res.items.length>total-n)
+            throw Error('数据已经更新，请刷新后重新导出。');
+          batch=res.items;
+        }else{
+          batch=items.slice(n,n+1000).map(hit=>{
+            const {records,member,label,hours}=resolveFinding(hit,staticCatalog);
+            return {records,label,hours,member:{name:member.name,student:member.student}};
+          });
+        }
+        if(finished)return;
+        job.postMessage({items:batch});
+        n+=batch.length;index++;
+        status.textContent='已读取 '+format.format(n)+' / '+format.format(total)+' 条异常';
+        if(!service)await new Promise(resolve=>setTimeout(resolve,0));
+      }
+      if(finished)return;
+      status.textContent='正在生成核查文件…';
+      job.postMessage({query,split,total});
+    }
+    run().catch(error=>end(error.message||'导出失败，请重试。'));
+  }
+  get('export').onclick=()=>startExport(false);
+  get('split-export').onclick=()=>startExport(true);
+  function changeScope(){
+    if(areaFilter.value==='outside')orgFilter.value='';
+    orgFilter.disabled=loadingCatalog||areaFilter.value==='outside';
+    if(catalogError)catalogError=false;
+    page=0;render();
+  }
+  areaFilter.onchange=orgFilter.onchange=changeScope;
+  get('finding-reset').onclick=()=>{areaFilter.value=orgFilter.value='';changeScope();};
   function compile(range) {
     const entry = byVolunteer.size===directoryData.students.length ?
       yearlyFindingsEntry(directoryData.yearFindings,range,limits) : null;
@@ -481,6 +578,14 @@ function init(root) {
 
   function render(result,delayed=false) {
     if(service && !result)service.cancel();
+    reviewSet=null;enableDownloads();
+    if(!exporting)get('export-status').textContent='';
+    const findings=view==='activity'||view==='day';
+    get('finding-filters').hidden=get('downloads').hidden=!findings;
+    if(findings){
+      if(result?.orgChoices)showUnits(result.orgChoices);
+      prepareUnits();
+    }
     const annual = view==='annual';
     for (const name of ['source','overview','directory-filters','results']) get(name).hidden = annual;
     get('annual').hidden = !annual;
@@ -511,13 +616,15 @@ function init(root) {
     const rule = view==='activity' ? '所选日期内，同一活动累计超过 '+limitFormat.format(limits.activity)+' 小时。' :
       view==='day' ? '按参与日期累计，单日超过 '+limitFormat.format(limits.day)+' 小时。' :
       '';
-    get('rule').textContent = rule;
+    const scope=activeScope();
+    const focused=findings&&!!(scope.area||scope.org);
+    get('rule').textContent = rule+(focused?' 只列出含符合条件明细的异常，累计时长和导出明细保留完整核查依据。':'');
     get('rule').hidden = !rule;
     const filter = readFilter(directory);
     const range = {start:get('start').value,end:get('end').value};
     const valid = Boolean(dayKey(range.start) && dayKey(range.end) && range.start <= range.end);
     if(service && directoryData && !result && (directory || valid))return requestPage(delayed);
-    const period = directory?null:result||(!directory && directoryData && valid ? compile(range) : null);
+    const period = directory||(!service&&focused&&!staticCatalog)?null:result||(!directory && directoryData && valid ? compile(range) : null);
     let items = [];
     if(result) items=result.items;
     else if (directory) {
@@ -525,10 +632,17 @@ function init(root) {
     } else if (period) {
       items = period[view].map(hit=>({...hit,member:byVolunteer.get(hit.uid)}))
         .filter(hit=>hit.member && (!filter || filter(hit.member,hit.label)));
+      if(focused)items=items.filter(hit=>resolveFinding(hit,staticCatalog).records.some(r=>reviewMatch(r.project,scope)));
     }
     if(!directory){
       const college=get('college').value;
-      const filtered=!!college||!!get('search').value.trim();
+      const filtered=focused||!!college||!!get('search').value.trim();
+      if(period&&items.length&&(service?result.snapshot:staticCatalog)){
+        reviewSet={items,total:result?.total??items.length,snapshot:result?.snapshot,
+          query:result?.query||{view,limits:{...limits},college,...scope,...range,q:get('search').value.trim()}};
+        enableDownloads();
+      }
+      if(!service&&catalogError)get('export-status').textContent='台账未加载，归属筛选和导出暂不可用。点击清除归属筛选重试。';
       const labels=filtered?[(college||'搜索结果')+' · 涉及学生',view==='activity'?'活动异常记录':'单日异常记录','合计超出（小时）']:
         ['全校 · 有记录人数','活动超阈值记录','单日超阈值记录'];
       const values=!period?[]:filtered?[
@@ -544,7 +658,7 @@ function init(root) {
       ['姓名','学号','学院',view==='activity'?'活动':'参与日期','累计时长','明细'];
     const empty = !directoryData ? '正在加载数据。' : !directory && !valid ? '请选择有效的日期区间。' :
       directory ? '没有符合条件的在校生。' : !period ?
-        findingError || '正在计算异常…' : '没有符合条件的记录。';
+        findingError || (catalogError?'台账读取失败。':'正在计算异常…') : '没有符合条件的记录。';
     const count = !directory && valid && !period && !findingError ?
       '正在读取…' : '共 ' + format.format(result?.total ?? items.length) + (directory?' 人':' 条');
     let lastUnit;
@@ -563,7 +677,11 @@ function init(root) {
         td(row,member.hours==null ? '' : format.format(member.hours),'').className = 'campus-numeric';
       } else {
         td(row,member.student.college);
-        td(row,item.label);
+        const title=td(row,item.label);
+        if(focused){
+          const selected=item.records.filter(r=>reviewMatch(r.project,scope));
+          title.append(node('small','筛中 '+selected.length+' 笔 · '+format.format(sum(selected))+' 小时','vm-selected-hours'));
+        }
         const amount=td(row,node('strong',format.format(item.hours)+' 小时'),'');
         amount.className='vm-excess';
         amount.append(node('small','超出 '+format.format(item.hours-limits[view])+' 小时'));

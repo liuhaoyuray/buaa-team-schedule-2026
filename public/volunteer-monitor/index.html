@@ -8,8 +8,8 @@
   <title>北航志愿服务数据中心</title>
   <link rel="stylesheet" href="../students/directory-ui.css">
   <link rel="icon" href="brand-buaa.png" type="image/png">
-  <link rel="stylesheet" href="monitor.css?v=19">
-  <script type="module" src="app.mjs?v=24"></script>
+  <link rel="stylesheet" href="monitor.css?v=20">
+  <script type="module" src="app.mjs?v=25"></script>
 <!--GLASS-START--><link rel="stylesheet" href="../theme/fonts/workspace-fonts-v2.css"><link rel="stylesheet" href="../theme/workspace-glass.css?v=6"><!--GLASS-END--></head>
 <body class="monitor-page">
   <main>
@@ -73,13 +73,23 @@
       <label data-vm-directory>培养层次<select id="vm-stage"><option value="">全部层次</option></select></label>
       <label data-vm-directory>入学年级<select id="vm-grade"><option value="">全部年级</option></select></label>
     </div>
+    <div class="vm-filters" id="vm-finding-filters" hidden>
+      <label>活动归属<select id="vm-finding-area"><option value="">全部归属</option><option value="inside">校内</option><option value="outside">校外</option></select></label>
+      <label>立项单位<select id="vm-finding-org"><option value="">全部单位</option><option value="__uncertain">单位存疑或不确定</option></select></label>
+      <button type="button" id="vm-finding-reset">清除归属筛选</button>
+    </div>
   </section>
   <section id="vm-results" class="card campus-surface vm-results" aria-label="监控结果">
     <div class="vm-table-heading">
       <span id="vm-count" role="status" aria-live="polite"></span>
       <span class="campus-sort" data-vm-directory>系号升序 · 本科 → 硕士 → 博士 · 高年级在前 · 同年级学号升序</span>
+      <div id="vm-downloads" hidden>
+        <button type="button" id="vm-export" class="primary" disabled>导出 Excel</button>
+        <button type="button" id="vm-split-export" disabled title="每个学院一份独立的 Excel，打包为 ZIP">按学院分包</button>
+      </div>
       <label>每页 <select id="vm-page-size" class="campus-field"><option>25</option><option selected>50</option><option>100</option><option>200</option></select></label>
     </div>
+    <p id="vm-export-status" role="status" aria-live="polite"></p>
     <p class="muted vm-rule" id="vm-rule"></p>
     <div class="vm-table campus-table" id="vm-table" tabindex="0" aria-label="学生志愿时长结果"><table><thead id="vm-head"></thead><tbody id="vm-rows"></tbody></table></div>
     <p class="muted vm-empty" id="vm-empty" hidden></p>

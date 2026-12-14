@@ -5,7 +5,7 @@ export function dashboardClient(get) {
     const abort=new AbortController();
     const cancel=()=>abort.abort();
     signal?.addEventListener('abort',cancel,{once:true});
-    const timeout=setTimeout(cancel,retryRead ? 12000 : 24000);
+    const timeout=setTimeout(cancel,params.reviewExport?90000:retryRead ? 12000 : 24000);
     try {
       const response=await fetch('/vm-api/'+op,{
         method:'POST',priority:'high',credentials:'omit',cache:'no-store',redirect:'error',
@@ -18,6 +18,7 @@ export function dashboardClient(get) {
         location.reload();
         throw Error('登录已过期，请重新打开。');
       }
+      if(response.status===409&&params.reviewExport)throw Error('数据已更新，请刷新筛选结果后重新导出。');
       if(response.status===429)throw Error('请求较多，请稍后再试。');
       if(!response.ok)throw Error('服务暂时不可用，请重试。');
       if(op==='login'){get('step').textContent='正在接收统计和学生名单…';get('progress').value=2;}
@@ -49,6 +50,11 @@ export function dashboardClient(get) {
     const data={q:get('search').value,view,limits,page,size:Number(get('page-size').value),
       college:get('college').value,stage:get('stage').value,grade:get('grade').value,
       start:get('start').value,end:get('end').value};
+    if(view==='activity'||view==='day'){
+      data.area=get('finding-area').value;
+      data.org=get('finding-org').value;
+      data.units=get('finding-org').options.length<3;
+    }
     const begin=async()=>{
       controller=new AbortController();
       label.textContent=({activity:'正在统计活动时长…',day:'正在统计单日时长…',catalog:'正在查询活动台账…',changes:'正在读取最近变化…'})[view]||'正在查询学生…';
@@ -59,6 +65,8 @@ export function dashboardClient(get) {
         const result=await post('list',data,controller.signal);
         if(seq!==sequence)return;
         busy.hidden=true;
+        if(data.units&&result.units)result.orgChoices=result.units;
+        result.query={...data,units:false};
         onReady(result);
       }catch(error){
         if(seq!==sequence)return;
