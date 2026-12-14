@@ -1,12 +1,13 @@
 // ==UserScript==
 // @name         志愿北京 · 批量录入助手
 // @namespace    buaa-volunteer-tools
-// @version      0.22.0
+// @version      0.23.0
 // @description  添加志愿者、录入时长、采集个人明细与活动台账。
 // @match        https://www.bv2008.cn/*
 // @match        https://bv2008.cn/*
 // @match        https://test1.bv2008.cn/*
 // @match        https://liuhaoyuray.github.io/buaa-team-schedule-2026/volunteer-monitor/*
+// @match        https://buaavolunteer.cpolar.top/volunteer-monitor/publish.html*
 // @homepageURL  https://liuhaoyuray.github.io/buaa-team-schedule-2026/bv2008-members.html
 // @updateURL    https://liuhaoyuray.github.io/buaa-team-schedule-2026/bv2008-batch-helper.meta.js
 // @downloadURL  https://liuhaoyuray.github.io/buaa-team-schedule-2026/bv2008-batch-helper.user.js
@@ -977,10 +978,11 @@ const monitorTransferPrefix = 'buaa-monitor-publish-draft-v1:';
 const monitorTransferKey = id => monitorTransferPrefix+id;
 const monitorTransferExpiry = key => Number(key.slice(monitorTransferPrefix.length).split('-')[0]);
 const validMonitorTransfer = id => /^\d{13}-[0-9a-f-]{36}$/.test(id || '');
-const monitorPublishPage = 'https://liuhaoyuray.github.io/buaa-team-schedule-2026/volunteer-monitor/publish.html';
+const monitorPublishPage = 'https://buaavolunteer.cpolar.top/volunteer-monitor/publish.html';
+const originalPublishPage = 'https://liuhaoyuray.github.io/buaa-team-schedule-2026/volunteer-monitor/publish.html';
 
 function openVolunteerMonitorBridge() {
-  if (location.href.split(/[?#]/)[0] === monitorPublishPage && window.top === window.self) {
+  if ([monitorPublishPage,originalPublishPage].includes(location.href.split(/[?#]/)[0]) && window.top === window.self) {
     document.addEventListener('buaa-monitor-publish-request', async event => {
       let message;
       try { message = JSON.parse(event.detail); } catch { return; }
@@ -1038,7 +1040,7 @@ function openVolunteerMonitorBridge() {
   });
 }
 
-if (location.hostname === 'liuhaoyuray.github.io') {
+if (location.hostname === 'liuhaoyuray.github.io' || location.hostname === 'buaavolunteer.cpolar.top') {
   openVolunteerMonitorBridge();
   return;
 }
@@ -6531,7 +6533,7 @@ function createProjectCollector(ExcelJS) {
 
 (() => {
   if (document.getElementById('buaa-volunteer-batch-panel')) return;
-  const version = "0.22.0";
+  const version = "0.23.0";
   const host = document.createElement('div');
   host.id = 'buaa-volunteer-batch-panel';
   host.style.cssText = 'position:fixed;right:14px;top:68px;z-index:2147483000;max-width:calc(100vw - 28px)';

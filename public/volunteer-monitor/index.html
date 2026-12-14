@@ -8,8 +8,8 @@
   <title>学生志愿时长监控</title>
   <link rel="stylesheet" href="../students/directory-ui.css">
   <link rel="icon" href="brand-buaa.png" type="image/png">
-  <link rel="stylesheet" href="monitor.css?v=14">
-  <script type="module" src="app.mjs?v=18"></script>
+  <link rel="stylesheet" href="monitor.css?v=15">
+  <script type="module" src="app.mjs?v=19"></script>
 <!--GLASS-START--><link rel="stylesheet" href="../theme/fonts/workspace-fonts-v2.css"><link rel="stylesheet" href="../theme/workspace-glass.css?v=5"><!--GLASS-END--></head>
 <body class="monitor-page">
   <main>
@@ -19,14 +19,20 @@
     </header>
     <section id="volunteer-monitorView" class="campus-workspace" data-platform-theme="standalone" aria-labelledby="vm-page-title">
   <section id="vm-access" class="card campus-surface vm-access" aria-label="看板访问验证">
+    <div id="vm-loader" class="vm-loading" role="status" aria-live="polite">
+      <span id="vm-step">正在准备看板…</span>
+      <progress id="vm-progress" max="4" aria-label="打开看板进度"></progress>
+      <a id="vm-reload" href="./">重新加载</a>
+    </div>
     <form id="vm-access-form">
       <label for="vm-password">访问密码</label>
       <input id="vm-password" type="password" autocomplete="current-password" required>
-      <button id="vm-unlock" class="primary" type="submit">打开看板</button>
+      <button id="vm-unlock" disabled class="primary" type="submit">打开看板</button>
     </form>
     <p id="vm-access-status" class="muted" role="status"></p>
   </section>
   <div id="vm-content" hidden>
+  <div class="vm-loading vm-query" id="vm-busy" role="status" hidden><span id="vm-busy-label"></span><progress aria-label="读取结果"></progress><button type="button" id="vm-retry" hidden>重试</button></div>
   <section class="card campus-surface vm-controls" aria-label="统计条件">
     <div id="vm-source" class="vm-source workspace-lens-host"><div><h2>全校志愿时长总览</h2><p id="vm-status" class="muted" role="status">正在读取已发布数据…</p></div></div>
     <dl id="vm-overview" class="vm-summary vm-overview" aria-label="全校在校生累计统计">

@@ -135,9 +135,9 @@ export function setupAnnualDashboard(panel,key,defaultYear) {
     if (!interval || document.hidden || request) return;
     if (!payload) status.textContent = '正在读取年度汇总…';
     retry.hidden = true;
-    request = readMonitorData(import.meta.url,annualFile,key,{
+    request = (typeof key==='function' ? key() : readMonitorData(import.meta.url,annualFile,key,{
       cache:'no-cache',signal:AbortSignal.timeout(15000),
-    }).then(value=>{
+    })).then(value=>{
       if (value.version!==1 || !Array.isArray(value.units) || !value.years ||
           !Object.keys(value.years).length) throw Error('年度汇总格式异常。');
       status.textContent = '';

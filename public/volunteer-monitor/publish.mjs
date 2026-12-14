@@ -5,7 +5,7 @@ import { clearDeviceToken, readDeviceToken, rememberDeviceToken, unlockDeviceTok
 import { publishGroup } from './publish-model.mjs';
 
 const field = id => document.getElementById(id);
-const notice = text => { field('status').textContent = text; };
+const notice = text => { field('status').textContent = lab ? text.replaceAll('令牌','密钥') : text; };
 const sleep = ms => new Promise(resolve=>setTimeout(resolve,ms));
 const tokenField = field('token');
 const passwordField = field('password');
@@ -17,6 +17,41 @@ const request = location.hash.slice(1);
 const automatic = request.startsWith('auto-');
 const id = automatic ? request.slice(5) : request;
 const cancelWait = field('cancel-wait');
+const lab = location.origin==='https://buaavolunteer.cpolar.top';
+if(lab){
+  field('token-label').textContent='实验室同步密钥';
+  field('remember-option').lastChild.textContent=' 同步成功后在此浏览器记住密钥';
+  forget.textContent='清除本机密钥';
+  field('token-help').textContent='首次使用请填入专用同步密钥。勾选下方选项后，这台设备下次只需输入看板密码。';
+  remember.checked=true;
+}
+async function labRequest(op,token,value) {
+  if(!/^buaa-[A-Za-z0-9_-]{43}$/.test(token))throw Error('请使用实验室专用同步密钥。');
+  const compressed=value instanceof Blob;
+  const response=await fetch('/vm-api/'+op,{
+    method:'POST',redirect:'error',credentials:'omit',cache:'no-store',
+    headers:{'X-Buaa':'monitor-v1','Authorization':'Bearer '+token,
+      'Content-Type':compressed?'application/octet-stream':'application/json'},
+    body:compressed?value:JSON.stringify(value),signal:AbortSignal.timeout(compressed?240000:45000)
+  });
+  if(!response.ok)throw Error(({401:'看板密码不正确。',403:'同步密钥不正确。',409:'另一批数据正在入库，请稍后重试。',413:'批次过大，请分批同步。'})[response.status]||'暂时无法连接实验室服务，请稍后重试。');
+  return response.json();
+}
+async function sendToLab(batch,password,token){
+  notice('正在验证同步权限…');
+  await labRequest('check',token,{password});
+  notice('正在压缩并上传本批数据…');
+  const body=await new Response(new Blob([JSON.stringify(batch)]).stream().pipeThrough(new CompressionStream('gzip'))).blob();
+  const {job}=await labRequest('batch',token,body);
+  notice('上传完成，正在核对学生并更新统计…');
+  for(let i=0;i<180;i++){
+    await sleep(3000);
+    const status=await labRequest('job',token,{job});
+    if(status.state==='done')return status.result;
+    if(status.state==='error')throw Error('批次未通过校验，原有看板数据已保留。');
+  }
+  throw Error('入库尚未确认，请稍后重新提交同一批次。');
+}
 
 function transfer(type) {
   return new Promise(resolve=>{
@@ -166,7 +201,7 @@ async function openPublisher() {
     let token = tokenField.value.trim();
     const shouldRemember = !saved && !field('remember-option').hidden && remember.checked;
     if (!saved && (!token || /\s/.test(token))) {
-      notice('请输入完整的 GitHub 仓库写入令牌。');
+      notice(lab?'请输入实验室同步密钥。':'请输入完整的 GitHub 仓库写入令牌。');
       return;
     }
     submit.disabled = passwordField.disabled = tokenField.disabled = remember.disabled = forget.disabled = true;
@@ -184,11 +219,12 @@ async function openPublisher() {
           throw Error('无法解锁本机令牌，请核对看板密码。若看板密码已更改，可清除旧令牌后重新保存。');
         }
       }
-      const github = monitorGitHubRequest(token);
+      const github = lab ? null : monitorGitHubRequest(token);
       let readyBatch = batch;
       if (automatic) {
-        notice('正在验证看板密码和 GitHub 写入权限…');
-        await authorizeBeforeCollection(password,github);
+        notice('正在验证看板密码和写入权限…');
+        if(lab)await labRequest('check',token,{password});
+        else await authorizeBeforeCollection(password,github);
         if (!readyBatch) {
           field('credentials').hidden = true;
           passwordField.value = tokenField.value = '';
@@ -203,8 +239,9 @@ async function openPublisher() {
       }
       const projects = readyBatch.kind===projectCatalogKind;
       const publish = projects ? publishProjectCatalog : publishMonitorBatch;
-      const result = await publish({batch:readyBatch,password,github,progress:notice});
+      const result = lab ? await sendToLab(readyBatch,password,token) : await publish({batch:readyBatch,password,github,progress:notice});
       const details = projects ? '' : publishSummary(result.stats);
+      if(lab && !result.capturedAt && shouldRemember){await rememberDeviceToken(password,token);saved=true;showDeviceToken(true);}
       if (!result.capturedAt) {
         notice('本次没有可更新的记录'+details+'。');
         if (automatic) {
@@ -230,7 +267,8 @@ async function openPublisher() {
       const summary = projects ? result.changed+' 个活动' : result.stats.updated+' 人'+details;
       notice('已提交 '+summary+'，正在等待监控平台发布…');
       void transfer('clear');
-      await checkDeployment(result.capturedAt,result.key,summary,projects);
+      if(lab)notice('已同步到实验室看板 · '+summary);
+      else await checkDeployment(result.capturedAt,result.key,summary,projects);
     } catch (error) {
       const cancelled = waiting?.signal.aborted || error.name==='AbortError';
       field('credentials').hidden = Boolean(cancelled);
