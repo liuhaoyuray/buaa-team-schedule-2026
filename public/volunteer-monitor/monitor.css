@@ -161,9 +161,8 @@
 #volunteer-monitorView .vm-month{border-radius:5px;box-shadow:none;padding:0}
 #volunteer-monitorView .vm-month[aria-pressed=true]{background:#daeaf7}
 .vm-bar-pair{display:flex;align-items:flex-end;justify-content:center;gap:2px;height:100%;border-bottom:1px solid #bdd3e6}
-.vm-bar-pair>span{width:37%;border-radius:5px 5px 1px 1px}
+.vm-bar-pair>span{width:60%;border-radius:5px 5px 1px 1px}
 .vm-bar-pair .current,.vm-this::before{background:#2078c5}
-.vm-bar-pair .previous,.vm-last::before{background:#a6c7df}
 #vm-annual-legend{display:flex;gap:16px;margin:4px 0 10px}
 #vm-annual-legend span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px}
 #vm-annual-bands{display:grid;gap:16px;margin:24px 0}
@@ -184,3 +183,6 @@
 #volunteer-monitorView .vm-analysis section{padding:12px}
 .vm-band{grid-template-columns:84px 1fr 64px 45px;font-size:12px}
 }
+
+#vm-annual-scope-note{padding:12px 16px;color:#70420a;background:#fff5db;border-radius:12px;line-height:1.65}
+@media(min-width:700px){#volunteer-monitorView .vm-history #vm-annual-stats,#volunteer-monitorView .vm-history #vm-annual-hoststats{grid-template-columns:repeat(3,minmax(0,1fr))}}

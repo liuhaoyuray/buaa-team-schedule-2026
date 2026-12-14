@@ -78,7 +78,7 @@ function init(root) {
       for(const row of records){
         const item=node('li');
         item.append(row.date+' · ',activityTitle(row)||'—',' · '+format.format(row.hours)+' 小时');
-        if(row.project)item.append(' · '+row.project.organization+(row.project.method==='name-date'?'（推定）':''));
+        if(row.project)item.append(' · '+row.project.organization+(row.project.method==='name-date'?'（按全名和日期推定）':''));
         list.append(item);
       }
       details.append(list);
@@ -202,7 +202,7 @@ function init(root) {
         get('project-status').textContent = '这项活动的编号已核实，台账中暂未找到详情。';
         return;
       }
-      get('project-status').textContent = record.method==='name-date'?'历史记录没有活动 ID。以下项目按活动全名和参与日期唯一匹配，仅供复核。':'';
+      get('project-status').textContent = record.method==='name-date'?'明细没有活动 ID。以下项目按活动全名和参与日期唯一匹配，立项单位尚未核实，仅供复核。':'';
       get('project-title').textContent = project.name;
       profileFields(get('project-fields'),[
         ['活动 ID',project.id],['立项单位',project.organization],['状态',project.status],
@@ -234,7 +234,11 @@ function init(root) {
       td(row,record.date);
       td(row,activityTitle(record));
       const unit=td(row,record.project?.organization,'');
-      if(record.project?.method==='name-date')unit.append(node('small','推定','vm-inferred'));
+      if(record.project?.method==='name-date'){
+        const badge=node('small','推定','vm-inferred');
+        badge.title='明细没有活动 ID，台账中只有一个同名活动的服务日期吻合。立项单位尚未核实。';
+        unit.append(badge);
+      }
       td(row,format.format(record.hours));td(row,record.notes);
       return row;
     }));
@@ -388,7 +392,7 @@ function init(root) {
       if (annualController) annualController.open();
       else if (!annualModule && accessKey) {
         get('annual-status').textContent = '正在读取年度汇总…';
-        annualModule = import('./annual.mjs?v=3').then(({setupAnnualDashboard})=>{
+        annualModule = import('./annual.mjs?v=4').then(({setupAnnualDashboard})=>{
           annualController = setupAnnualDashboard(get('annual'),service?()=>service.post('annual'):accessKey,yearNow,annualProjectsFor,showProject);
           if (view==='annual') annualController.open();
         }).catch(()=>{

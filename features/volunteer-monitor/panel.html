@@ -86,12 +86,13 @@
         <div class="vm-filters vm-annual-filters">
           <label>统计年份<select id="vm-annual-year"></select></label>
           <label>单位类型<select id="vm-annual-kind"><option value="">全部单位</option><option>学院及其他单位</option><option>书院</option></select></label>
-          <label>学院／书院<select id="vm-annual-unit"></select></label>
+          <label><span id="vm-annual-unit-label">学院／书院</span><select id="vm-annual-unit"></select></label>
         </div>
         <div class="vm-annual-switch" role="group" aria-label="年度看板内容">
           <button type="button" id="vm-annual-participate" aria-pressed="true">学生参与</button>
           <button type="button" id="vm-annual-host" aria-pressed="false">立项活动</button>
         </div>
+        <p id="vm-annual-scope-note" role="note" hidden></p>
         <div id="vm-annual-part">
           <dl id="vm-annual-stats" class="vm-summary vm-overview"></dl>
           <p id="vm-annual-basis" class="muted vm-annual-note"></p>
@@ -127,12 +128,11 @@
           <option value="participation" selected>参与率降序</option><option value="hours">总时长降序</option>
           <option value="average">全体生均降序</option><option value="per">参与者人均降序</option>
           <option value="regular">持续参与比例降序</option><option value="projects">立项活动数降序</option>
-          <option value="growth">参与率同比增幅降序</option>
         </select></label>
       </div>
       <p class="muted vm-annual-note" id="vm-annual-benchmark"></p>
       <div class="vm-table campus-table" tabindex="0" aria-label="学院和书院统计">
-        <table><thead><tr><th scope="col" class="campus-name-column">单位</th><th>参与率</th><th>同比变化</th><th>参与人数</th><th>在校生</th><th>总时长</th><th>全体生均</th><th>参与者人均</th><th>持续参与比例</th><th>立项活动</th><th>已注册</th><th>明细覆盖率</th></tr></thead>
+        <table><thead><tr><th scope="col" class="campus-name-column">单位</th><th>参与率</th><th>与全校参与率之差</th><th>参与人数</th><th>在校生</th><th>总时长</th><th>全体生均</th><th>参与者人均</th><th>持续参与比例</th><th>立项活动</th><th>已注册</th><th>明细覆盖率</th></tr></thead>
           <tbody id="vm-annual-rows"></tbody></table>
       </div>
     </section>

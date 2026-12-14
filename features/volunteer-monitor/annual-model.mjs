@@ -33,15 +33,12 @@ export function buildAnnualDashboard({roster,departments,registration,index,reco
     if (uid) result.collected++;
   }
   const asOf = chinaDate(index.capturedAt);
-  const priorYear=String(Number(asOf.slice(0,4))-1);
-  const prior={};
   const years = new Map([[asOf.slice(0,4),new Map()]]);
   for (const [uid,rows] of records) {
     const member = byVolunteer.get(uid);
     if (!member) continue;
     const participation = new Map();
     const events = new Set();
-    const previousMonths=new Array(12).fill(0);
     for (const [name,date,hours] of rows) {
       if (!Number.isFinite(hours) || hours<=0) continue;
       const day = dayKey(date);
@@ -50,15 +47,9 @@ export function buildAnnualDashboard({roster,departments,registration,index,reco
       const month = Number(day.slice(5,7))-1;
       if (!participation.has(year)) participation.set(year,new Array(12).fill(0));
       participation.get(year)[month] += hours;
-      if(year===priorYear && day.slice(5)<=asOf.slice(5))previousMonths[month]+=hours;
       if (year==='2026') {
         eventRules.forEach(([,pattern],i)=>{if (pattern.test(name)) events.add(i);});
       }
-    }
-    if(previousMonths.some(Boolean)){
-      const group=prior[member.profile.unit] ||= emptyAnnualActivity();
-      group.people++;
-      previousMonths.forEach((h,i)=>{if(h){group.hours+=h;group.months[i][0]+=h;group.months[i][1]++;}});
     }
     for (const [year,months] of participation) {
       if (!years.has(year)) years.set(year,new Map());
@@ -84,14 +75,17 @@ export function buildAnnualDashboard({roster,departments,registration,index,reco
     }
   }
   return {
-    version:1,asOf,prior,capturedAt:index.capturedAt,schoolDate:roster.date,
+    version:1,asOf,capturedAt:index.capturedAt,schoolDate:roster.date,
     hasRegistration:Boolean(registration),units:[...units.values()],
     years:Object.fromEntries([...years].map(([year,groups])=>[year,Object.fromEntries(groups)])),
   };
 }
 
-// Compare the current partial year with the same cut-off last year.
-// Students are always grouped by their current school, never by the host.
+// The directory only describes student affiliations in its own year.
+export function hasYearRoster(annual,year) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(annual.schoolDate||'') && annual.schoolDate.slice(0,4)===String(year);
+}
+
 export function projectUnit(project,units) {
   if(project.scope==='own')return 'central';
   const org=project.organization.replace(/^(北京航空航天大学|北航)/,'');
@@ -143,7 +137,7 @@ export function annualProjects(annual,projects,records,students,resolve) {
       if(!seen.has(uid)){
         seen.add(uid);
         row[2]++;
-        if(unit!==row[1]&&row[1]!=='other'&&row[1]!=='central')row[4]++;
+        if(hasYearRoster(annual,year)&&unit!==row[1]&&row[1]!=='other'&&row[1]!=='central')row[4]++;
       }
     }
   }
