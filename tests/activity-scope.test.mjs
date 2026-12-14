@@ -45,3 +45,26 @@ test('本级与二级的存疑候选算校内，不分配项目或单位时长�
   assert.equal(ann.hosts[2026]['01'].people,0);
   assert.ok(entries[2026].every(row=>row[3]===0));
 });
+
+test('复核绑定个人、日期、原名和时长，保留官方编号优先级',()=>{
+  const r={uid:'a',day:'2026-04-03',title:'图书资料整理',hours:8,projectId:p.id,organization:p.organization};
+  const lookup=activityResolver([p,s],[r,{...r,uid:'b',title:p.name,external:true}]);
+  const record=lookup('',r.title,r.day,8,'a');
+  assert.equal(record.id,p.id);
+  assert.equal(record.rule,'H');
+  assert.equal(record.method,'inferred');
+  assert.equal(lookup('',r.title,r.day,8,'z'),null);
+  assert.equal(lookup('',r.title,r.day,7,'a'),null);
+  assert.equal(lookup('',r.title,'2026-04-02',8,'a'),null);
+  assert.equal(lookup('',p.name,r.day,8,'b'),null);
+  assert.equal(lookup(s.id,r.title,r.day,8,'a').id,s.id);
+  assert.equal(lookup(s.id,p.name,r.day,8,'b').method,'id');
+  assert.equal(activityResolver([{...p,organization:'新单位'}],[r])('',r.title,r.day,8,'a'),null);
+});
+test('后续同步活动台账时保留已有复核结果，不接受上传批次覆盖决定',async()=>{
+  const {mergeProjectCatalog,projectCatalogKind,projectCatalogGroup}=await import('../features/volunteer-monitor/project-catalog.mjs');
+  const reviews=[{uid:'a',external:true}];
+  const batch={kind:projectCatalogKind,group:projectCatalogGroup,projects:[{...p,status:'已结项'}],reviews:[]};
+  const result=mergeProjectCatalog({version:1,projects:[],reviews},batch);
+  assert.deepEqual(result.catalog.reviews,reviews);
+});

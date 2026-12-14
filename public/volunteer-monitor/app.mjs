@@ -1,4 +1,4 @@
-import {activityResolver,onCampus,linkReason} from './activity-scope.mjs?v=1';
+import {activityResolver,onCampus,linkReason} from './activity-scope.mjs?v=2';
 import {dashboardClient} from './server-client.mjs?v=2';
 import {chinaDate, dayKey, sharedRecord, recordRange, defaultMonitorLimits, ageFromSchoolBirthDate} from './shared-model.mjs?v=4';
 import {decryptMonitorData, monitorDataBytes, monitorDataKey, readMonitorData} from './access.mjs?v=2';
@@ -78,7 +78,7 @@ function init(root) {
   function unitText(link){
     return link?.candidates?.join(' ／ ')||link?.organization||'';
   }
-  function recordsDetails(records) {
+  function recordsDetails(records,uid) {
     const details = node('details');
     details.append(node('summary','查看 ' + records.length + ' 条'));
     details.addEventListener('toggle',async function showRecords() {
@@ -90,7 +90,7 @@ function init(root) {
       }
       const list = node('ul',null,'vm-detail');
       for(const row of records){
-        if(catalog)row.project=catalog.resolve(row.activityId,row.name,row.date);
+        if(catalog)row.project=catalog.resolve(row.activityId,row.name,row.date,row.hours,uid);
         const item=node('li');
         item.append(row.date+' · ',activityTitle(row)||'—',' · '+format.format(row.hours)+' 小时');
         if(service||catalog){
@@ -163,7 +163,7 @@ function init(root) {
       }).then(catalog=>{
         if (catalog.version!==1 || !Array.isArray(catalog.projects)) throw Error('活动台账格式异常。');
         const map=new Map(catalog.projects.map(row=>[row.id,row]));
-        map.resolve=activityResolver(catalog.projects);
+        map.resolve=activityResolver(catalog.projects,catalog.reviews);
         return map;
       });
       projectCatalogRequest = {pending,at:Date.now()};
@@ -357,7 +357,7 @@ function init(root) {
       student = {...member,records};
       if(!service)void readProjects().then(map=>{
         if(request!==studentRequest)return;
-        for(const row of records)row.project=map.resolve(row.activityId,row.name,row.normalizedDate);
+        for(const row of records)row.project=map.resolve(row.activityId,row.name,row.normalizedDate,row.hours,member.uid);
         student.scopeReady=true;
         renderStudent();
       }).catch(()=>{if(request===studentRequest){student.scopeError=true;renderStudent();}});
@@ -494,7 +494,7 @@ function init(root) {
         td(row,member.hours==null ? '' : format.format(member.hours),'').className = 'campus-numeric';
       } else {
         td(row,member.student.college);
-        td(row,item.label);td(row,format.format(item.hours)+' 小时');td(row,recordsDetails(item.records));
+        td(row,item.label);td(row,format.format(item.hours)+' 小时');td(row,recordsDetails(item.records,member.uid));
       }
       return row;
     },count,empty,result?.total);

@@ -4,7 +4,7 @@ import { monitorChunkNames, planVolunteerMonitorView } from './view-model.mjs?v=
 import { packMonitorRecords } from './record-files.mjs?v=1';
 import { yearlyFindingFiles } from './findings-model.mjs?v=1';
 import { annualFile } from './annual-model.mjs?v=1';
-import { mergeProjectCatalog,projectCatalogFile } from './project-catalog.mjs?v=3';
+import { mergeProjectCatalog,projectCatalogFile } from './project-catalog.mjs?v=5';
 
 const repository = 'https://api.github.com/repos/liuhaoyuray/buaa-team-schedule-2026';
 const archivePath = '.sync/volunteer-monitor-snapshot.bin';

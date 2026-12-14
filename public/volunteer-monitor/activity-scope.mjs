@@ -13,7 +13,14 @@ function distance(p,day){
 
 // A missing link is external under the union's reporting definition.
 // Never replace a supplied ID, assign a disputed project or change source records.
-export function activityResolver(projects){
+export function activityResolver(projects,reviews=[]){
+  // These decisions belong to individual source rows, never to all records with a similar title.
+  const byMember=new Map();
+  for(const review of reviews){
+    if(!review.uid)continue;
+    if(!byMember.has(review.uid))byMember.set(review.uid,[]);
+    byMember.get(review.uid).push(review);
+  }
   const strict=projectResolver(projects);
   const exact=new Map(),formatted=new Map();
   for(const item of projects){
@@ -34,10 +41,20 @@ export function activityResolver(projects){
     return {method:'uncertain',rule,candidates,gap,
       campus:rule==='G'||rows.some(p=>p.scope==='junior'||p.scope==='own')};
   };
-  return (id,title,date)=>{
+  return (id,title,date,hours,uid)=>{
     const day=dayKey(date);
+    if(id||!day)return strict(id,title,day);
+    const review=byMember.get(uid)?.find(r=>r.day===day&&r.hours===hours&&r.title===title);
+    if(review){
+      if(review.external)return null;
+      const p=strict(review.projectId,title,day);
+      if(p&&p.organization===review.organization&&p.serviceStart?.slice(0,10)<=day&&day<=p.serviceEnd?.slice(0,10)){
+        return {...p,method:'inferred',rule:'H'};
+      }
+      return null;
+    }
     const hit=strict(id,title,day);
-    if(hit||id||!day)return hit;
+    if(hit)return hit;
     const name=norm(title);
     if(!name||/[*＊]/.test(name))return null;
     const rows=exact.get(name);
@@ -67,6 +84,7 @@ export function linkReason(link){
     case 'C':case 'D':return '台账中只有一个同名项目，参与日期与服务期相差 '+link.gap+' 天';
     case 'E':return '同名项目的服务期相差 '+link.gap+' 天，单位仅供参考';
     case 'F':return '多个同名项目的日期均不吻合，最近相差 '+link.gap+' 天';
+    case 'H':return '经复核，参与日期吻合，原活动名称与台账名称相差一个字';
     case 'G':return '同名同期项目涉及多个立项单位，无法确定具体单位';
     default:return link.method==='id'?'按官网活动 ID 确认':'明细没有活动 ID，按活动全名和参与日期唯一匹配';
   }

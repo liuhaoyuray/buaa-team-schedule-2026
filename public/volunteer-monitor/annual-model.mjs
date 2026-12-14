@@ -1,4 +1,4 @@
-import {onCampus} from './activity-scope.mjs?v=1';
+import {onCampus} from './activity-scope.mjs?v=2';
 import {buildMonitorDirectory} from './directory.mjs?v=5';
 import {chinaDate,dayKey} from './shared-model.mjs?v=4';
 
@@ -129,7 +129,7 @@ export function annualProjects(annual,projects,records,students,resolve) {
       if(!(hours>0))continue;
       const day=dayKey(date);
       if(!day||day>limit)continue;
-      const link=resolve(id,name,day);
+      const link=resolve(id,name,day,hours,uid);
       const year=day.slice(0,4);
       const group=annual.years[year]?.[unit];
       if(group){

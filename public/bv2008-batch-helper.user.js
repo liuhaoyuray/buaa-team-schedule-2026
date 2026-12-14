@@ -1007,7 +1007,8 @@ function mergeProjectCatalog(previous,batch,now = new Date()) {
     changed++;
   }
   const publishedAt = new Date(Math.max(+now,(Date.parse(previous?.publishedAt) || 0)+1)).toISOString();
-  return {changed, catalog:{version:1,publishedAt,projects:[...existing.values()]}};
+  return {changed, catalog:{version:1,publishedAt,projects:[...existing.values()],
+    ...(previous?.reviews?.length?{reviews:previous.reviews}:{})}};
 }
 
 const validateMonitorSchool = (() => {
