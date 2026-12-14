@@ -1,5 +1,5 @@
 import {readMonitorData} from './access.mjs?v=2';
-import {annualEvents,annualFile,emptyAnnualActivity,projectUnit,hasYearRoster} from './annual-model.mjs?v=3';
+import {annualEvents,annualFile,emptyAnnualActivity,projectUnit,hasYearRoster} from './annual-model.mjs?v=4';
 
 const countFormat = new Intl.NumberFormat('zh-CN',{maximumFractionDigits:2});
 const percentFormat = new Intl.NumberFormat('zh-CN',{style:'percent',maximumFractionDigits:1});
@@ -185,18 +185,18 @@ export function setupAnnualDashboard(panel,key,defaultYear,readProjects,openProj
   function renderHosts(current){
     const hosts=Object.entries(payload.hosts?.[year.value]||{}).filter(([id])=>hostAllowed(id))
       .map(([id,stats])=>({id,...stats})).sort((a,b)=>b.hours-a.hours||b.count-a.count);
-    const sum=k=>hosts.reduce((s,g)=>s+g[k],0);
+    const sum=k=>hosts.reduce((s,g)=>s+(g[k]||0),0);
     const campus=hosts.filter(g=>!['central','other'].includes(g.id));
     const cross=campus.reduce((s,g)=>s+g.external,0);
     const people=campus.reduce((s,g)=>s+g.people,0);
     get('hoststats').replaceChildren(
       stat('年度服务项目',fmt(sum('count')),'按服务期与当年相交','项'),
       stat('关联参与人次',fmt(sum('people')),'每人每个项目计一次'),
-      stat('关联服务时长',fmt(sum('hours')),'含名称与日期推定','小时'),
+      stat('关联服务时长',fmt(sum('hours')),'含推定单位的时长','小时'),
       ...current?[stat('跨院参与人次',fmt(cross),'占院级活动人次 '+pc(cross,people))]:[]);
-    get('hostnote').textContent='按立项团体归属统计，跨年项目在各服务年份列出。只统计已关联的在校生明细，按官网 ID 确认 '+fmt(sum('verified'))+' 小时，按活动全名和参与日期唯一匹配、未经 ID 确认 '+fmt(sum('hours')-sum('verified'))+' 小时。';
+    get('hostnote').textContent='按立项单位统计，存疑和单位不确定的记录不分配给任何单位。官网 ID 确认 '+fmt(sum('verified'))+' 小时，推定 '+fmt(sum('hours')-sum('verified'))+' 小时。仅归到单位的 '+fmt(sum('hostOnly'))+' 小时不计项目人次。';
     const table=element('table'),head=element('thead'),tr=element('tr'),body=element('tbody');
-    tr.append(...['立项归属','项目数','关联人次','关联时长',...(current?['跨院人次','跨院占比']:[])].map(t=>element('th',t)));
+    tr.append(...['立项归属','项目数','关联人次','关联时长','其中仅归到单位',...(current?['跨院人次','跨院占比']:[])].map(t=>element('th',t)));
     head.append(tr);table.append(head,body);
     for(const r of hosts){
       const row=element('tr'),cell=element('td',null,'campus-name-column');
@@ -205,7 +205,7 @@ export function setupAnnualDashboard(panel,key,defaultYear,readProjects,openProj
         const name=element('button',hostName(r.id),'campus-name-link');
         name.type='button';name.onclick=()=>select(r.id);cell.append(name);
       }else cell.textContent=hostName(r.id);
-      row.append(cell,...[fmt(r.count),fmt(r.people),fmt(r.hours),...current?[known?fmt(r.external):'—',known?pc(r.external,r.people):'—']:[]].map(t=>element('td',t,'campus-numeric')));
+      row.append(cell,...[fmt(r.count),fmt(r.people),fmt(r.hours),fmt(r.hostOnly||0),...current?[known?fmt(r.external):'—',known?pc(r.external,r.people):'—']:[]].map(t=>element('td',t,'campus-numeric')));
       body.append(row);
     }
     const wrap=element('div',null,'vm-table campus-table');
@@ -255,6 +255,23 @@ export function setupAnnualDashboard(panel,key,defaultYear,readProjects,openProj
       stat('有记录学生',fmt(total.people),'按正时长学生去重','人'),
       stat('有记录者人均',total.people?fmt(total.hours/total.people):'—','已记录时长 ÷ 有记录学生','小时'));
     get('basis').textContent=current?'按在校名录中的现归属统计，参与人数按正时长学生去重。已采集 '+fmt(total.collected)+' 人，明细覆盖率 '+pc(total.collected,total.count)+'。':'';
+    const split=get('split');
+    split.hidden=!payload.activityScope;
+    if(!split.hidden){
+      const line=element('div',null,'vm-split-line');
+      for(const [key,label] of [['inside','校内'],['outside','校外']]){
+        const item=element('div');
+        item.append(element('strong',label+' '+fmt(sum(key))+' 小时','vm-'+key),
+          element('span',pc(sum(key),total.hours)+' · '+fmt(sum(key+'Count'))+' 条'));
+        line.append(item);
+      }
+      const bar=element('div',null,'vm-split-bar');
+      const fill=element('div');
+      fill.style.width=ratio(sum('inside'),total.hours)*100+'%';
+      bar.append(fill);
+      bar.hidden=!total.hours;
+      split.replaceChildren(line,bar,element('p','按联合会本级、二级团体台账划分。校内含 '+fmt(sum('uncertain'))+' 小时存疑或单位不确定的记录，未匹配的计入校外。','vm-scope-hint'));
+    }
     months=total.months;
     draw();
     const bands=['不足 10 小时','10 至不足 20','20 至不足 50','50 至不足 100','100 小时及以上'];

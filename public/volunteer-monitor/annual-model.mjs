@@ -1,3 +1,4 @@
+import {onCampus} from './activity-scope.mjs?v=1';
 import {buildMonitorDirectory} from './directory.mjs?v=5';
 import {chinaDate,dayKey} from './shared-model.mjs?v=4';
 
@@ -102,7 +103,11 @@ export function projectUnit(project,units) {
 
 export function annualProjects(annual,projects,records,students,resolve) {
   const owners=new Map(students.filter(m=>m.uid).map(m=>[m.uid,m.profile.unit]));
-  const years={},metrics=new Map();
+  const years={},metrics=new Map(),byHost=[];
+  annual.activityScope=true;
+  for(const groups of Object.values(annual.years))for(const group of Object.values(groups)){
+    group.inside=group.outside=group.insideCount=group.outsideCount=group.uncertain=group.matchedHours=0;
+  }
   const limit=annual.asOf;
   for(const p of projects){
     const host=projectUnit(p,annual.units);
@@ -125,12 +130,24 @@ export function annualProjects(annual,projects,records,students,resolve) {
       const day=dayKey(date);
       if(!day||day>limit)continue;
       const link=resolve(id,name,day);
-      if(!link)continue;
       const year=day.slice(0,4);
       const group=annual.years[year]?.[unit];
-      if(group)group.matchedHours=(group.matchedHours||0)+hours;
+      if(group){
+        const key=onCampus(link)?'inside':'outside';
+        group[key]+=hours;group[key+'Count']++;
+        if(link?.method==='uncertain')group.uncertain+=hours;
+      }
+      if(!link||link.method==='uncertain')continue;
+      if(group)group.matchedHours+=hours;
       const hit=metrics.get(year+':'+link.id);
-      if(!hit)continue;
+      // An inferred host may be known even without a unique project in this service year.
+      if(!hit){
+        if(link.organization){
+          const host=projectUnit({organization:link.organization,scope:link.hostScope},annual.units);
+          byHost.push([year,host,hours]);
+        }
+        continue;
+      }
       const {seen,row}=hit;
       row[3]+=hours;
       if(link.method==='id')row[5]+=hours;
@@ -148,6 +165,12 @@ export function annualProjects(annual,projects,records,students,resolve) {
       const g=groups[host] ||= {count:0,people:0,hours:0,external:0,verified:0};
       g.count++;g.people+=people;g.hours+=hours;g.external+=external;g.verified+=verified;
     }
+  }
+  for(const [year,host,hours] of byHost){
+    const groups=annual.hosts[year] ||= {};
+    const g=groups[host] ||= {count:0,people:0,hours:0,external:0,verified:0};
+    g.hostOnly=(g.hostOnly||0)+hours;
+    g.hours+=hours;
   }
   return years;
 }
