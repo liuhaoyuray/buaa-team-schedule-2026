@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 
 export async function writeUserscript(root, output) {
-  const version = '0.20.1';
+  const version = '0.21.0';
   const feature = path.join(root, 'features/bv2008-members');
   const extension = path.join(feature, 'extension');
   const read = async (dir, file) => (await fs.readFile(path.join(dir, file), 'utf8')).replaceAll('\r\n', '\n');
@@ -32,7 +32,7 @@ load(connect);`);
   const detailHtml = await read(feature, 'detail-panel.html');
   const detailSync = (await read(feature, 'detail-sync.js'))
     .replace("/*__DETAIL_HTML__*/''", () => JSON.stringify(detailHtml));
-  const projectCollector = await read(feature,'project-collector.js');
+  const projectCollector = moduleBody(await read(feature,'project-api.mjs')) + '\n' + await read(feature,'project-collector.js');
   const monitor = path.join(root, 'features/volunteer-monitor');
   const monitorModel = moduleBody(await read(monitor, 'model.mjs')) + '\n' + moduleBody(await read(monitor, 'access.mjs'))+
     '\n'+moduleBody(await read(monitor,'project-catalog.mjs'));

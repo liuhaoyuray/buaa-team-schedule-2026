@@ -30,12 +30,12 @@ export function normalizeCatalogProject(raw) {
   const id = projectActivityId(raw?.id);
   const name = cleanProjectText(raw?.name);
   const organization = cleanProjectText(raw?.organization);
-  const status = ['运行中','已结项'].includes(raw?.status) ? raw.status : '';
+  const status = ['运行中','已结项','待审批'].includes(raw?.status) ? raw.status : '';
   const scope = ['own','junior'].includes(raw?.scope) ? raw.scope : '';
   if (!id || !name || !organization || /[*＊●•]{2,}/.test(organization) || !status || !scope) return null;
   const project = {id,name,organization,status,scope};
   for (const [field,limit] of Object.entries({
-    region:120, location:220, serviceTime:800, category:180, beneficiaries:180, description:3000,
+    projectName:220, subprojectName:220, region:120, location:220, serviceTime:800, category:180, beneficiaries:180, description:3000,
   })) {
     const value = cleanProjectText(raw[field],limit);
     if (value && !/^[-—*＊·\s]+$/.test(value)) project[field] = value;

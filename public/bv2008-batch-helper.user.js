@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         志愿北京 · 批量录入助手
 // @namespace    buaa-volunteer-tools
-// @version      0.20.1
+// @version      0.21.0
 // @description  添加志愿者、录入时长、采集个人明细与活动台账。
 // @match        https://www.bv2008.cn/*
 // @match        https://bv2008.cn/*
@@ -888,12 +888,12 @@ function normalizeCatalogProject(raw) {
   const id = projectActivityId(raw?.id);
   const name = cleanProjectText(raw?.name);
   const organization = cleanProjectText(raw?.organization);
-  const status = ['运行中','已结项'].includes(raw?.status) ? raw.status : '';
+  const status = ['运行中','已结项','待审批'].includes(raw?.status) ? raw.status : '';
   const scope = ['own','junior'].includes(raw?.scope) ? raw.scope : '';
   if (!id || !name || !organization || /[*＊●•]{2,}/.test(organization) || !status || !scope) return null;
   const project = {id,name,organization,status,scope};
   for (const [field,limit] of Object.entries({
-    region:120, location:220, serviceTime:800, category:180, beneficiaries:180, description:3000,
+    projectName:220, subprojectName:220, region:120, location:220, serviceTime:800, category:180, beneficiaries:180, description:3000,
   })) {
     const value = cleanProjectText(raw[field],limit);
     if (value && !/^[-—*＊·\s]+$/.test(value)) project[field] = value;
@@ -5948,120 +5948,156 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
   };
 }
 
-const projectListRoutes = {
-  own:'#/projectActivityManage/myProject/index',
-  junior:'#/projectActivityManage/juniorActivityReview',
+
+const catalogMethods = {
+  junior:'findSubordinateOrgActivityList', directories:'queryProjectList',
+  own:'findListByActivityIdAndName', detail:'findDetailsByIid', content:'findContentByIid',
 };
-const projectStatuses = ['运行中','已结项'];
-const catalogRowId = /(?:活动\s*(?:ID|编号)|项目\s*ID)\s*[:：]\s*(\d{5,24})(?!\d)/i;
-const catalogMask = /[*＊●•]{2,}/;
-const catalogLabels = {
-  organization:['活动团体','发布团体','立项单位','发起团体','团体名称'],
-  name:['活动名称','项目名称'],
-  location:['活动地点','服务地点','活动地址','详细地址','服务地址'],
-  region:['所在区域','活动区域','所属区域','区域'],
-  serviceTime:['服务时间','服务日期','活动起止日期','活动时间'],
-  category:['服务类别'],beneficiaries:['服务对象'],description:['活动描述','活动简介','项目描述'],
-};
-const catalogPause = ms=>new Promise(resolve=>setTimeout(resolve,ms));
-const catalogText = element=>(element?.innerText || element?.textContent || '').trim();
-const catalogShown = element=>Boolean(element && element.getClientRects().length && !element.closest('[hidden],[aria-hidden="true"]'));
-const catalogInteractive = 'button,a,[role="button"],[role="tab"],.ant-tabs-tab,.el-tabs__item,.ivu-tabs-tab';
-const catalogEye = 'button[aria-label*="显示"],[title*="点击查看"],.anticon-eye-invisible,.el-icon-view,.ivu-icon-ios-eye,img[src*="/ttqx/eye"]';
+const catalogStates = {'已结项':'3','运行中':'2','待审批':'1'};
+const catalogPageSize = 50;
+const catalogDelay = ms=>new Promise(resolve=>setTimeout(resolve,ms));
+const catalogValue = (s,limit)=>typeof s==='string' && !/[*＊●•]{2,}/.test(s) ? cleanProjectText(s,limit) : '';
 
-function revealCatalogField(holder) {
-  const eye = holder?.querySelector(catalogEye);
-  if (!eye || eye.dataset.buaaProjectRevealed || !catalogShown(eye)) return false;
-  eye.dataset.buaaProjectRevealed = '1';
-  (eye.closest('button,a,[role=button]') || eye).click();
-  return true;
-}
-
-function catalogLabelValue(text, labels) {
-  const compact = text.replace(/[\r\n]+/g,' ').trim();
-  const marker = labels.join('|');
-  return compact.match(new RegExp('(?:'+marker+')\\s*[:：]\\s*(.*?)(?=\\s+(?:活动ID|项目ID|区域|活动团体|活动名称|分享)\\s*[:：]?|$)','i'))?.[1].trim() || '';
-}
-
-function catalogTable(doc) {
-  const tables = [...doc.querySelectorAll('table')].filter(catalogShown);
-  const header = tables.find(table=>/活动信息|活动名称/.test(catalogText(table.tHead)));
-  if (!header) return null;
-  // A table with fixed columns may render its header separately from its rows.
-  return header.tBodies.length ? header :
-    [...(header.closest('.ant-table-wrapper') || header.parentElement.parentElement).querySelectorAll('table')]
-      .find(table=>catalogShown(table) && table.tBodies.length) || header;
-}
-
-function catalogListRows(doc, scope, status, group) {
-  const table = catalogTable(doc);
-  if (!table) return [];
-  const rows = new Map();
-  const headers = [...(table.tHead?.rows[0]?.cells || [])].map(catalogText);
-  const dateColumn = headers.findIndex(text=>text==='活动起止日期');
-  for (const row of table.querySelectorAll('tbody tr')) {
-    if (!catalogShown(row)) continue;
-    const source = [...row.cells].find(cell=>catalogRowId.test(catalogText(cell)));
-    const first = catalogText(source);
-    if (!first) continue;
-    const match = catalogRowId.exec(first);
-    const id = projectActivityId(match[1]);
-    const name = first.slice(0,match.index).replace(/(?:活动团体|发布团体|立项单位|发起团体|团体名称)\s*[:：][\s\S]*$/,'').trim();
-    let rawOrganization = scope==='own' ? group : catalogLabelValue(first,catalogLabels.organization);
-    if (catalogMask.test(rawOrganization) && revealCatalogField(source)) {
-      rawOrganization = catalogLabelValue(catalogText(source),catalogLabels.organization);
-    }
-    const organization = catalogMask.test(rawOrganization) ? '' : rawOrganization;
-    if (!name || !id) continue;
-    const region = catalogLabelValue(first,catalogLabels.region);
-    const serviceTime = dateColumn<0 ? '' : catalogText(row.cells[dateColumn]);
-    rows.set(id,{id,name,organization,status,scope,region,serviceTime,observedAt:new Date().toISOString()});
+function catalogSelection(scope,state) {
+  const result = [];
+  if (scope!=='own') {
+    for (const status of state==='both'?['已结项','运行中']:[state || '已结项']) result.push({scope:'junior',status});
   }
-  return [...rows.values()];
-}
-
-function catalogDetailFields(doc, id) {
-  const root = doc.querySelector('#app') || doc.body;
-  const items = [...root.querySelectorAll('label,dt,th,span,p,div, h2,h3,h4')].filter(element=>
-    catalogShown(element) && element.childElementCount===0 && catalogText(element).length<30);
-  function locate(labels) {
-    const label = items.find(element=>labels.includes(catalogText(element).replace(/\s*[:：]$/,'').trim()));
-    if (!label) return {};
-    let holder = label;
-    for (let depth=0; depth<3 && holder && holder!==root; depth++,holder=holder.parentElement) {
-      const value = holder.nextElementSibling;
-      if (!value || !catalogShown(value)) continue;
-      const text = catalogText(value);
-      if (text && !/^(?:活动|服务|招募|打卡|报名)[^\n]{0,10}[：:]$/.test(text)) {
-        return {text,value};
-      }
-    }
-    return {};
-  }
-  const fieldId = locate(['活动ID','活动编号','项目ID']).text?.match(/^\d{5,24}$/)?.[0];
-  const name = locate(catalogLabels.name).text;
-  if (fieldId!==id || !name) return null;
-  const result = {id,name};
-  for (const [field,labels] of Object.entries(catalogLabels)) {
-    if (field==='name') continue;
-    const {text,value} = locate(labels);
-    if (text && catalogMask.test(text) && ['organization','location','description'].includes(field)) {
-      if (revealCatalogField(value) || revealCatalogField(value?.parentElement)) return null;
-      continue;
-    }
-    if (text) result[field] = text;
+  if (scope!=='junior') {
+    for (const status of !state?Object.keys(catalogStates):state==='both'?['已结项','运行中']:[state]) result.push({scope:'own',status});
   }
   return result;
 }
 
-function projectCollectorGroup() {
-  let active;
-  const type = 'buaa-volunteer-group-result';
-  const receive = event=>{try {active = JSON.parse(event.detail);} catch {}};
-  document.addEventListener(type,receive,{once:true});
-  document.dispatchEvent(new CustomEvent('buaa-volunteer-read-group'));
-  document.removeEventListener(type,receive);
-  return active?.name || '';
+// Use the same read operations as the current group's own and subordinate activity screens.
+function catalogSite(api, stopped, wait=catalogDelay) {
+  const exports = Object.values(api).filter(value=>typeof value==='function');
+  const user = exports.find(fn=>fn.$id==='core-user');
+  const current = ()=>user?.()?.userInfo?.currOrgInfoActive;
+  const group = current();
+  if (group?.orgName!==projectCatalogGroup || String(group.orgId)!=='3474710') {
+    throw Error('请先登录并切换到北京航空航天大学志愿者联合会。');
+  }
+  const orgId = group.orgId;
+  const check = ()=>{
+    if (stopped()) throw Error('已暂停，进度已保存。');
+    const active = current();
+    if (active?.orgName!==projectCatalogGroup || String(active.orgId)!==String(orgId)) {
+      throw Error('当前团体或登录状态已变化，采集已暂停。');
+    }
+  };
+  const operations = new Map();
+  let lastEnd = 0;
+  async function request(method,params) {
+    const marker = catalogMethods[method];
+    if (!operations.has(method)) {
+      const fn = exports.find(fn=>{
+        const body = Function.prototype.toString.call(fn);
+        return body.includes('interface_id:"'+marker+'"') || body.includes('/'+marker+'"');
+      });
+      if (!fn) throw Error('官网活动读取入口已变化，采集已暂停。');
+      operations.set(method,fn);
+    }
+    check();
+    await wait(Math.max(0,lastEnd+1800-Date.now()));
+    check();
+    let timer,response,failure;
+    try {
+      const timeout = new Promise((_,reject)=>{
+        timer = setTimeout(()=>reject(Error('官网响应超时')),45000);
+      });
+      response = await Promise.race([operations.get(method)(params),timeout]);
+    } catch (error) { failure = error; }
+    finally { clearTimeout(timer); lastEnd = Date.now(); }
+    const body = detailApiEnvelope(response);
+    if (failure || ![true,'true'].includes(body?.success)) {
+      const error = detailApiError(method,params,response,failure);
+      if (error.limited || /频繁|限流|请求过多|操作过快|验证码|安全验证/.test(error.message)) {
+        throw Error('官网限制访问，已暂停并保存进度。请等待官网恢复后再继续。');
+      }
+      if (error.authorization) throw Error('登录已失效或当前团体无权读取，采集已暂停。');
+      throw error;
+    }
+    check();
+    if (!body.data?.resultData) throw Error('官网没有返回活动数据，未将此项计为完成。');
+    return body.data.resultData;
+  }
+  const dict = exports.find(fn=>fn.$id==='dict')?.();
+  async function dictionaries() {
+    if (!dict?.dictionaryFindByTypeFun) return {};
+    check();
+    await wait(Math.max(0,lastEnd+1800-Date.now()));
+    check();
+    // This store action swallows transport errors. Require both dictionaries before continuing.
+    let timer;
+    try {
+      await Promise.race([dict.dictionaryFindByTypeFun([8,10]),new Promise((_,reject)=>{
+        timer = setTimeout(()=>reject(Error('官网服务分类读取超时。')),45000);
+      })]);
+    } finally {clearTimeout(timer);lastEnd=Date.now();}
+    if (![8,10].every(k=>Object.keys(dict.dictDataMap?.[k] || {}).length)) throw Error('官网未返回服务分类，已暂停。');
+    return dict.dictDataMap;
+  }
+  return {request,orgId,dictionaries};
+}
+
+async function catalogDirectories(site) {
+  const result = new Map();
+  async function read(parentId) {
+    const data = await site.request('directories',{orgId:site.orgId,...(parentId ? {parentId} : {})});
+    if (!Array.isArray(data.dataList) || (Number(data.totalCount)>data.dataList.length)) {
+      throw Error('本级项目目录返回不完整，已暂停。');
+    }
+    return data.dataList.map(raw=>{
+      const id = typeof raw.iid==='number' && !Number.isSafeInteger(raw.iid) ? '' : String(raw.iid ?? '').trim();
+      if (!id || result.has(id)) throw Error('项目目录编号重复或不完整，已暂停。');
+      result.set(id,{id,name:catalogValue(raw.proName) || '本级项目'});
+      return id;
+    });
+  }
+  for (const id of await read()) await read(id);
+  return [...result.values()];
+}
+
+function catalogRecord(raw,scope,status) {
+  const id = projectActivityId(raw?.iid);
+  const name = catalogValue(raw?.activityName);
+  if (!id || !name) throw Error('官网返回的活动 ID 或名称不完整，已暂停且未跳过该页。');
+  const organization = scope==='own'?projectCatalogGroup:catalogValue(raw.orgName);
+  const organizationId = scope==='own'?'3474710':projectActivityId(raw.orgId);
+  const serviceTime = catalogValue(raw.serverTime,800) ||
+    [...new Set([raw.serverMinTime,raw.serverMaxTime].filter(Boolean).map(v=>catalogValue(v)))].join(' 至 ');
+  return {id,name,organization,organizationId,serviceTime,status,scope,observedAt:new Date().toISOString()};
+}
+
+async function catalogPage(site,task,pageNo) {
+  const {scope,status,dir} = task;
+  const params = {pageNo,pageSize:catalogPageSize,state:catalogStates[status],
+    ...(scope==='junior'?{orgId:site.orgId}:{projectId:dir.id})};
+  const data = await site.request(scope,params);
+  const total = Number(data.totalCount);
+  const items = data.dataList;
+  const expected = Math.min(catalogPageSize,Math.max(0,total-(pageNo-1)*catalogPageSize));
+  if (data.totalCount==null || data.totalCount==='' || !Number.isSafeInteger(total) || total<0 ||
+      !Array.isArray(items) || items.length!==expected) throw Error('官网活动数量与分页不符，已保留进度。');
+  const rows = items.map(raw=>catalogRecord(raw,scope,status));
+  if (new Set(rows.map(row=>row.id)).size!==rows.length) throw Error('官网本页出现重复活动，已暂停。');
+  return {rows,total};
+}
+
+function catalogDetail(row,map,dict) {
+  const d = map?.details;
+  if (projectActivityId(d?.iid)!==row.id) throw Error('活动详情 ID 未通过核对，已暂停。');
+  const labels = (value,kind)=>String(value ?? '').split(',').map(key=>dict?.[kind]?.[key]).filter(Boolean).join('、');
+  const org = catalogValue(d.orgName);
+  const orgId = projectActivityId(d.orgId);
+  if (orgId && row.organizationId && orgId!==row.organizationId) throw Error('活动立项单位编号不一致，已暂停。');
+  return {...row,name:catalogValue(d.activityName) || row.name,organization:row.organization || org,
+    organizationId:row.organizationId || orgId,location:catalogValue(d.address),
+    serviceTime:catalogValue(d.serverTime,800).replaceAll(',','、') || row.serviceTime,
+    category:labels(d.serverClassify,8),beneficiaries:labels(d.serverObj,10),
+    projectName:catalogValue(map.proOneIdName),subprojectName:catalogValue(map.proTwoIdName),
+    basicAt:new Date().toISOString()};
 }
 
 function createCatalogStorage() {
@@ -6113,9 +6149,9 @@ function createProjectCollector(ExcelJS) {
       <h2>活动台账</h2>
       <div class="row">
         <label>范围 <select data-project="scope"><option value="">本级和二级团体</option><option value="own">联合会本级</option><option value="junior">二级团体</option></select></label>
-        <label>状态 <select data-project="state"><option value="">运行中和已结项</option><option>运行中</option><option>已结项</option></select></label>
+        <label>状态 <select data-project="state"><option value="">本级全部 · 二级已结项</option><option value="both">运行中和已结项</option><option>运行中</option><option>已结项</option></select></label>
       </div>
-      <p class="hint">按选择的范围和状态采集所有项目目录及分页。暂停或刷新后，点「开始或继续全量采集」接着跑。</p>
+      <p class="hint">先保存名单，再逐项补全详情。采集时可收起工作台，请保持此标签页打开。</p>
       <div class="row">
         <button type="button" class="primary" data-project="collect">开始或继续全量采集</button>
         <button type="button" data-project="pause" disabled>暂停</button>
@@ -6131,380 +6167,158 @@ function createProjectCollector(ExcelJS) {
   const get = key=>element.querySelector('[data-project="'+key+'"]');
   const status = value=>{get('status').textContent = value;};
   const storage = createCatalogStorage();
-  const groupRequired = ()=>{
-    if (projectCollectorGroup()!==projectCatalogGroup) throw Error('请先切换到北京航空航天大学志愿者联合会。');
-  };
-  let running = false, stopped = false, detailFrame;
+  let running = false, stopped = false;
+  const selection = ()=>catalogSelection(get('scope').value,get('state').value);
+  const runKey = ()=>'api-v1:'+JSON.stringify(selection());
+  const chosen = row=>selection().some(item=>item.scope===row.scope && item.status===row.status);
+  const idsFor = run=>new Set(Object.values(run.lists).flatMap(list=>list.ids));
   function setBusy(value) {
     running = value;
     for (const key of ['collect','scope','state','retry','export','sync']) get(key).disabled = value;
     get('pause').disabled = !value;
   }
-  async function until(test,message,ms=12000) {
-    const deadline = Date.now()+ms;
-    while (Date.now()<deadline && !stopped) {
-      const value = test();
-      if (value) return value;
-      await catalogPause(180);
-    }
-    if (stopped) return null;
-    throw Error(message);
+  async function selectedRows() {
+    const rows = await storage.load();
+    const run = await storage.progress(runKey());
+    const ids = run && idsFor(run);
+    return rows.filter(row=>chosen(row) && (!ids?.size || ids.has(row.id)));
   }
-  const tab = label=>[...document.querySelectorAll(catalogInteractive)]
-    .find(item=>catalogShown(item) && catalogText(item)===label &&
-      (item.matches('[role=tab],.ant-tabs-tab,.el-tabs__item,.ivu-tabs-tab') ||
-       item.closest('.ant-tabs-nav,.el-tabs__nav,.ivu-tabs-nav,.ant-tabs-nav-list')));
-  const isActive = item=>item && (item.matches('[aria-selected="true"],.ant-tabs-tab-active,.ivu-tabs-tab-active,.is-active') ||
-    item.closest('.ant-tabs-tab-active,.ivu-tabs-tab-active,.is-active'));
-  const listReady = ()=>catalogTable(document) && ![...document.querySelectorAll(
-    '.ant-spin-spinning,.el-loading-mask,[aria-busy=true]'
-  )].some(item=>catalogShown(item) && !element.contains(item));
-  async function settle(message) {
-    await catalogPause(380);
-    return until(listReady,message);
+  async function connect() {
+    return catalogSite(await globalThis.__buaaProjectNative.module(),()=>stopped);
   }
-  async function openList(scope,activityStatus) {
-    groupRequired();
-    const route = projectListRoutes[scope];
-    const changing = location.hash!==route;
-    const priorTable = changing && location.hash.split('?')[0]!==route ? catalogTable(document) : null;
-    if (changing) location.hash = route;
-    const control = await until(()=>location.hash===route &&
-      (!priorTable || !priorTable.isConnected) &&
-      tab(activityStatus),'官网活动列表尚未打开。');
-    if (!control || !await settle('活动列表没有加载完成。')) return;
-    if (!isActive(control)) {
-      tab(activityStatus)?.click();
-      if (!await until(()=>isActive(tab(activityStatus)),'未能确认已切到所选活动状态。')) return;
-      await settle('所选活动列表没有加载完成。');
-    }
-    const reset = [...document.querySelectorAll('button')].find(button=>catalogShown(button) &&
-        catalogText(button).replace(/\s/g,'')==='重置');
-    if (reset) {
-      reset.click();
-      await settle('清除活动筛选后，列表没有加载完成。');
-    }
-    const filters = [...document.querySelectorAll('input')].filter(input=>catalogShown(input) &&
-      /(?:活动|联系人|开始时间|结束时间)/.test(input.placeholder || ''));
-    if (filters.some(input=>input.value)) throw Error('官网仍有筛选条件，请先清除再继续。');
+  function description(content) {
+    if (typeof content!=='string') return '';
+    const template = document.createElement('template');
+    template.innerHTML = content.replace(/<br\s*\/?\s*>|<\/p>|<\/div>/gi,'\n');
+    template.content.querySelectorAll('script,style,iframe,object').forEach(el=>el.remove());
+    return catalogValue(template.content.textContent,3000);
   }
-  const pageNext = ()=>[...document.querySelectorAll(
-    '.ant-pagination-next,.el-pagination .btn-next,.ivu-page-next,[aria-label="Next Page"],[title="下一页"]'
-  )].find(item=>catalogShown(item) && !item.closest('[aria-disabled=true],.ant-pagination-disabled,.ivu-page-disabled,[disabled]') &&
-    !(item.querySelector('button')?.disabled));
-  const currentPage = ()=>Number(catalogText(document.querySelector(
-    '.ant-pagination-item-active,.el-pager .is-active,.ivu-page-item-active,[aria-current="page"]'
-  ))) || 1;
-  const displayedTotal = ()=>{
-    const total = [...document.querySelectorAll('.ant-pagination-total-text,.el-pagination__total,.ivu-page-total')]
-      .find(catalogShown);
-    const count = catalogText(total).match(/(?:总共|共计|共)\s*([\d,]+)\s*条/)?.[1];
-    return count ? Number(count.replaceAll(',','')) : null;
-  };
-  const fingerprint = (scope,activityStatus)=>catalogListRows(document,scope,activityStatus,projectCatalogGroup)
-    .map(row=>row.id).join(',');
-  async function advance(scope,activityStatus) {
-    const next = pageNext();
-    if (!next) return false;
-    const prior = fingerprint(scope,activityStatus);
-    (next.querySelector('button,a') || next).click();
-    return Boolean(await until(()=>{
-      if (!listReady()) return false;
-      const now = fingerprint(scope,activityStatus);
-      return now && now!==prior;
-    },'官网下一页没有返回新活动，当前进度已保存。'));
-  }
-  async function selectPage(number,scope,activityStatus) {
-    if (currentPage()===number) return true;
-    const before = fingerprint(scope,activityStatus);
-    const button = [...document.querySelectorAll('.ant-pagination-item,.el-pager li,.ivu-page-item')]
-      .find(item=>catalogShown(item) && Number(catalogText(item))===number);
-    if (button) (button.querySelector('button,a') || button).click();
-    else {
-      const input = [...document.querySelectorAll('.ant-pagination-options-quick-jumper input')].find(catalogShown);
-      if (!input) return false;
-      input.value = number;
-      input.dispatchEvent(new Event('input',{bubbles:true}));
-      input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',code:'Enter',bubbles:true}));
-      input.dispatchEvent(new KeyboardEvent('keyup',{key:'Enter',code:'Enter',bubbles:true}));
-    }
-    return Boolean(await until(()=>listReady() && currentPage()===number &&
-      fingerprint(scope,activityStatus)!==before,'官网页码跳转没有返回预期数据。'));
-  }
-  function directoryNodes() {
-    const tree = document.querySelector('.tree-box .ant-tree,.tree-box [role="tree"]');
-    const levels = [];
-    const duplicates = new Map();
-    return [...(tree?.querySelectorAll('.ant-tree-treenode,[role="treeitem"]') || [])]
-      .filter(node=>catalogShown(node) && node.querySelector(':scope > .ant-tree-node-content-wrapper'))
-      .map(node=>{
-        const title = node.querySelector(':scope > .ant-tree-node-content-wrapper');
-        const name = catalogText(title.querySelector('.title-text,.ant-tree-title')) || catalogText(title);
-        const level = node.hasAttribute('aria-level') ? Math.max(0,Number(node.getAttribute('aria-level'))-1) :
-          node.querySelectorAll(':scope > .ant-tree-indent > .ant-tree-indent-unit').length;
-        levels.length = level;
-        const parent = levels[level-1] || '';
-        const label = parent+' / '+name;
-        const occurrence = (duplicates.get(label) || 0)+1;
-        duplicates.set(label,occurrence);
-        const key = node.getAttribute('data-key') || node.getAttribute('data-node-key') || label+' #'+occurrence;
-        levels[level] = key;
-        return {key,name,node,title,switcher:node.querySelector(':scope > .ant-tree-switcher_close')};
-      }).filter(row=>row.name);
-  }
-  async function discoverDirectories() {
-    const treeBox = await until(()=>document.querySelector('.tree-box'),'找不到本级项目目录，已保留进度。');
-    if (!treeBox) return [];
-    if (!treeBox.classList.contains('show') && catalogShown(treeBox.querySelector('.toggle-show'))) {
-      treeBox.querySelector('.toggle-show').click();
-    }
-    const search = treeBox.querySelector('input[placeholder="请输入项目名称"]');
-    if (search?.value) {
-      search.value = '';
-      search.dispatchEvent(new Event('input',{bubbles:true}));
-      search.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',code:'Enter',bubbles:true}));
-    }
-    await settle('本级项目目录没有加载完成。');
-    const expanded = new Set();
-    while (!stopped) {
-      const branch = directoryNodes().find(row=>row.switcher && catalogShown(row.switcher) && !expanded.has(row.key));
-      if (!branch) break;
-      branch.switcher.click();
-      expanded.add(branch.key);
-      await catalogPause(280);
-      await until(()=>!treeBox.querySelector('.ant-tree-switcher-loading,.ant-spin-spinning'),
-        '官网没有返回「'+branch.name+'」的子目录，已保留进度。');
-      if (directoryNodes().find(row=>row.key===branch.key)?.switcher) {
-        throw Error('未能展开「'+branch.name+'」，已保留进度。');
+  async function fill(site,rows) {
+    const missing = rows.filter(row=>!row.detailsAt);
+    if (!missing.length) return;
+    status('列表已保存 · '+rows.length+' 项 · 正在读取服务分类');
+    const dict = await site.dictionaries();
+    let incomplete = 0;
+    for (const [index,item] of missing.entries()) {
+      let row = item;
+      status('列表已保存 · '+rows.length+' 项 · 读取详情 '+(index+1)+' / '+missing.length);
+      if (!row.basicAt) {
+        const info = await site.request('detail',{iid:row.id});
+        row = catalogDetail(row,info.dataMap,dict);
+        await storage.save([row]);
       }
-    }
-    const nodes = directoryNodes();
-    if (!stopped && !nodes.length && !treeBox.querySelector('.ant-empty')) {
-      throw Error('无法确认本级项目目录是否完整，已保留进度。');
-    }
-    return nodes.map(({key,name})=>({key,name}));
-  }
-  async function selectDirectory(directory) {
-    const found = directoryNodes().find(row=>row.key===directory.key);
-    if (!found) throw Error('官网项目目录发生变化，请重新开始本轮采集。');
-    const selected = row=>row && (row.title.matches('.ant-tree-node-selected,[aria-selected=true]') ||
-      row.node.matches('.ant-tree-treenode-selected,[aria-selected=true]'));
-    if (selected(found)) return;
-    found.title.click();
-    await until(()=>selected(directoryNodes().find(row=>row.key===directory.key)),
-      '未能选中本级项目目录「'+directory.name+'」。');
-    await settle('项目目录活动列表没有加载完成。');
-  }
-  async function readDetails(row) {
-    detailFrame?.remove();
-    detailFrame = document.createElement('iframe');
-    detailFrame.title = '志愿北京活动详情';
-    detailFrame.setAttribute('aria-hidden','true');
-    detailFrame.tabIndex = -1;
-    detailFrame.style.cssText = 'position:fixed;left:-12000px;top:0;width:1200px;height:900px;pointer-events:none';
-    detailFrame.src = location.origin+officialActivityPath+row.id;
-    document.body.append(detailFrame);
-    return until(()=>{
-      const doc = detailFrame?.contentDocument;
-      const detail = doc && catalogDetailFields(doc,row.id);
-      if (detail && (detail.description || detail.serviceTime || detail.location)) return detail;
-      return null;
-    },'官网活动详情暂未返回。',7500);
-  }
-  function hasOfficialExport() {
-    return [...document.querySelectorAll(catalogInteractive)].some(item=>catalogShown(item) &&
-      /^(?:批量导出活动|导出活动(?:总表|列表|清单)|导出项目(?:总表|列表|清单)|下载活动清单)$/.test(catalogText(item).replace(/\s/g,'')));
-  }
-  async function completeRow(row) {
-    const detail = await readDetails(row);
-    if (!detail) return null;
-    const organization = row.organization || detail.organization;
-    const sanitized = normalizeCatalogProject({...row,...detail,organization});
-    if (!sanitized) throw Error('活动的立项单位或详情仍未完整显示。');
-    return {...sanitized,detailsAt:new Date().toISOString()};
-  }
-
-  async function retryDetails() {
-    groupRequired();
-    const missing = (await storage.load()).filter(row=>!row.detailsAt);
-    let completed = 0;
-    let attempted = 0;
-    let failures = 0;
-    for (const row of missing) {
-      if (stopped) break;
-      groupRequired();
-      attempted++;
-      status('正在补采缺失详情 '+attempted+' / '+missing.length+'。');
-      const detail = await completeRow(row).catch(()=>null);
-      if (!detail) {
-        if (!stopped && ++failures===5) throw Error('官网连续未返回详情，已保留进度。稍后可继续补采。');
+      const data = await site.request('content',{iid:row.id});
+      if (!data.dataMap || (data.dataMap.iid!=null && projectActivityId(data.dataMap.iid)!==row.id)) {
+        throw Error('官网没有返回对应的活动描述，已保存基本信息。');
+      }
+      const text = description(data.dataMap.content);
+      const normalized = normalizeCatalogProject({...row,description:text});
+      if (!normalized || /[*＊●•]{2,}/.test(data.dataMap.content || '')) {
+        incomplete++;
         continue;
       }
-      failures = 0;
-      await storage.save([{...row,...detail}]);
-      completed++;
+      await storage.save([{...normalized,detailsAt:new Date().toISOString()}]);
     }
-    status((stopped ? '已暂停 · ' : '')+'补齐 '+completed+' 项详情，台账还有 '+(missing.length-completed)+' 项详情待补采。');
+    return incomplete;
+  }
+  async function retryDetails() {
+    const rows = await selectedRows();
+    if (!rows.some(row=>!row.detailsAt)) return status('当前范围没有待补采的活动。');
+    const left = await fill(await connect(),rows);
+    status('已核对 '+rows.length+' 项，'+left+' 项详情待补采。');
   }
 
   async function collect() {
-    groupRequired();
-    const scopes = get('scope').value ? [get('scope').value] : Object.keys(projectListRoutes);
-    const statuses = get('state').value ? [get('state').value] : projectStatuses;
-    const runKey = 'all:'+JSON.stringify([scopes,statuses]);
-    let run = await storage.progress(runKey);
-    if (!run || run.finished) run = {finished:false,lists:{},pages:0};
+    const site = await connect();
+    const key = runKey();
+    let run = await storage.progress(key);
+    if (!run || run.finished) run = {lists:{},started:Date.now()};
     const projects = new Map((await storage.load()).map(row=>[row.id,row]));
-    const save = rows=>storage.save(rows,runKey,run);
-    let consecutiveFailures = 0;
-    const setProgress = message=>status(message+' · 已核对 '+run.pages+' 页 · 台账 '+projects.size+' 项。');
-
-    function update(row) {
-      const previous = projects.get(row.id);
-      const refreshed = previous?.status===row.status ? previous : {...previous,detailsAt:undefined};
-      const merged = {...refreshed,...Object.fromEntries(Object.entries(row).filter(([,value])=>value!==''))};
-      projects.set(row.id,merged);
-      return merged;
-    }
-
-    async function collectList(scope,activityStatus,directory) {
-      const key = JSON.stringify([scope,activityStatus,directory?.key || '']);
-      if (run.lists[key]?.done) return;
-      if (directory) await selectDirectory(directory);
-      if (stopped) return;
-      if (currentPage()!==1 && !await selectPage(1,scope,activityStatus)) {
-        throw Error('未能返回官网列表第一页，已保留进度。');
-      }
-      const first = fingerprint(scope,activityStatus);
-      const total = displayedTotal();
-      let list = run.lists[key];
-      // Check both the start and the saved page before using a checkpoint after reload.
-      let resume = list && list.first===first && list.total===total && list.lastPage>0;
-      if (resume && list.lastPage>1) {
-        if (!await selectPage(list.lastPage,scope,activityStatus)) resume = false;
-      }
-      if (stopped) return;
-      if (resume && list.last!==fingerprint(scope,activityStatus)) resume = false;
-      if (!resume) {
-        if (currentPage()!==1 && !await selectPage(1,scope,activityStatus)) {
-          throw Error('官网活动列表已变化，请返回第一页后继续。');
-        }
-        list = {first,total,lastPage:0,ids:[]};
-        run.lists[key] = list;
-      }
-      const ids = new Set(list.ids);
-      let page = list.lastPage+1;
-      if (resume && !await advance(scope,activityStatus)) {
-        if (stopped) return;
-        if (total!=null && ids.size!==total) throw Error('官网列表已变化，需重新核对该目录。');
-        list.done = true;
-        await save([]);
-        return;
-      }
-      const label = (directory?.name || (scope==='own'?'联合会本级':'二级团体'))+' · '+activityStatus;
-      while (!stopped) {
-        groupRequired();
-        if (location.hash.split('?')[0]!==projectListRoutes[scope] || !isActive(tab(activityStatus))) {
-          throw Error('官网活动页面已切换。已保留进度，重新点击即可继续。');
-        }
-        const rows = catalogListRows(document,scope,activityStatus,projectCatalogGroup);
-        if (!rows.length) {
-          const table = catalogTable(document);
-          const empty = total===0 || table?.querySelector('.ant-table-placeholder,.ant-empty,.ant-empty-description') ||
-            /暂无(?:数据|活动)|没有(?:数据|活动)/.test(catalogText(table?.tBodies[0]));
-          if (total>0 || pageNext() || !empty) {
-            throw Error('未能确认这页是否有活动。已保留进度，请稍后重试。');
-          }
-        }
-        if (rows.some(row=>ids.has(row.id))) {
-          run.lists[key] = undefined;
+    const save = rows=>storage.save(rows,key,run);
+    const selectionList = selection();
+    async function readList(task) {
+      const {dir,scope,status:state} = task;
+      const tag = JSON.stringify([scope,state,dir?.id]);
+      let list = run.lists[tag];
+      if (list?.done) return;
+      const label = (dir?.name || '二级团体')+' · '+state;
+      const progress = message=>status(label+' · '+message+' · 已保存 '+idsFor(run).size+' 项');
+      const fetchPage = page=>{
+        progress('读取第 '+page+' 页');
+        return catalogPage(site,task,page);
+      };
+      // Recheck the first and last saved page when resuming an unfinished list.
+      const first = await fetchPage(1);
+      const signature = data=>data.rows.map(r=>r.id).join(',');
+      if (list && (list.total!==first.total || list.first!==signature(first) ||
+          list.page>1 && list.last!==signature(await fetchPage(list.page)))) list = null;
+      if (!list) list = run.lists[tag] = {page:0,total:first.total,first:signature(first),ids:[]};
+      const seen = new Set(list.ids);
+      while (!list.done) {
+        const page = list.page+1;
+        const data = page===1 ? first : await fetchPage(page);
+        if (data.total!==list.total || data.rows.some(row=>seen.has(row.id))) {
+          delete run.lists[tag];
           await save([]);
-          throw Error('官网分页中出现重复活动，恢复后将重新核对该目录。');
+          throw Error(label+'的活动数量或顺序变化，继续时将重新核对该目录。');
         }
-        if (rows.length) {
-          await storage.save(rows.map(update));
-          setProgress(label+' · 第 '+page+' 页');
+        const updates = [];
+        for (const row of data.rows) {
+          seen.add(row.id);
+          const old = projects.get(row.id);
+          if (old && old.scope!==row.scope && old.scope==='junior' && old.organization) continue;
+          const same = old && old.status===row.status && old.name===row.name &&
+            old.scope===row.scope && old.organization===row.organization &&
+            (row.status==='已结项' || Date.parse(old.detailsAt || old.basicAt)>Date.now()-86400000);
+          const merged = same ? {...old,...row,serviceTime:old.serviceTime || row.serviceTime,
+            organizationId:row.organizationId || old.organizationId} : row;
+          projects.set(row.id,merged);
+          updates.push(merged);
         }
-        for (const row of rows) {
-          if (stopped) break;
-          const before = projects.get(row.id);
-          if (before.detailsAt && Date.now()-Date.parse(before.detailsAt)<86400000) continue;
-          try {
-            const detail = await completeRow(row);
-            if (!detail) break;
-            consecutiveFailures = 0;
-            await storage.save([update(detail)]);
-          } catch {
-            if (++consecutiveFailures===5) throw Error('官网连续未返回活动详情，已保留进度。稍后可继续采集。');
-          }
-        }
-        if (stopped) return;
-        for (const row of rows) ids.add(row.id);
-        list.last = rows.map(row=>row.id).join(',');
-        list.lastPage = page;
-        list.ids = [...ids];
-        if (rows.length) run.pages++;
-        const hasMore = Boolean(pageNext());
-        const liveTotal = displayedTotal();
-        if (total!=null && liveTotal!=null && total!==liveTotal) {
-          run.lists[key] = undefined;
+        Object.assign(list,{page,last:signature(data),ids:[...seen],done:seen.size===list.total});
+        await save(updates);
+        progress(seen.size+' / '+list.total);
+      }
+    }
+    if (!run.listComplete) {
+      for (const item of selectionList.filter(item=>item.scope==='junior')) await readList(item);
+      const own = selectionList.filter(item=>item.scope==='own');
+      if (own.length) {
+        if (!run.dirs) {
+          status('正在读取本级项目和子项目目录 · 已保存 '+idsFor(run).size+' 项');
+          run.dirs = await catalogDirectories(site);
           await save([]);
-          throw Error(label+' · 官网活动总数在采集中发生变化，恢复后将重新核对该目录。');
         }
-        list.done = !hasMore && (total==null || total===ids.size);
-        await save([]);
-        if (!hasMore) {
-          if (!list.done) {
-            run.lists[key] = undefined;
-            await save([]);
-            throw Error(label+' · 已核对 '+ids.size+' 项，官网显示 '+total+' 项，需重新核对该目录。');
-          }
-          return;
-        }
-        if (!await advance(scope,activityStatus)) return;
-        page++;
+        for (const dir of run.dirs) for (const item of own) await readList({...item,dir});
       }
+      run.listComplete = true;
+      await save([]);
     }
-
-    await save([]);
-    for (const scope of scopes) {
-      for (const activityStatus of statuses) {
-        if (stopped) break;
-        setProgress('正在打开'+(scope==='own'?'联合会本级':'二级团体')+'的'+activityStatus+'活动');
-        await openList(scope,activityStatus);
-        if (stopped) break;
-        if (hasOfficialExport()) throw Error('此官网列表提供活动总表导出，可先下载官网总表。本轮进度已保存。');
-        const directories = scope==='own' ? await discoverDirectories() : [null];
-        for (const directory of directories) {
-          if (stopped) break;
-          await collectList(scope,activityStatus,directory);
-        }
-      }
-    }
-    if (stopped) {
-      setProgress('已暂停，点「开始或继续全量采集」可接着跑');
-      return;
-    }
+    const rows = [...idsFor(run)].map(id=>projects.get(id)).filter(row=>row && chosen(row));
+    const total = rows.length;
+    const junior = rows.filter(row=>row.scope==='junior').length;
+    const summary = '本级 '+(total-junior)+' 项 · 二级团体 '+junior+' 项';
+    status('名单已保存 · '+summary);
+    const left = await fill(site,rows) || 0;
     run.finished = true;
     await save([]);
-    const missing = [...projects.values()].filter(row=>!row.detailsAt).length;
-    setProgress(missing ? '所有列表已读完，'+missing+' 项详情待补采' : '全量采集完成');
+    status('采集完成 · '+summary+' · '+(total-left)+' 项详情已保存'+(left?' · '+left+' 项待补采':''));
   }
   async function batch() {
-    const projects = await storage.load();
+    const projects = await selectedRows();
     const records = projects.map(normalizeCatalogProject).filter(Boolean);
     if (!records.length) throw Error('请先采集含活动 ID 和立项单位的活动。');
     return {kind:projectCatalogKind,group:projectCatalogGroup,projects:records};
   }
   async function exportWorkbook() {
-    const projects = await storage.load();
+    const projects = await selectedRows();
     if (!projects.length) throw Error('请先采集活动台账。');
     const book = new ExcelJS.Workbook();
     const sheet = book.addWorksheet('活动台账',{views:[{state:'frozen',ySplit:1}]});
-    sheet.addRow(['活动 ID','活动名称','立项单位','范围','状态','服务时间','地点','服务类别','服务对象','活动详情','志愿北京链接','详情采集状态']);
+    sheet.addRow(['活动 ID','活动名称','立项单位','范围','状态','服务时间','地点','服务类别','服务对象','活动详情','志愿北京链接','详情采集状态','项目名称','子项目名称','立项单位 ID']);
     for (const row of projects) sheet.addRow([row.id,row.name,row.organization,row.scope==='own'?'本级':'二级团体',
       row.status,row.serviceTime,row.location || row.region,row.category,row.beneficiaries,row.description,
-      location.origin+officialActivityPath+row.id,row.detailsAt ? '已采集' : '待补采']);
+      location.origin+officialActivityPath+row.id,row.detailsAt ? '已采集' : '待补采',row.projectName,row.subprojectName,row.organizationId]);
     sheet.getColumn(1).numFmt = '@';
     sheet.columns.forEach((column,i)=>{column.width = i===9 ? 58 : i===1 || i===2 ? 33 : 22;});
     const url = URL.createObjectURL(new Blob([await book.xlsx.writeBuffer()],{
@@ -6542,10 +6356,14 @@ function createProjectCollector(ExcelJS) {
           if (!lock) throw Error('另一个志愿北京标签正在采集活动台账。');
           await task();
         });
-      } catch (error) { status(error.message); }
+      } catch (error) {
+        const message = error.message || '官网读取失败。';
+        if (task===collect || task===retryDetails) {
+          const rows = await selectedRows().catch(()=>[]);
+          status(message+' 当前范围已保存 '+rows.length+' 项，含 '+rows.filter(row=>row.detailsAt).length+' 项详情。');
+        } else status(message);
+      }
       finally {
-        detailFrame?.remove();
-        detailFrame = null;
         setBusy(false);
       }
     })();
@@ -6561,7 +6379,7 @@ function createProjectCollector(ExcelJS) {
 
 (() => {
   if (document.getElementById('buaa-volunteer-batch-panel')) return;
-  const version = "0.20.1";
+  const version = "0.21.0";
   const host = document.createElement('div');
   host.id = 'buaa-volunteer-batch-panel';
   host.style.cssText = 'position:fixed;right:14px;top:68px;z-index:2147483000;max-width:calc(100vw - 28px)';
