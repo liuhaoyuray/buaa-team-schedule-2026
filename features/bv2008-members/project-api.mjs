@@ -13,12 +13,82 @@ const catalogValue = (s,limit)=>typeof s==='string' && !/[*＊●•]{2,}/.test(
 export function catalogSelection(scope,state) {
   const result = [];
   if (scope!=='own') {
-    for (const status of state==='both'?['已结项','运行中']:[state || '已结项']) result.push({scope:'junior',status});
+    for (const status of !state || state==='both'?['运行中','已结项']:[state]) result.push({scope:'junior',status});
   }
   if (scope!=='junior') {
     for (const status of !state?Object.keys(catalogStates):state==='both'?['已结项','运行中']:[state]) result.push({scope:'own',status});
   }
   return result;
+}
+
+// 0.21 kept its completed list checkpoints even while details were still being fetched.
+export function catalogLegacySelection(scope,state) {
+  const items = catalogSelection(scope,state);
+  if (scope==='own') return items;
+  if (!state) return items.slice(1);
+  if (state==='both') return [items[1],items[0],...items.slice(2)];
+  return items;
+}
+
+export function catalogListKey({scope,status,dir}) {
+  return JSON.stringify([scope,status,dir?.id]);
+}
+
+export function catalogUnchanged(old,row) {
+  return Boolean(old && old.id===row.id && old.scope===row.scope && old.status===row.status &&
+    row.name && row.name===old.name && row.organization && row.organization===old.organization &&
+    (!row.organizationId || !old.organizationId || row.organizationId===old.organizationId) &&
+    (old.listTime===undefined || old.listTime===row.serviceTime));
+}
+
+// A complete list is an ordered snapshot. Invalid IDs still occupy positions in that list.
+export function catalogBaseline(previous,task,projects) {
+  if (task.status!=='已结项' || !previous?.done || !previous.ids?.length) return null;
+  const known = new Set(previous.ids);
+  const issues = previous.issues || [];
+  if (known.size!==previous.ids.length || known.size+issues.length!==previous.total) return null;
+  for (const id of known) {
+    const row = projects.get(id);
+    if (!row || row.scope!==task.scope || row.status!==task.status) return null;
+  }
+  const order = previous.ids.slice();
+  const position = issue=>(issue.pageNo-1)*catalogPageSize+issue.index-1;
+  for (const issue of [...issues].sort((a,b)=>position(a)-position(b))) {
+    const index = position(issue);
+    if (!Number.isInteger(index) || index<0 || index>order.length || order[index]===null) return null;
+    order.splice(index,0,null);
+  }
+  return {order,known,issues,position};
+}
+
+export function catalogAlignedPage(base,data,page,projects) {
+  if (!base || data.issues.length || !data.rows.length) return false;
+  const offset = (page-1)*catalogPageSize-(data.total-base.order.length);
+  return offset>=0 && data.rows.every((row,i)=>base.order[offset+i]===row.id &&
+    catalogUnchanged(projects.get(row.id),row));
+}
+
+// Only reuse the suffix after accounting for every net addition. Spot-check the last
+// page too. A change of order, removals or missing local records can require a full scan.
+export async function catalogTail(base,list,projects,readPage) {
+  if (!base || list.streak<2 || list.issues.length) return null;
+  const delta = list.total-base.order.length;
+  const lastPage = Math.ceil(list.total/catalogPageSize);
+  if (delta<0 || list.page+1>=lastPage) return null;
+  const seen = new Set(list.ids);
+  const start = seen.size-delta;
+  if (start<0 || list.ids.filter(id=>!base.known.has(id)).length!==delta) return null;
+  const tail = base.order.slice(start).filter(Boolean);
+  if (tail.some(id=>seen.has(id))) return null;
+  const issues = base.issues.filter(issue=>base.position(issue)>=start).map(issue=>{
+    const offset = base.position(issue)+delta;
+    return {...issue,pageNo:Math.floor(offset/catalogPageSize)+1,index:offset%catalogPageSize+1};
+  });
+  if (seen.size+tail.length+issues.length!==list.total) return null;
+  const last = await readPage(lastPage);
+  if (last.total!==list.total) throw Error('官网活动总数有变化，请继续采集以重新核对。');
+  if (!catalogAlignedPage(base,last,lastPage,projects)) return null;
+  return {ids:list.ids.concat(tail),issues,done:true,skipped:lastPage-list.page-1};
 }
 
 // Use the same read operations as the current group's own and subordinate activity screens.

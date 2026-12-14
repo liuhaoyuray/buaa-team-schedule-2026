@@ -47,11 +47,13 @@ function createProjectCollector(ExcelJS) {
       <h2>活动台账</h2>
       <div class="row">
         <label>范围 <select data-project="scope"><option value="">本级和二级团体</option><option value="own">联合会本级</option><option value="junior">二级团体</option></select></label>
-        <label>状态 <select data-project="state"><option value="">本级全部 · 二级已结项</option><option value="both">运行中和已结项</option><option>运行中</option><option>已结项</option></select></label>
+        <label>状态 <select data-project="state"><option value="">本级全部 · 二级运行中和已结项</option><option value="both">运行中和已结项</option><option>运行中</option><option>已结项</option></select></label>
       </div>
-      <p class="hint">先保存名单，再逐项补全详情。采集时可收起工作台，请保持此标签页打开。</p>
+      <label>采集方式 <select data-project="mode"><option value="increment">增量更新</option><option value="full">强制全量</option></select></label>
+      <p class="hint" data-project="hint"></p>
       <div class="row">
-        <button type="button" class="primary" data-project="collect">开始或继续全量采集</button>
+        <button type="button" class="primary" data-project="collect">开始增量更新</button>
+        <button type="button" data-project="resume" hidden>继续上次采集</button>
         <button type="button" data-project="pause" disabled>暂停</button>
         <button type="button" data-project="retry">补采缺失详情</button>
       </div>
@@ -67,19 +69,32 @@ function createProjectCollector(ExcelJS) {
   const storage = createCatalogStorage();
   let running = false, stopped = false;
   const selection = ()=>catalogSelection(get('scope').value,get('state').value);
-  const runKey = ()=>'api-v1:'+JSON.stringify(selection());
+  const runKey = ()=>'api-v2:'+JSON.stringify(selection());
+  const legacyKey = ()=>'api-v1:'+JSON.stringify(catalogLegacySelection(get('scope').value,get('state').value));
+  const baselineKey = tag=>'api-v2:complete:'+tag;
+  async function refreshOptions() {
+    const full = get('mode').value==='full';
+    get('collect').textContent = full?'开始强制全量':'开始增量更新';
+    get('hint').textContent = full?'重新读取全部所选列表和详情，已有数据保留到更新成功。':
+      '运行中、待审批每次读完。已结项连续两页与历史一致且通过总数和尾页核对后停止。只补新增和变动项的详情。';
+    const key = runKey();
+    const run = await storage.progress(key);
+    if (key!==runKey()) return;
+    get('resume').hidden = !run || run.finished || !run.mode;
+    get('resume').textContent = run?.mode==='full'?'继续上次全量':'继续上次增量';
+  }
   const chosen = row=>selection().some(item=>item.scope===row.scope && item.status===row.status);
   const idsFor = run=>new Set(Object.values(run.lists).flatMap(list=>list.ids));
   const issuesFor = run=>Object.values(run?.lists || {}).flatMap(list=>list.issues || []);
   function setBusy(value) {
     running = value;
-    for (const key of ['collect','scope','state','retry','export','sync']) get(key).disabled = value;
+    for (const key of ['collect','scope','state','mode','resume','retry','export','sync']) get(key).disabled = value;
     get('pause').disabled = !value;
   }
   async function selectedRows() {
     const rows = await storage.load();
     const run = await storage.progress(runKey());
-    const ids = run && idsFor(run);
+    const ids = run?.listComplete && idsFor(run);
     return rows.filter(row=>chosen(row) && (!ids || ids.has(row.id)));
   }
   async function connect() {
@@ -92,8 +107,8 @@ function createProjectCollector(ExcelJS) {
     template.content.querySelectorAll('script,style,iframe,object').forEach(el=>el.remove());
     return catalogValue(template.content.textContent,3000);
   }
-  async function fill(site,rows) {
-    const missing = rows.filter(row=>!row.detailsAt);
+  async function fill(site,rows,refreshSince=0) {
+    const missing = rows.filter(row=>!row.detailsAt || Date.parse(row.detailsAt)<refreshSince);
     if (!missing.length) return;
     status('列表已保存 · '+rows.length+' 项 · 正在读取服务分类');
     const dict = await site.dictionaries();
@@ -101,7 +116,7 @@ function createProjectCollector(ExcelJS) {
     for (const [index,item] of missing.entries()) {
       let row = item;
       status('列表已保存 · '+rows.length+' 项 · 读取详情 '+(index+1)+' / '+missing.length);
-      if (!row.basicAt) {
+      if (!row.basicAt || Date.parse(row.basicAt)<refreshSince) {
         const info = await site.request('detail',{iid:row.id});
         if (projectActivityId(info.dataMap?.details?.iid)!==row.id) {
           incomplete++;
@@ -121,7 +136,7 @@ function createProjectCollector(ExcelJS) {
         incomplete++;
         continue;
       }
-      await storage.save([{...normalized,detailsAt:new Date().toISOString()}]);
+      await storage.save([{...normalized,listTime:row.listTime,detailsAt:new Date().toISOString()}]);
     }
     return incomplete;
   }
@@ -132,11 +147,13 @@ function createProjectCollector(ExcelJS) {
     status('已核对 '+rows.length+' 项，'+left+' 项详情待补采。');
   }
 
-  async function collect() {
+  async function collect(resume=false) {
     const site = await connect();
     const key = runKey();
-    let run = await storage.progress(key);
-    if (!run || run.finished) run = {lists:{},started:Date.now()};
+    const run = resume ? await storage.progress(key) : {lists:{},started:Date.now(),mode:get('mode').value};
+    if (!run || run.finished) throw Error('上次采集已结束，请开始新一轮。');
+    const full = run.mode==='full';
+    const legacy = await storage.progress(legacyKey());
     const projects = new Map((await storage.load()).map(row=>[row.id,row]));
     const save = rows=>storage.save(rows,key,run);
     const selectionList = selection();
@@ -144,9 +161,11 @@ function createProjectCollector(ExcelJS) {
     const issueText = ()=>issueCount() ? ' · '+issueCount()+' 条 ID 待核实' : '';
     async function readList(task) {
       const {dir,scope,status:state} = task;
-      const tag = JSON.stringify([scope,state,dir?.id]);
+      const tag = catalogListKey(task);
       let list = run.lists[tag];
       if (list?.done) return;
+      const prior = !full && state==='已结项' && (await storage.progress(baselineKey(tag)) || legacy?.lists[tag]);
+      const base = catalogBaseline(prior,task,projects);
       const label = (dir?.name || '二级团体')+' · '+state;
       const progress = message=>status(label+' · '+message+' · 已保存 '+idsFor(run).size+' 项'+issueText());
       const fetchPage = page=>{
@@ -159,7 +178,7 @@ function createProjectCollector(ExcelJS) {
         (data.issues.length ? JSON.stringify(data.issues) : '');
       if (list && (list.total!==first.total || list.first!==signature(first) ||
           list.page>1 && list.last!==signature(await fetchPage(list.page)))) list = null;
-      if (!list) list = run.lists[tag] = {page:0,total:first.total,first:signature(first),ids:[]};
+      if (!list) list = run.lists[tag] = {page:0,total:first.total,first:signature(first),ids:[],changed:[],streak:0};
       const seen = new Set(list.ids);
       while (!list.done) {
         const page = list.page+1;
@@ -169,24 +188,35 @@ function createProjectCollector(ExcelJS) {
           await save([]);
           throw Error(label+'的活动数量或顺序变化，继续时将重新核对该目录。');
         }
+        list.streak = catalogAlignedPage(base,data,page,projects) ? list.streak+1 : 0;
         const updates = [];
         for (const row of data.rows) {
           seen.add(row.id);
           const old = projects.get(row.id);
           if (old && old.scope!==row.scope && old.scope==='junior' && old.organization) continue;
-          const same = old && old.status===row.status && old.name===row.name &&
-            old.scope===row.scope && old.organization===row.organization &&
-            (row.status==='已结项' || Date.parse(old.detailsAt || old.basicAt)>Date.now()-86400000);
-          const merged = same ? {...old,...row,serviceTime:old.serviceTime || row.serviceTime,
-            organizationId:row.organizationId || old.organizationId} : row;
+          const same = catalogUnchanged(old,row);
+          if (!same) list.changed.push(row.id);
+          const merged = {...old,...row,listTime:row.serviceTime,
+            name:row.name || old?.name || '',organization:row.organization || old?.organization || '',
+            organizationId:row.organizationId || old?.organizationId || '',
+            serviceTime:(same && old.serviceTime) || row.serviceTime || old?.serviceTime || ''};
+          if (!same) {
+            delete merged.detailsAt;
+            delete merged.basicAt;
+          }
           projects.set(row.id,merged);
           updates.push(merged);
         }
         list.issues = (list.issues || []).concat(data.issues);
         const accounted = seen.size+list.issues.length;
         Object.assign(list,{page,last:signature(data),ids:[...seen],done:accounted===list.total});
+        if (!list.done && list.streak>=2 && !list.scanRest) {
+          const tail = await catalogTail(base,list,projects,fetchPage);
+          if (tail) Object.assign(list,tail);
+          else list.scanRest = true;
+        }
         await save(updates);
-        progress(accounted+' / '+list.total);
+        progress(list.skipped?'复用历史 '+list.skipped+' 页':accounted+' / '+list.total);
       }
     }
     if (!run.listComplete) {
@@ -200,6 +230,9 @@ function createProjectCollector(ExcelJS) {
         }
         for (const dir of run.dirs) for (const item of own) await readList({...item,dir});
       }
+      for (const [tag,list] of Object.entries(run.lists)) {
+        if (list.done && JSON.parse(tag)[1]==='已结项') await storage.save([],baselineKey(tag),list);
+      }
       run.listComplete = true;
       await save([]);
     }
@@ -209,10 +242,15 @@ function createProjectCollector(ExcelJS) {
     const summary = '本级 '+(total-junior)+' 项 · 二级团体 '+junior+' 项'+issueText();
     status('名单已保存 · '+summary);
     get('export').disabled = false;
-    const left = await fill(site,rows) || 0;
+    const changes = new Set(Object.values(run.lists).flatMap(list=>list.changed));
+    const skipped = Object.values(run.lists).reduce((n,list)=>n+(list.skipped||0),0);
+    const targets = full ? rows : rows.filter(row=>changes.has(row.id));
+    const left = await fill(site,targets,full?run.started:0) || 0;
+    const pending = left+(full?0:rows.filter(row=>!changes.has(row.id) && !row.detailsAt).length);
     run.finished = true;
     await save([]);
-    status('采集完成 · '+summary+' · '+(total-left)+' 项详情已保存'+(left?' · '+left+' 项待补采':''));
+    status((full?'全量采集完成':'增量更新完成')+' · '+summary+' · 新增或变化 '+changes.size+' 项'+
+      (skipped?' · 复用历史 '+skipped+' 页':'')+(pending?' · '+pending+' 项详情待补采':''));
   }
   async function batch() {
     const projects = await selectedRows();
@@ -222,7 +260,7 @@ function createProjectCollector(ExcelJS) {
   }
   async function exportWorkbook() {
     const projects = await selectedRows();
-    const issues = issuesFor(await storage.progress(runKey()));
+    const issues = issuesFor(await storage.progress(runKey()) || await storage.progress(legacyKey()));
     if (!projects.length && !issues.length) throw Error('请先采集活动台账。');
     const book = new ExcelJS.Workbook();
     const sheet = book.addWorksheet('活动台账',{views:[{state:'frozen',ySplit:1}]});
@@ -263,7 +301,7 @@ function createProjectCollector(ExcelJS) {
     status('已准备 '+data.projects.length+' 个活动，请在监控发布页确认同步。');
     link.click();
   }
-  function run(task) {
+  function run(task,resume=false) {
     if (running) return;
     stopped = false;
     setBusy(true);
@@ -272,7 +310,7 @@ function createProjectCollector(ExcelJS) {
         if (task!==collect && task!==retryDetails) return await task();
         await navigator.locks.request('buaa-project-catalog', {ifAvailable:true}, async lock=>{
           if (!lock) throw Error('另一个志愿北京标签正在采集活动台账。');
-          await task();
+          await task(resume);
         });
       } catch (error) {
         const message = error.message || '官网读取失败。';
@@ -283,9 +321,18 @@ function createProjectCollector(ExcelJS) {
       }
       finally {
         setBusy(false);
+        void refreshOptions().catch(error=>status(error.message));
       }
     })();
   }
+  const refresh = ()=>void refreshOptions().catch(error=>status(error.message));
+  for (const key of ['mode','scope','state']) get(key).addEventListener('change',()=>{
+    status('');
+    get('publish').hidden = true;
+    refresh();
+  });
+  refresh();
+  get('resume').addEventListener('click',()=>run(collect,true));
   get('collect').addEventListener('click',()=>run(collect));
   get('pause').addEventListener('click',()=>{stopped = true;status('正在保存采集进度…');});
   get('retry').addEventListener('click',()=>run(retryDetails));
