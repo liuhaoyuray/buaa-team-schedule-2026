@@ -21,9 +21,17 @@ function element(tag, text, className) {
   return node;
 }
 
+const nearby=new IntersectionObserver(rows=>{
+  for(const {target,isIntersecting} of rows){
+    if(!isIntersecting)continue;
+    nearby.unobserve(target);target.src=target.dataset.file;
+  }
+},{rootMargin:'120px'});
 function preview(file, description) {
   const image = element('img');
-  image.src = mediaURL(file);
+  image.fetchPriority='low';
+  image.dataset.file=mediaURL(file);
+  nearby.observe(image);
   image.alt = description;
   image.loading = 'lazy';
   image.decoding = 'async';
@@ -37,6 +45,7 @@ function render() {
     return (!year.value || String(album.year) === year.value) &&
       terms.every(term => keywords.includes(term));
   });
+  for(const img of albumGrid.querySelectorAll('img'))nearby.unobserve(img);
   albumGrid.replaceChildren(...visible.map(album => {
     const button = element('button', '', 'photo-album');
     button.type = 'button';
@@ -57,6 +66,7 @@ function openAlbum(album) {
   selectedAlbum = album;
   get('photoAlbumTitle').textContent = album.title;
   get('photoAlbumCount').textContent = [album.day||album.year+'年',album.host,album.photos.length+' 张照片'].filter(Boolean).join(' · ');
+  for(const img of get('photoAlbumGrid').querySelectorAll('img'))nearby.unobserve(img);
   get('photoAlbumGrid').replaceChildren(...album.photos.map((photo, index) => {
     const button = element('button', '', 'photo-thumbnail');
     button.type = 'button';
@@ -107,9 +117,11 @@ search.addEventListener('input', () => { if (albums) render(); });
 
 const primary=location.hostname==='buaavolunteer.cpolar.top'||['localhost','127.0.0.1'].includes(location.hostname);
 let original;
-function updateCatalog(cloud=[]){
+let published=[];
+function updateCatalog(cloud=published){
+  published=cloud;
   const previous=year.value;
-  albums=[...cloud,...original].sort((a,b)=>b.year-a.year);
+  albums=[...cloud,...(original||[])].sort((a,b)=>b.year-a.year);
   year.options.length=1;
   for(const value of new Set(albums.map(a=>Number(a.year))))year.add(new Option(value+'年',String(value)));
   if([...year.options].some(o=>o.value===previous))year.value=previous;
@@ -123,7 +135,7 @@ async function reload(){
   try{
     const {albums:cloud}=await request('catalog');
     if(seq!==serial)return;
-    updateCatalog(cloud.map(a=>({...a,year:Number(a.day.slice(0,4)),aliases:[a.host,a.day],
+    if(cloud.length||published.length)updateCatalog(cloud.map(a=>({...a,year:Number(a.day.slice(0,4)),aliases:[a.host,a.day],
       photos:a.photos.map(p=>({...p,thumb:photoUrl(p.id,true),file:photoUrl(p.id)}))})));
     get('cloudNotice').textContent='';
   }catch{
@@ -131,23 +143,35 @@ async function reload(){
     get('cloudNotice').replaceChildren('线上相册加载失败，历史照片仍可浏览。',retry);
   }
 }
+let ready;
+function prepareDesk(){
+  if(!primary)return;
+  return ready??=import('./desk.mjs?v=2').then(desk=>desk.init(reload)).catch(e=>{ready=null;throw e;});
+}
+if(primary){
+  for(const id of ['showDesk','openNewEvent'])get(id).onclick=async()=>{
+    get('cloudNotice').textContent='正在打开收图管理…';
+    try{
+      await prepareDesk();
+      get('cloudNotice').textContent='';
+      if(document.body.dataset.workspaceView==='gallery'&&!get('collectionDesk').open)get(id).click();
+    }catch{get('cloudNotice').textContent='暂时无法打开收图管理，请重试。';}
+  };
+}else{
+  const a=element('a','到主站新建活动与收图 ↗');a.href='https://buaavolunteer.cpolar.top/#gallery';
+  get('albumActions').replaceChildren(a);
+}
 async function load(){
   if(document.body.dataset.workspaceView!=='gallery'||loading)return;
   if(original){await reload();return;}
   loading=true;
+  if(primary){prepareDesk().catch(()=>{});reload();}
   status.textContent='正在读取相册…';
   try{
-    const response=await fetch(mediaURL('albums.json'),{cache:'no-cache'});
+    const response=await fetch(mediaURL('albums.json'),{cache:'no-cache',priority:'high'});
     if(!response.ok)throw Error();
     original=await response.json();
     updateCatalog();
-    if(primary){
-      const desk=await import('./desk.mjs?v=1');desk.init(reload);
-      await reload();
-    }else{
-      const a=element('a','到主站新建活动与收图 ↗');a.href='https://buaavolunteer.cpolar.top/#gallery';
-      get('albumActions').replaceChildren(a);
-    }
   }catch{
     original=null;
     const retry=element('button','重试');retry.onclick=load;

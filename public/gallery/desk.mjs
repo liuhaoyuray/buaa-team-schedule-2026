@@ -12,12 +12,16 @@ function run(fn){
     ev?.preventDefault();
     if(busy)return;
     busy=true;
+    for(const b of desk.querySelectorAll('button:not(#deskClose):not(#deskLogout):not([disabled])')){b.disabled=true;b.dataset.processing='';}
     msg.textContent='处理中…';
     try{const note=await fn();msg.textContent=note||'';}
     catch(e){
       msg.textContent=e.message;
       if(e.message.includes('过期')){token='';signedIn();}
-    }finally{busy=false;}
+    }finally{
+      busy=false;
+      for(const b of desk.querySelectorAll('[data-processing]')){b.disabled=false;delete b.dataset.processing;}
+    }
   };
 }
 function button(label,fn,css){
@@ -44,6 +48,7 @@ function render(){
   const change=async(action,ids=[])=>{
     await call(action,{event:a.id,ids});
     await refresh();
+    if(['publish','hide','cover'].includes(action))reload();
     return '已更新';
   };
   tools.append(button(a.collecting?'停止收图':'重新开放收图',()=>{
@@ -119,8 +124,11 @@ function render(){
 }
 let reload;
 async function refresh(){
-  albums=(await call('manage')).albums;
-  render();await reload();
+  const expected=token;
+  const result=await call('manage');
+  if(!token||token!==expected)return;
+  albums=result.albums;
+  render();
 }
 export function init(reloadAlbums){
   reload=reloadAlbums;
@@ -139,13 +147,17 @@ export function init(reloadAlbums){
     const password=get('deskPassword').value;
     get('deskPassword').value='';
     token=(await call('login',{password})).token;
-    signedIn();await refresh();
+    try{await refresh();}finally{signedIn();}
   });
   choice.onchange=()=>{current=choice.value;pending=true;creating=false;render();};
   get('deskNew').onclick=()=>{creating=create.hidden;create.hidden=!creating;if(creating)get('deskName').focus();};
   get('deskDate').value=new Date(Date.now()+28800000).toISOString().slice(0,10);
   get('deskRefresh').onclick=run(refresh);
-  get('deskLogout').onclick=run(async()=>{try{await call('logout');}finally{token='';content.replaceChildren();choice.replaceChildren();albums=[];signedIn();desk.close();}});
+  get('deskLogout').onclick=()=>{
+    const session=token;
+    token='';content.replaceChildren();choice.replaceChildren();albums=[];signedIn();desk.close();
+    if(session)request('logout',{},session).catch(()=>{});
+  };
   create.onsubmit=run(async()=>{
     const r=await call('create',{title:get('deskName').value,day:get('deskDate').value,host:get('deskHost').value});
     current=r.id;creating=false;pending=true;get('deskName').value='';
