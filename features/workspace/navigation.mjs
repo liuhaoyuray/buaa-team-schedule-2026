@@ -9,7 +9,6 @@ const paths = {
   students: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8" cy="10" r="1.5"/><path d="M5 15a3 3 0 0 1 6 0m2-5h5m-5 4h5"/>',
   bvtools:'<rect x="3" y="5" width="18" height="15" rx="3"/><path d="M7 10h10M7 15h4m5-2v4m-2-2h4"/>',
   'volunteer-monitor': '<path d="M3 4v16h18M6 15l4-4 4 2 6-6"/>',
-  hours: '<path d="M6 3h9l4 4v14H6zM14 3v5h5M9 12h7m-7 4h7"/><path d="M3 8v13"/>',
   office: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8m-8 4h5m0 4h3m-8 0h1"/>',
   colleges: '<path d="m3 9 9-5 9 5-9 5zM6 11v6c3 3 9 3 12 0v-6m3-2v8"/>',
   awards: '<circle cx="12" cy="8" r="5"/><path d="m8 12-2 9 6-3 6 3-2-9"/>',
@@ -32,15 +31,14 @@ export const routes = {
   query: ['查空闲', '按日期、时段查询空闲人员', '时段查询 查课表'],
   week: ['一周空闲总览', '按教学周比较各节次的空闲人数', '一周总览'],
   planner: ['共同排期', '为选中的同学找共同空闲的时间'],
-  duty: ['本学期值班表', '查看、下载已确认的值班安排', '值班安排'],
+  duty: ['值班表', '查看、下载两部门每周安排', '值班安排'],
   person: ['个人课表', '按姓名和教学周查看课程'],
   directory: ['部门人员名录', '查找两部门成员及联系方式'],
   students: ['学生信息查询', '查询学籍与志愿者编号', '学生名录 学籍 历史学号'],
   'volunteer-monitor': ['志愿服务数据中心', '年度看板、时长与异常核查', '志愿北京 学生志愿时长监控 自动同步 时长异常'],
-  bvtools: ['志愿北京工具箱','成员管理、采集与同步','批量添加志愿者 篡改猴 插件'],
-  hours: ['志愿时长导入', '按岗位和日期生成导入文件', '录时长 批量时长'],
-  office: ['报销材料', '上传发票，生成报销材料包', '报销台账 财务'],
-  colleges: ['学院系号与签领表', '查询系号和分团委联系方式，生成物资签领表', '学院代码 分团委书记 邮箱'],
+  bvtools: ['志愿北京工具箱','添加成员、录入时长、同步活动','志愿时长导入 录时长 批量时长 批量添加志愿者 篡改猴 插件'],
+  office: ['报销指南', '按费用类别查看材料清单和填写要点', '报销材料 发票 交通 快递 餐费 加班餐 采购 劳务 财务'],
+  colleges: ['学院名单', '查询系号、分团委书记和邮箱', '物资签领表 学院代码 分团委书记 邮箱'],
   awards: ['志愿服务荣誉库', '查找历年获奖人员、项目和团队', '志愿荣誉 五星级'],
   'teaching-roster': ['历届研支团', '按届次查询北航研支团成员及服务单位', '研究生支教团 历届支教名单 派出志愿者'],
   league: ['团统数据', '查询和导出各学院团员统计', '团员 研究生 本科生'],
@@ -51,17 +49,17 @@ export const routes = {
 
 export const groups = [
   {label:'人员与排班', ids:['query','week','planner','person','duty','directory'], sidebar:['query','planner','duty']},
-  {label:'志愿服务', ids:['volunteer-monitor','students','hours','bvtools','awards','teaching-roster'], sidebar:['volunteer-monitor','students','hours','bvtools']},
+  {label:'志愿服务', ids:['volunteer-monitor','students','bvtools','awards','teaching-roster'], sidebar:['volunteer-monitor','students','bvtools']},
   {label:'事务与档案', ids:['office','colleges','league','gallery','lottery','settings'], sidebar:['office','colleges','gallery']}
 ];
 
-export const common = ['volunteer-monitor','students','query','hours','bvtools','office'];
+export const common = ['query','duty','office','volunteer-monitor','students','bvtools'];
 export const homeGroups = [
-  {label:'课表与排班',ids:['week','planner','person','duty']},
+  {label:'课表与排班',ids:['week','planner','person']},
   {label:'名录与档案',ids:['directory','awards','teaching-roster','gallery']},
   {label:'日常事务',ids:['colleges','league','lottery','settings']}
 ];
-export const standaloneRoutes = {'volunteer-monitor':'volunteer-monitor/',bvtools:'bv2008-members.html'};
+export const standaloneRoutes = {'volunteer-monitor':'volunteer-monitor/'};
 
 export function routeLink(id, detail = false) {
   const [label, description] = routes[id];

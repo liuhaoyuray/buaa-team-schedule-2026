@@ -1,1 +1,16 @@
-<section id="collegesView" class="view" aria-label="学院系号查询"><div class="card colleges-panel"><div class="ws-section-head"><div><p class="ws-kicker">DEPARTMENT LOOKUP</p><h2>学院系号与分团委联系方式</h2></div><button id="exportColleges" type="button" class="primary">导出完整对照表（Excel）</button></div><label for="collegeSearch">输入系号、单位名称、书记姓名或邮箱</label> <span id="collegeCount" class="ws-small-label"></span><div class="college-search-row"><input id="collegeSearch" type="search" placeholder="例如：2、电子信息、书记姓名" autocomplete="off"><button id="collegeClear">清空</button></div><div class="college-examples"><button data-college-query="2">2系</button><button data-college-query="电子">电子信息</button><button data-college-query="法学院">法学院</button><button data-college-query="知行">知行书院</button></div><details class="signature-fold"><summary>制作学院物资签领表</summary><iframe title="制作学院物资签领表" src="signature.html" loading="lazy"></iframe></details><div id="collegeResults" class="college-results" aria-live="polite"></div><p class="office-note">系号沿用原对照表。书记和邮箱取自2026年度志愿服务评奖函评分组表。</p></div></section>
+<section id="collegesView" class="view" aria-label="学院名单">
+  <div class="card desk-panel">
+    <div class="desk-head">
+      <div class="college-lookup"><input id="collegeSearch" type="search" aria-label="搜索系号、单位、分团委书记或邮箱" placeholder="系号、单位、书记或邮箱" autocomplete="off">
+      <select id="collegeKind" aria-label="单位类型"><option value="">全部单位</option><option>学院</option><option>书院</option><option>其他单位</option></select></div>
+      <div class="desk-links"><button id="exportColleges" type="button" class="primary">导出名单</button><a href="signature.html" target="_blank" rel="noopener">制作物资签领表 ↗</a></div>
+    </div>
+    <div class="list-meta"><span id="collegeCount" role="status"></span><button type="button" id="collegeClear" hidden>重置筛选</button></div>
+    <table class="desk-table contacts-table">
+      <thead><tr><th scope="col">系号</th><th scope="col">学院 / 书院 / 单位</th><th scope="col">分团委书记</th><th scope="col">电子邮箱</th></tr></thead>
+      <tbody id="collegeResults"></tbody>
+    </table>
+    <p id="collegeEmpty" hidden>未找到匹配的单位，请检查系号或重置筛选。</p>
+    <p class="desk-caption">书记和邮箱来自 2026 年度志愿服务评奖函评分组表。「—」表示源表未提供。点击系号可复制。</p>
+  </div>
+</section>

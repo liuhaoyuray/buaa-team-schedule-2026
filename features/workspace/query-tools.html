@@ -2,6 +2,8 @@
   <div class="ws-query-top">
     <p id="wsResultCount" aria-live="polite"></p>
     <div class="ws-query-actions">
+      <button type="button" id="wsMulti" aria-pressed="false">多选</button>
+      <button type="button" id="openSelection" hidden>查看已选（<span id="selectionCount">0</span>）</button>
       <label class="ws-sort"><span class="ws-sr-only">结果排序</span><select id="wsResultSort"><option value="department">按部门排序</option><option value="name">按姓名排序</option><option value="campus">按校区排序</option></select></label>
       <details class="ws-result-actions">
         <summary>更多操作</summary>

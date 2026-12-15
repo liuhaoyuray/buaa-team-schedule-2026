@@ -6,6 +6,8 @@ export async function applyDutyConfirmed(root,template,app){
   template=template.replace(anchor,anchor+'<!--CONFIRMED-DUTY-->'+ui+'<!--/CONFIRMED-DUTY--><details class="duty-draft-fold"><summary>需要重新排班？打开排班工具</summary>');
   const end='</div></section>\n<section id="plannerView"';if(!template.includes(end))throw Error('Duty section end changed');template=template.replace(end,'</div></details></section>\n<section id="plannerView"');
  }
+ template=template.replace(/<!--CONFIRMED-DUTY-->[\s\S]*?<!--\/CONFIRMED-DUTY-->/,()=> '<!--CONFIRMED-DUTY-->'+ui+'<!--/CONFIRMED-DUTY-->')
+   .replace('需要重新排班？打开排班工具','排班工具（生成草案）');
  template=template.replace(/<style id="confirmed-duty-css">[\s\S]*?<\/style>/g,'').replace('</head>','<style id="confirmed-duty-css">'+css+'</style></head>');
  app=app.replace(/\$\('pageFooter'\)\.textContent=[^\n]*;/, "$('pageFooter').hidden=false;").replace("$('pageFooter').hidden=true;","$('pageFooter').hidden=false;");
  app=app.replace('renderDutyRoster();if(!dutyPlan)computeDuty(false);','renderDutyRoster();');

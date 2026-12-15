@@ -9,7 +9,7 @@ function sections(entries) {
 }
 
 function mobileNavigation() {
- const items=[['home','首页'],['query','查空闲'],['hours','录时长'],['office','报销']];
+ const items=[['home','首页'],['query','查空闲'],['bvtools','工具箱'],['office','报销']];
  return items.map(([id,label])=>'<button type="button" data-ws-route="'+id+'">'+icon(id)+'<span>'+label+'</span></button>').join('')+
   '<button type="button" id="wsMoreButton" aria-haspopup="dialog">'+icon('more')+'<span>全部</span></button>';
 }
@@ -101,10 +101,7 @@ export async function applyWorkspaceShell(root,template,app){
   .replace('2026 AUTUMN · 工作台','北航校团委'));
  template=template.replace(/<header class="top">[\s\S]*?<\/header>/,
   '<header class="top"><div><h1 id="pageTitle">查空闲</h1><p class="intro" id="pageIntro"></p></div></header>');
- const context='<div class="ws-context-links" id="wsContextLinks" role="navigation" aria-label="人员与排班工具" hidden>'+
-  groups[0].ids.map(id=>routeLink(id)).join('')+'</div>';
- template=template.replace(/<div class="ws-context-links" id="wsContextLinks"[\s\S]*?<\/div>/,'')
-  .replace(/(<header class="top">[\s\S]*?<\/header>)/,'$1'+context);
+ template=template.replace(/<div class="ws-context-links" id="wsContextLinks"[\s\S]*?<\/div>/,'');
  if(!template.includes('class="ws-query-filters"')){
   template=template.replace(/(<section id="queryView"[^>]*>[\s\S]*?<div class="fields">)([\s\S]*?)(<\/div>)(?=\s*<div class="quick">)/,
    (_,start,fields,end)=>{
@@ -121,6 +118,20 @@ export async function applyWorkspaceShell(root,template,app){
   .replace(/<section class="card ws-display-settings">[\s\S]*?<\/section>/g,'')
   .replace(/<section id="settingsView"([^>]*)>/,match=>match+
    '<section class="card ws-display-settings"><div><h2>显示设置</h2><p class="muted">提高文字和边框的对比度。</p></div><button id="displayMode" aria-pressed="false">开启高对比</button></section>');
+ // Selections belong to the current availability search, never to a global roster.
+ template=template.replace('<h2>工作名单</h2>','<h2>已选人员</h2>')
+  .replace('所选同学保存在当前浏览器。更换查询时段后，下方状态会重新计算。','更换查询时段会重新计算空闲状态。结束多选或刷新页面会清空选择。')
+  .replace('清空名单</button>','清空选择</button>')
+  .replace('可跨部门选择，也可以从工作名单导入。','选择同学后，查找大家都能参加的时段。')
+  .replace(/<button id="plannerFromList">.*?<\/button>/,'');
+ app=app.replace(/^let selectedIds=new Set\(\);try[^\n]*/m,'const selectedIds=new Set();')
+  .replace(/function persistSelection\(\)\{try.*?renderSelection\(\);/,'function persistSelection(){renderSelection();')
+  .replace("if(!$('selectionCount'))return;","$('openSelection').hidden=!selectedIds.size;")
+  .replace(/\$\('plannerFromList'\)\.onclick=.*?(?=\$\('plannerClear'\)\.onclick)/,'')
+  .replace(/<button data-slot-pick=.*?<\/button>/,'')
+  .replace(/document.querySelectorAll\('\[data-slot-pick\]'\).*$/m,'')
+  .replaceAll('已加入工作名单','已选').replaceAll('加入工作名单','选择')
+  .replaceAll('工作名单','已选人员').replace('可在时段查询结果中点击“选择”。','在查询结果中选择同学。');
  // Keep integrations repeatable when the timetable source has not changed.
  template=template.replace(/<style id="buaa-workspace-shell">[\s\S]*?<\/style>\s*/g,'')
   .replace('</head>','<style id="buaa-workspace-shell">\n'+css+'\n</style>\n</head>');

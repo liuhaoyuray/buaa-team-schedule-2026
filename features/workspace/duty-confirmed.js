@@ -65,18 +65,26 @@
     return relative + '（' + weekdays[shift.day] + '）' + start + '–' + end;
   }
 
+  const dayPicker=$('dutyDay');
+  const today=statusAt(new Date());
+  dayPicker.add(new Option('全周',''));
+  weekdays.forEach((label,i)=>dayPicker.add(new Option(label,String(i))));
+  dayPicker.value=String(today.day??nextDuty(today)?.day??0);
+  dayPicker.onchange=()=>renderTable(statusAt(new Date()));
   function renderTable(status) {
     document.querySelectorAll('[data-confirmed-dept]').forEach(button => {
       const selected = button.dataset.confirmedDept === current;
       button.classList.toggle('active', selected);
       button.setAttribute('aria-pressed', String(selected));
     });
-    const head = weekdays.map(label => '<th scope="col">' + label + '</th>').join('');
+    const outside=i=>dayPicker.value!==''&&Number(dayPicker.value)!==i?' data-other-day':'';
+    const head = weekdays.map((label,i) => '<th scope="col"'+outside(i)+'>' + label + '</th>').join('');
+    $('confirmedDutyTable').classList.toggle('day-only',dayPicker.value!=='');
     const body = cells[current].map((row, slotIndex) => {
       const {label, start, end} = slots[slotIndex];
       const html = row.map((value, dayIndex) => {
         const now = status.active && status.slot === slotIndex && status.day === dayIndex;
-        return '<td' + (now ? ' class="confirmed-duty-now" aria-current="time"' : '') + '>'
+        return '<td'+outside(dayIndex) + (now ? ' class="confirmed-duty-now" aria-current="time"' : '') + '>'
           + escapeHTML(value || '—') + '</td>';
       }).join('');
       return '<tr><th scope="row">' + label + '<br>' + start + '–' + end + '</th>' + html + '</tr>';

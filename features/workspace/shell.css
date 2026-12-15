@@ -309,7 +309,7 @@
     box-shadow: 0 6px 24px #0006;
   }
   .ws-result-actions button { text-align: left; }
-  #wsContextLinks[hidden], #wsQuerySaved[hidden], #wsHomeFavorites[hidden] { display: none; }
+  #wsQuerySaved[hidden], #wsHomeFavorites[hidden] { display: none; }
 
   @media (max-width: 1130px) {
     body[data-platform-theme="night"] { --ws-sidebar-width: 207px; }
@@ -369,3 +369,28 @@
 @media print {
   .ws-context-links, .ws-query-filters, .ws-result-actions, .ws-display-settings { display: none !important; }
 }
+
+@media screen {
+  #queryLabel,#queryView .quick>span {color:#225083!important}
+  #queryView #statusTabs {flex-wrap:wrap;gap:5px}
+  #queryView #statusTabs button {white-space:nowrap}
+  #queryView #wsQueryTools .ws-query-actions {display:flex;align-items:center}
+  #confirmedDuty .day-focus {display:none}
+  @media(max-width:850px){
+    #wsCommandBar {display:none!important}
+    body[data-platform-theme=night] > aside:has(#wsSearchLaunch) {display:flex!important;flex-direction:row;align-items:center;justify-content:space-between;margin-bottom:15px!important}
+    body > aside #wsSearchLaunch {width:38px;min-width:38px;padding:8px;justify-content:center}
+    body > aside #wsSearchLaunch span,body > aside #wsSearchLaunch kbd {display:none}
+  }
+  @media(max-width:760px) {
+    #confirmedDuty .day-focus {display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
+    #dutyDay {width:125px}
+    #confirmedDuty .duty-head button {padding:7px 9px;font-size:14px}
+    #confirmedDutyTable.day-only table {min-width:0;width:100%}
+    #confirmedDutyTable.day-only [data-other-day] {display:none}
+    #confirmedDutyTable.day-only td {white-space:pre-line}
+    #confirmedDutyTable.day-only tbody th {font-variant-numeric:tabular-nums}
+    #queryView #wsQueryTools .ws-query-top {flex-wrap:wrap;gap:8px}
+  }
+}
+@media print {#confirmedDuty .day-focus{display:none}}

@@ -3,7 +3,7 @@ const LABELS={free:'空闲',course:'有课',other:'其他安排',unknown:'信息
 const escapeHTML=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let storeState={contacts:{},rules:{}};try{storeState={...storeState,...JSON.parse(localStorage.getItem('buaa-schedule-2026-settings')||'{}')}}catch{}
 let state={view:'query',status:'free',results:[],selectedPerson:DATA.people[0].id,week:6};
-let selectedIds=new Set();try{const saved=JSON.parse(localStorage.getItem('buaa-schedule-2026-selection')||'[]');if(Array.isArray(saved))selectedIds=new Set(saved.filter(id=>DATA.people.some(p=>p.id===id&&p.rosterStatus!=='not_in_roster')))}catch{}
+const selectedIds=new Set();
 let plannerIds=new Set(),plannerResults=[];
 const getContact=p=>storeState.contacts[p.id]||p.phone||'';
 const saveState=()=>{try{localStorage.setItem('buaa-schedule-2026-settings',JSON.stringify(storeState))}catch{toast('当前浏览器无法保存，请导出设置备份。')}};
@@ -11,7 +11,7 @@ function toast(text){$('toast').textContent=text;$('toast').hidden=false;clearTi
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 function weekDate(week,day=1){return E.dateISO(Date.parse(DATA.meta.week1+'T00:00:00Z')+((week-1)*7+day-1)*E.DAY)}
 function selectWeek(select){select.innerHTML=Array.from({length:DATA.meta.maxWeek},(_,i)=>`<option value="${i+1}">第 ${i+1} 周 · ${weekDate(i+1).slice(5).replace('-','/')}</option>`).join('');select.value=state.week}
-function setView(view){state.view=view;document.querySelectorAll('.view').forEach(n=>n.classList.toggle('active',n.id===view+'View'));document.querySelectorAll('nav button').forEach(n=>n.classList.toggle('active',n.dataset.view===view));if(window.LotteryPanel)window.LotteryPanel.setActive(view==='lottery');const titles={"students":["学生信息查询","浏览并筛选在校学生名录。"],"hours":["志愿时长","按岗位匹配人员，生成每天可导入的文件。"],"office":["报销材料","上传发票，直接生成填好的整套材料。"],"colleges":["学院系号","按系号或名称查询，确认后快速复制。"],"awards":["志愿荣誉","查询历年获奖人员、项目与团队。"],"home":["部门工作台","把两部门的日常协作，安排得更从容。"],"gallery":["活动记录与照片","浏览北航志愿服务活动照片。"],"league":["团统数据","查询团组织和团员统计。"],"teaching-roster":["历届研支团","查询各届成员与服务单位。"],"lottery":["幸运抽奖","志工部与实践部的幸运时刻，开始滚动，点击停止揭晓。"],"query":["时段查询","查看指定时段的课程、空闲人员和联系方式。"],"week":["一周总览","查看每一节的空闲人数，点击格子查看名单。"],"person":["个人课表","按教学周查看课程、地点和备注。"],"directory":["人员名录","查看职务、课表收集情况和联系方式。"],"duty":["值班表","查看已确定的每周值班安排。"],"planner":["共同排期","选好同学，查找能一起参加工作的时间。"],"settings":["数据与校历","查看数据来源，设置停课或补课。"]};$('pageTitle').textContent=titles[view][0];$('pageIntro').textContent=titles[view][1];if(view==='week')renderWeek();if(view==='person')renderPerson();if(view==='settings')renderSettings();if(view==='directory')renderDirectory();if(view==='planner')renderPlanner();if(view==='duty')renderDuty();if(window.WorkspaceApp)window.WorkspaceApp.onView(view)}
+function setView(view){state.view=view;document.querySelectorAll('.view').forEach(n=>n.classList.toggle('active',n.id===view+'View'));document.querySelectorAll('nav button').forEach(n=>n.classList.toggle('active',n.dataset.view===view));if(window.LotteryPanel)window.LotteryPanel.setActive(view==='lottery');const titles={"bvtools":["志愿北京工具箱","安装与使用志愿北京脚本"],"students":["学生信息查询","浏览并筛选在校学生名录。"],"office":["报销指南","按费用类别查看材料清单和填写要点"],"colleges":["学院系号","按系号或名称查询，确认后快速复制。"],"awards":["志愿荣誉","查询历年获奖人员、项目与团队。"],"home":["部门工作台","把两部门的日常协作，安排得更从容。"],"gallery":["活动记录与照片","浏览北航志愿服务活动照片。"],"league":["团统数据","查询团组织和团员统计。"],"teaching-roster":["历届研支团","查询各届成员与服务单位。"],"lottery":["幸运抽奖","志工部与实践部的幸运时刻，开始滚动，点击停止揭晓。"],"query":["时段查询","查看指定时段的课程、空闲人员和联系方式。"],"week":["一周总览","查看每一节的空闲人数，点击格子查看名单。"],"person":["个人课表","按教学周查看课程、地点和备注。"],"directory":["人员名录","查看职务、课表收集情况和联系方式。"],"duty":["值班表","查看已确定的每周值班安排。"],"planner":["共同排期","选好同学，查找能一起参加工作的时间。"],"settings":["数据与校历","查看数据来源，设置停课或补课。"]};$('pageTitle').textContent=titles[view][0];$('pageIntro').textContent=titles[view][1];if(view==='week')renderWeek();if(view==='person')renderPerson();if(view==='settings')renderSettings();if(view==='directory')renderDirectory();if(view==='planner')renderPlanner();if(view==='duty')renderDuty();if(window.WorkspaceApp)window.WorkspaceApp.onView(view)}
 function eventsForDisplay(events){const known=events.filter(e=>!e.uncertain),display=events.filter(e=>!e.uncertain||!known.some(k=>k.title===e.title&&k.start===e.start&&k.end===e.end));const map=new Map();for(const e of display){const key=e.title+'|'+e.start+'|'+e.end+'|'+e.uncertain;if(!map.has(key))map.set(key,{...e,rooms:new Set()});if(e.room)map.get(key).rooms.add(e.room)}return [...map.values()].map(e=>({...e,room:[...e.rooms].join(' / ')}))}
 function runQueryOriginal(){
  const date=$('date').value,start=$('start').value,end=$('end').value;
@@ -28,7 +28,7 @@ function runQueryOriginal(){
 }
 function renderResultsOriginal(){
  const visible=state.results.filter(r=>state.status==='all'||r.status===state.status).sort((a,b)=>a.person.department.localeCompare(b.person.department,'zh')||a.person.name.localeCompare(b.person.name,'zh'));
- $('results').innerHTML=visible.map(r=>{const p=r.person;return `<article class="person"><div class="person-top"><span class="avatar">${escapeHTML(p.name.slice(-1))}</span><div><button class="person-name" data-person="${p.id}">${escapeHTML(p.name)}</button><div class="muted small">${p.department} · ${escapeHTML(p.role||p.campus)}</div></div><span class="badge ${r.status}">${LABELS[r.status]}</span></div><p class="muted small">${escapeHTML(p.college||'学院尚未提供')}<br>${escapeHTML(p.studentId||'学号尚未提供')} · ${escapeHTML(p.campus)}</p>${r.status==='free'?'<p class="muted small">'+(p.defaultNoClasses?'已按设置默认无课，参加工作请联系本人确认。':'该时段没有课程或其他登记安排。')+'</p>':''}${eventsForDisplay(r.events).map(e=>`<div class="event-line"><strong>${escapeHTML(e.title)}${e.uncertain?' · 按已知时段占用':''}</strong><span class="muted">${e.endUnknown?e.start+' 开始 · 结束时间待确认':e.start+'–'+e.end}${e.room?' · '+escapeHTML(e.room):''}</span></div>`).join('')}${r.reasons.map(t=>`<div class="event-line" style="border-color:#d6b269;color:#997527">${escapeHTML(t)}</div>`).join('')}<div class="contact">${getContact(p)?escapeHTML(getContact(p)):'<span class="muted">未填写联系方式</span>'}<span class="spacer"></span><button data-contact="${p.id}">编辑</button></div><button class="pick-person" data-pick="${p.id}" aria-pressed="${selectedIds.has(p.id)}">${selectedIds.has(p.id)?'已加入工作名单':'加入工作名单'}</button></article>`}).join('')||'<div class="empty">这个条件下没有对应人员，可切换状态或放宽筛选条件。</div>';
+ $('results').innerHTML=visible.map(r=>{const p=r.person;return `<article class="person"><div class="person-top"><span class="avatar">${escapeHTML(p.name.slice(-1))}</span><div><button class="person-name" data-person="${p.id}">${escapeHTML(p.name)}</button><div class="muted small">${p.department} · ${escapeHTML(p.role||p.campus)}</div></div><span class="badge ${r.status}">${LABELS[r.status]}</span></div><p class="muted small">${escapeHTML(p.college||'学院尚未提供')}<br>${escapeHTML(p.studentId||'学号尚未提供')} · ${escapeHTML(p.campus)}</p>${r.status==='free'?'<p class="muted small">'+(p.defaultNoClasses?'已按设置默认无课，参加工作请联系本人确认。':'该时段没有课程或其他登记安排。')+'</p>':''}${eventsForDisplay(r.events).map(e=>`<div class="event-line"><strong>${escapeHTML(e.title)}${e.uncertain?' · 按已知时段占用':''}</strong><span class="muted">${e.endUnknown?e.start+' 开始 · 结束时间待确认':e.start+'–'+e.end}${e.room?' · '+escapeHTML(e.room):''}</span></div>`).join('')}${r.reasons.map(t=>`<div class="event-line" style="border-color:#d6b269;color:#997527">${escapeHTML(t)}</div>`).join('')}<div class="contact">${getContact(p)?escapeHTML(getContact(p)):'<span class="muted">未填写联系方式</span>'}<span class="spacer"></span><button data-contact="${p.id}">编辑</button></div><button class="pick-person" data-pick="${p.id}" aria-pressed="${selectedIds.has(p.id)}">${selectedIds.has(p.id)?'已选':'选择'}</button></article>`}).join('')||'<div class="empty">这个条件下没有对应人员，可切换状态或放宽筛选条件。</div>';
  document.querySelectorAll('[data-person]').forEach(b=>b.onclick=()=>{state.selectedPerson=b.dataset.person;$('personSelect').value=state.selectedPerson;$('personWeek').value=state.week;setView('person')});
  document.querySelectorAll('[data-contact]').forEach(b=>b.onclick=()=>openContact(b.dataset.contact));
 }
@@ -80,10 +80,10 @@ $('exportPeople').onclick=()=>{const esc=v=>'"'+String(v||'').replaceAll('"','""
 $('pageFooter').hidden=false;
 
 // Selected people and display preferences are local to this browser.
-function persistSelection(){try{localStorage.setItem('buaa-schedule-2026-selection',JSON.stringify([...selectedIds]))}catch{toast('当前浏览器无法保存工作名单')}renderSelection();document.querySelectorAll('[data-pick]').forEach(b=>{const active=selectedIds.has(b.dataset.pick);b.setAttribute('aria-pressed',String(active));b.textContent=active?'已加入工作名单':'加入工作名单'})}
+function persistSelection(){renderSelection();document.querySelectorAll('[data-pick]').forEach(b=>{const active=selectedIds.has(b.dataset.pick);b.setAttribute('aria-pressed',String(active));b.textContent=active?'已选':'选择'})}
 function selectionRows(){const date=$('date').value,start=$('start').value,end=$('end').value,valid=date&&start&&end&&E.min(end)>E.min(start);return DATA.people.filter(p=>selectedIds.has(p.id)).map(person=>({person,...(valid?E.evaluate(person,date,start,end,DATA,storeState.rules):{status:'unknown',events:[],reasons:['请先选择有效的日期和时段']})}))}
-function renderSelection(){if(!$('selectionCount'))return;$('selectionCount').textContent=selectedIds.size;$('selectionContext').textContent='状态对应：'+($('queryLabel').textContent||'当前时段查询');const rows=selectionRows();$('selectionRows').innerHTML=rows.map(r=>`<div class="selection-row"><div><strong>${escapeHTML(r.person.name)}</strong><span class="badge ${r.status}">${LABELS[r.status]}</span><p class="muted">${escapeHTML(r.person.department)} · ${escapeHTML(r.person.campus)} · ${escapeHTML(getContact(r.person)||'未填写联系方式')}</p>${r.events.length?'<p>'+escapeHTML(eventsForDisplay(r.events).map(e=>e.title+' '+e.start+(e.endUnknown?' 起（结束待确认）':'–'+e.end)).join('；'))+'</p>':''}${r.reasons.length?'<p class="muted">'+escapeHTML(r.reasons.join('；'))+'</p>':''}</div><button data-remove-selection="${r.person.id}">移除</button></div>`).join('')||'<p class="planner-empty">还没有选择同学。<br>可在时段查询结果中点击“加入工作名单”。</p>';$('selectionCopy').disabled=$('selectionExport').disabled=$('selectionToPlanner').disabled=!rows.length;document.querySelectorAll('[data-remove-selection]').forEach(b=>b.onclick=()=>{selectedIds.delete(b.dataset.removeSelection);persistSelection()})}
-function selectionText(){const rows=selectionRows();return '工作名单（'+rows.length+' 人）\n'+$('queryLabel').textContent+'\n'+rows.map(r=>r.person.name+'｜'+r.person.department+'｜'+LABELS[r.status]+'｜'+(getContact(r.person)||'联系方式未填写')+(r.events.length?'｜'+eventsForDisplay(r.events).map(e=>e.title+' '+e.start+(e.endUnknown?' 起（结束待确认）':'–'+e.end)).join('；'):'')+(r.reasons.length?'｜'+r.reasons.join('；'):'')).join('\n')+'\n空闲依据现有课表，参加工作前请联系本人确认。'}
+function renderSelection(){$('openSelection').hidden=!selectedIds.size;$('selectionCount').textContent=selectedIds.size;$('selectionContext').textContent='状态对应：'+($('queryLabel').textContent||'当前时段查询');const rows=selectionRows();$('selectionRows').innerHTML=rows.map(r=>`<div class="selection-row"><div><strong>${escapeHTML(r.person.name)}</strong><span class="badge ${r.status}">${LABELS[r.status]}</span><p class="muted">${escapeHTML(r.person.department)} · ${escapeHTML(r.person.campus)} · ${escapeHTML(getContact(r.person)||'未填写联系方式')}</p>${r.events.length?'<p>'+escapeHTML(eventsForDisplay(r.events).map(e=>e.title+' '+e.start+(e.endUnknown?' 起（结束待确认）':'–'+e.end)).join('；'))+'</p>':''}${r.reasons.length?'<p class="muted">'+escapeHTML(r.reasons.join('；'))+'</p>':''}</div><button data-remove-selection="${r.person.id}">移除</button></div>`).join('')||'<p class="planner-empty">还没有选择同学。<br>在查询结果中选择同学。</p>';$('selectionCopy').disabled=$('selectionExport').disabled=$('selectionToPlanner').disabled=!rows.length;document.querySelectorAll('[data-remove-selection]').forEach(b=>b.onclick=()=>{selectedIds.delete(b.dataset.removeSelection);persistSelection()})}
+function selectionText(){const rows=selectionRows();return '已选人员（'+rows.length+' 人）\n'+$('queryLabel').textContent+'\n'+rows.map(r=>r.person.name+'｜'+r.person.department+'｜'+LABELS[r.status]+'｜'+(getContact(r.person)||'联系方式未填写')+(r.events.length?'｜'+eventsForDisplay(r.events).map(e=>e.title+' '+e.start+(e.endUnknown?' 起（结束待确认）':'–'+e.end)).join('；'):'')+(r.reasons.length?'｜'+r.reasons.join('；'):'')).join('\n')+'\n空闲依据现有课表，参加工作前请联系本人确认。'}
 function plannerPeople(){const q=$('plannerSearch').value.trim(),dept=$('plannerDept').value;return DATA.people.filter(p=>p.rosterStatus!=='not_in_roster'&&(!dept||p.department===dept)&&(!q||[p.name,p.college,p.studentId].some(v=>String(v||'').includes(q)))).sort((a,b)=>a.department.localeCompare(b.department,'zh')||a.name.localeCompare(b.name,'zh'))}
 function renderPlanner(){const ps=plannerPeople();$('plannerPool').innerHTML=ps.map(p=>`<label><input type="checkbox" data-plan-person="${p.id}" ${plannerIds.has(p.id)?'checked':''}><strong>${escapeHTML(p.name)}</strong><small class="${p.hasTimetable||p.defaultNoClasses?'':'no-table'}">${escapeHTML(p.department)} · ${p.defaultNoClasses?'默认无课':p.hasTimetable?'已收课表':'未收课表'}</small></label>`).join('')||'<p class="empty">没有找到对应人员。</p>';const selected=DATA.people.filter(p=>plannerIds.has(p.id));$('plannerSelected').innerHTML='已选择 '+selected.length+' 人'+(selected.length?'：'+selected.map(p=>`<button data-unplan="${p.id}" aria-label="移除${escapeHTML(p.name)}">${escapeHTML(p.name)} ×</button>`).join(''):'');document.querySelectorAll('[data-plan-person]').forEach(n=>n.onchange=()=>{if(n.checked)plannerIds.add(n.dataset.planPerson);else plannerIds.delete(n.dataset.planPerson);renderPlanner();invalidatePlanner()});document.querySelectorAll('[data-unplan]').forEach(b=>b.onclick=()=>{plannerIds.delete(b.dataset.unplan);renderPlanner();invalidatePlanner()})}
 function invalidatePlanner(){plannerResults=[];$('plannerResults').innerHTML='';$('plannerResultCount').textContent='';$('plannerResultIntro').textContent='选择已更改，请重新查找。'}
@@ -91,8 +91,8 @@ function findPlanner(partial=false){
  const options={ids:[...plannerIds],week:Number($('plannerWeek').value),duration:Number($('plannerDuration').value),start:$('plannerStart').value,end:$('plannerEnd').value,days:[...document.querySelectorAll('#plannerDays input:checked')].map(n=>Number(n.value)),partial};
  if(!options.ids.length){toast('请先选择需要参加的同学');return}if(!options.days.length){toast('请至少选择一天');return}if(!options.start||!options.end||E.min(options.end)-E.min(options.start)<options.duration){toast('时间范围应能容纳所选时长');return}
  plannerResults=E.findCommonSlots(DATA,options,storeState.rules);$('plannerResultCount').textContent=plannerResults.length?'推荐 '+plannerResults.length+' 个时段':'';$('plannerResultIntro').textContent='第 '+options.week+' 周 · 已选 '+options.ids.length+' 人 · 连续 '+options.duration+' 分钟 · '+(partial?'按可参加人数排序':'全部所选人员共同空闲');
- $('plannerResults').innerHTML=plannerResults.map((s,i)=>{const free=s.results.filter(r=>r.status==='free'),busy=s.results.filter(r=>r.status==='course'||r.status==='other'),unknown=s.results.filter(r=>r.status==='unknown');return `<article class="slot-card"><div class="slot-top"><strong>${s.date.replaceAll('-','.')} ${DAYS[s.day-1]}</strong><span class="badge ${s.free===s.total?'free':'course'}">${s.free}/${s.total} 人空闲</span></div><div class="slot-time">${s.start} — ${s.end}</div><p><strong>空闲：</strong>${free.map(r=>escapeHTML(r.person.name)).join('、')}</p>${unknown.length?'<p class="muted">信息不完整：'+unknown.map(r=>escapeHTML(r.person.name)).join('、')+'</p>':''}${busy.length||unknown.length?'<details><summary>查看其余 '+(busy.length+unknown.length)+' 人的安排</summary>'+[...busy,...unknown].map(r=>'<p><strong>'+escapeHTML(r.person.name)+'</strong> · '+LABELS[r.status]+'<br>'+escapeHTML(eventsForDisplay(r.events).map(e=>e.title+' '+e.start+(e.endUnknown?' 起（结束待确认）':'–'+e.end)).join('；')||r.reasons.join('；'))+'</p>').join('')+'</details>':''}<div class="row"><button data-slot-pick="${i}">将空闲人员加入名单</button><button data-slot-open="${i}">查看全员安排</button></div></article>`}).join('')||'<div class="planner-empty">'+(partial?'这个范围内，没有可确认为空闲的所选同学。':'这个范围内，没有所有所选同学共同空闲的时段。<br>可调整日期、时长，或点击“按可参加人数查找”。')+'</div>';
- document.querySelectorAll('[data-slot-open]').forEach(b=>b.onclick=()=>{const s=plannerResults[Number(b.dataset.slotOpen)];openTime(s.date,s.start,s.end);state.status='all';runQuery()});document.querySelectorAll('[data-slot-pick]').forEach(b=>b.onclick=()=>{const s=plannerResults[Number(b.dataset.slotPick)];s.results.filter(r=>r.status==='free').forEach(r=>selectedIds.add(r.person.id));openTime(s.date,s.start,s.end);persistSelection();toast('已将该时段空闲的同学加入工作名单')});
+ $('plannerResults').innerHTML=plannerResults.map((s,i)=>{const free=s.results.filter(r=>r.status==='free'),busy=s.results.filter(r=>r.status==='course'||r.status==='other'),unknown=s.results.filter(r=>r.status==='unknown');return `<article class="slot-card"><div class="slot-top"><strong>${s.date.replaceAll('-','.')} ${DAYS[s.day-1]}</strong><span class="badge ${s.free===s.total?'free':'course'}">${s.free}/${s.total} 人空闲</span></div><div class="slot-time">${s.start} — ${s.end}</div><p><strong>空闲：</strong>${free.map(r=>escapeHTML(r.person.name)).join('、')}</p>${unknown.length?'<p class="muted">信息不完整：'+unknown.map(r=>escapeHTML(r.person.name)).join('、')+'</p>':''}${busy.length||unknown.length?'<details><summary>查看其余 '+(busy.length+unknown.length)+' 人的安排</summary>'+[...busy,...unknown].map(r=>'<p><strong>'+escapeHTML(r.person.name)+'</strong> · '+LABELS[r.status]+'<br>'+escapeHTML(eventsForDisplay(r.events).map(e=>e.title+' '+e.start+(e.endUnknown?' 起（结束待确认）':'–'+e.end)).join('；')||r.reasons.join('；'))+'</p>').join('')+'</details>':''}<div class="row"><button data-slot-open="${i}">查看全员安排</button></div></article>`}).join('')||'<div class="planner-empty">'+(partial?'这个范围内，没有可确认为空闲的所选同学。':'这个范围内，没有所有所选同学共同空闲的时段。<br>可调整日期、时长，或点击“按可参加人数查找”。')+'</div>';
+ document.querySelectorAll('[data-slot-open]').forEach(b=>b.onclick=()=>{const s=plannerResults[Number(b.dataset.slotOpen)];openTime(s.date,s.start,s.end);state.status='all';runQuery()});
 }
 function setDisplayMode(clear){document.body.classList.toggle('clear-mode',clear);$('displayMode').textContent=clear?'关闭高对比':'开启高对比';$('displayMode').setAttribute('aria-pressed',String(clear));try{localStorage.setItem('buaa-schedule-2026-clear',String(clear))}catch{}}
 function setupGlass(){
@@ -106,9 +106,9 @@ function setupGlass(){
  },150)}).observe(aside);
  let tick=false;document.addEventListener('pointermove',ev=>{if(tick||ev.pointerType==='touch'||document.body.classList.contains('clear-mode'))return;const el=ev.target.closest('aside,.card,.stat');if(!el)return;tick=true;requestAnimationFrame(()=>{const r=el.getBoundingClientRect();el.style.setProperty('--glass-x',Math.round((ev.clientX-r.left)/r.width*100)+'%');el.style.setProperty('--glass-y',Math.round((ev.clientY-r.top)/r.height*100)+'%');tick=false})},{passive:true});
 }
-$('openSelection').onclick=()=>{renderSelection();$('selectionDialog').showModal()};$('selectionClose').onclick=()=>$('selectionDialog').close();$('selectionClear').onclick=()=>{selectedIds.clear();persistSelection()};$('selectionCopy').onclick=()=>copyText(selectionText());$('selectionExport').onclick=()=>{const cell=v=>'"'+String(v??'').replaceAll('"','""')+'"';const rows=[['日期','开始','结束','姓名','部门','校区','联系方式','状态','已知安排','待确认事项'],...selectionRows().map(r=>[$('date').value,$('start').value,$('end').value,r.person.name,r.person.department,r.person.campus,getContact(r.person),LABELS[r.status],eventsForDisplay(r.events).map(e=>e.title+' '+e.start+(e.endUnknown?' 起（结束待确认）':'–'+e.end)).join('；'),r.reasons.join('；')])];download('工作名单_'+$('date').value+'.csv','\uFEFF'+rows.map(r=>r.map(cell).join(',')).join('\r\n'),'text/csv;charset=utf-8')};
+$('openSelection').onclick=()=>{renderSelection();$('selectionDialog').showModal()};$('selectionClose').onclick=()=>$('selectionDialog').close();$('selectionClear').onclick=()=>{selectedIds.clear();persistSelection()};$('selectionCopy').onclick=()=>copyText(selectionText());$('selectionExport').onclick=()=>{const cell=v=>'"'+String(v??'').replaceAll('"','""')+'"';const rows=[['日期','开始','结束','姓名','部门','校区','联系方式','状态','已知安排','待确认事项'],...selectionRows().map(r=>[$('date').value,$('start').value,$('end').value,r.person.name,r.person.department,r.person.campus,getContact(r.person),LABELS[r.status],eventsForDisplay(r.events).map(e=>e.title+' '+e.start+(e.endUnknown?' 起（结束待确认）':'–'+e.end)).join('；'),r.reasons.join('；')])];download('已选人员_'+$('date').value+'.csv','\uFEFF'+rows.map(r=>r.map(cell).join(',')).join('\r\n'),'text/csv;charset=utf-8')};
 function importSelectionToPlanner(){plannerIds=new Set([...selectedIds].filter(id=>DATA.people.some(p=>p.id===id&&p.rosterStatus!=='not_in_roster')));renderPlanner();invalidatePlanner()}
-$('selectionToPlanner').onclick=()=>{$('selectionDialog').close();$('plannerWeek').value=state.week;setView('planner');importSelectionToPlanner()};$('plannerFromList').onclick=()=>{importSelectionToPlanner();if(!plannerIds.size)toast('工作名单还是空的，可先在下方选择同学')};$('plannerClear').onclick=()=>{plannerIds.clear();renderPlanner();invalidatePlanner()};$('plannerSelectVisible').onclick=()=>{plannerPeople().forEach(p=>plannerIds.add(p.id));renderPlanner();invalidatePlanner()};$('plannerSearch').oninput=renderPlanner;$('plannerDept').onchange=renderPlanner;$('plannerFind').onclick=()=>findPlanner(false);$('plannerPartial').onclick=()=>findPlanner(true);['plannerWeek','plannerDuration','plannerStart','plannerEnd'].forEach(id=>$(id).onchange=invalidatePlanner);
+$('selectionToPlanner').onclick=()=>{$('selectionDialog').close();$('plannerWeek').value=state.week;setView('planner');importSelectionToPlanner()};$('plannerClear').onclick=()=>{plannerIds.clear();renderPlanner();invalidatePlanner()};$('plannerSelectVisible').onclick=()=>{plannerPeople().forEach(p=>plannerIds.add(p.id));renderPlanner();invalidatePlanner()};$('plannerSearch').oninput=renderPlanner;$('plannerDept').onchange=renderPlanner;$('plannerFind').onclick=()=>findPlanner(false);$('plannerPartial').onclick=()=>findPlanner(true);['plannerWeek','plannerDuration','plannerStart','plannerEnd'].forEach(id=>$(id).onchange=invalidatePlanner);
 $('plannerDays').innerHTML=DAYS.map((d,i)=>`<label><input type="checkbox" value="${i+1}" checked>${d}</label>`).join('');$('plannerDays').onchange=invalidatePlanner;selectWeek($('plannerWeek'));
 document.addEventListener('click',ev=>{const b=ev.target.closest('[data-pick]');if(!b)return;const id=b.dataset.pick;if(selectedIds.has(id))selectedIds.delete(id);else selectedIds.add(id);persistSelection()});
 let clearMode=false;try{clearMode=localStorage.getItem('buaa-schedule-2026-clear')==='true'}catch{}setDisplayMode(clearMode);$('displayMode').onclick=()=>setDisplayMode(!document.body.classList.contains('clear-mode'));renderSelection();setupGlass();
@@ -210,7 +210,7 @@ function renderResults(){renderResultsOriginal();if(window.WorkspaceApp)window.W
 function runQuery(){runQueryOriginal();if(window.WorkspaceApp)window.WorkspaceApp.refreshQuery();}
 (() => {
  'use strict';
- const routes=[{"id":"home","label":"工作台首页","description":"打开常用操作","aliases":"","icon":"<svg class=\"ws-icon\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3 10.5 12 3l9 7.5V21h-6v-7H9v7H3z\"/></svg>","group":""},{"id":"query","label":"查空闲","description":"按日期、时段查询空闲人员","aliases":"时段查询 查课表","icon":"<svg class=\"ws-icon\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 7v5l3 2\"/></svg>","group":"人员与排班"},{"id":"week","label":"一周空闲总览","description":"按教学周比较各节次的空闲人数","aliases":"一周总览","icon":"<svg class=\"ws-icon\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"3\" y=\"5\" width=\"18\" height=\"16\" rx=\"2\"/><path d=\"M7 3v4m10-4v4M3 11h18m-12 0v10m6-10v10\"/></svg>","group":"人员与排班"},{"id":"planner","label":"共同排期","description":"为选中的同学找共同空闲的时间","aliases":"","icon":"<svg class=\"ws-icon\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"3\" y=\"5\" width=\"18\" height=\"16\" rx=\"2\"/><path d=\"M7 3v4m10-4v4M3 11h18m-12 5 2 2 4-4\"/></svg>","group":"人员与排班"},{"id":"duty","label":"本学期值班表","description":"查看、下载已确认的值班安排","aliases":"值班安排","icon":"<svg class=\"ws-icon\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"5\" y=\"4\" width=\"14\" height=\"17\" rx=\"2\"/><path d=\"M9 4V2m6 2V2M8 10h8m-8 4h8m-8 4h4\"/></svg>","group":"人员与排班"},{"id":"person","label":"个人课表","description":"按姓名和教学周查看课程","aliases":"","icon":"<svg class=\"ws-icon\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"4\" y=\"3\" width=\"16\" height=\"18\" rx=\"2\"/><path d=\"M8 8h8m-8 4h8m-8 4h5\"/></svg>","group":"人员与排班"},{"id":"directory","label":"部门人员名录","description":"查找两部门成员及联系方式","aliases":"","icon":"<svg class=\"ws-icon\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"9\" cy=\"8\" r=\"3\"/><path d=\"M3 21v-3a6 6 0 0 1 12 0v3m1-16a3 3 0 0 1 0 6m2 4a5 5 0 0 1 3 4v2\"/></svg>","group":"人员与排班"},{"id":"students","label":"学生信息查询","description":"查询学籍与志愿者编号","aliases":"学生名录 学籍 历史学号","icon":"<svg class=\"ws-icon\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"3\" y=\"5\" width=\"18\" height=\"14\" rx=\"2\"/><circle cx=\"8\" cy=\"10\" r=\"1.5\"/><path d=\"M5 15a3 3 0 0 1 6 0m2-5h5m-5 4h5\"/></svg>","group":"志愿服务"},{"id":"volunteer-monitor","label":"志愿服务数据中心","description":"年度看板、时长与异常核查","aliases":"志愿北京 学生志愿时长监控 自动同步 时长异常","icon":"<svg class=\"ws-icon\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3 4v16h18M6 15l4-4 4 2 6-6\"/></svg>","group":"志愿服务","href":"volunteer-monitor/"},{"id":"bvtools","label":"志愿北京工具箱","description":"成员管理、采集与同步","aliases":"批量添加志愿者 篡改猴 插件","icon":"<svg class=\"ws-icon\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"3\" y=\"5\" width=\"18\" height=\"15\" rx=\"3\"/><path d=\"M7 10h10M7 15h4m5-2v4m-2-2h4\"/></svg>","group":"志愿服务","href":"bv2008-members.html"},{"id":"hours","label":"志愿时长导入","description":"按岗位和日期生成导入文件","aliases":"录时长 批量时长","icon":"<svg class=\"ws-icon\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M6 3h9l4 4v14H6zM14 3v5h5M9 12h7m-7 4h7\"/><path d=\"M3 8v13\"/></svg>","group":"志愿服务"},{"id":"office","label":"报销材料","description":"上传发票，生成报销材料包","aliases":"报销台账 财务","icon":"<svg class=\"ws-icon\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"4\" y=\"3\" width=\"16\" height=\"18\" rx=\"2\"/><path d=\"M8 8h8m-8 4h5m0 4h3m-8 0h1\"/></svg>","group":"事务与档案"},{"id":"colleges","label":"学院系号与签领表","description":"查询系号和分团委联系方式，生成物资签领表","aliases":"学院代码 分团委书记 邮箱","icon":"<svg class=\"ws-icon\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m3 9 9-5 9 5-9 5zM6 11v6c3 3 9 3 12 0v-6m3-2v8\"/></svg>","group":"事务与档案"},{"id":"awards","label":"志愿服务荣誉库","description":"查找历年获奖人员、项目和团队","aliases":"志愿荣誉 五星级","icon":"<svg class=\"ws-icon\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"8\" r=\"5\"/><path d=\"m8 12-2 9 6-3 6 3-2-9\"/></svg>","group":"志愿服务"},{"id":"teaching-roster","label":"历届研支团","description":"按届次查询北航研支团成员及服务单位","aliases":"研究生支教团 历届支教名单 派出志愿者","icon":"<svg class=\"ws-icon\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3 5h6a3 3 0 0 1 3 3v13a3 3 0 0 0-3-3H3zM21 5h-6a3 3 0 0 0-3 3v13a3 3 0 0 1 3-3h6z\"/></svg>","group":"志愿服务"},{"id":"league","label":"团统数据","description":"查询和导出各学院团员统计","aliases":"团员 研究生 本科生","icon":"<svg class=\"ws-icon\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M4 20V4m0 16h16M8 16v-4m5 4V8m5 8v-6\"/></svg>","group":"事务与档案"},{"id":"gallery","label":"活动记录与照片","description":"新建活动、收集与浏览照片","aliases":"照片档案 照片墙 相册 投稿 收图 上传照片 九三","icon":"<svg class=\"ws-icon\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" rx=\"2\"/><circle cx=\"8\" cy=\"9\" r=\"1.5\"/><path d=\"m3 17 5-4 4 3 4-5 5 5\"/></svg>","group":"事务与档案"},{"id":"lottery","label":"幸运抽奖","description":"选择人员名单，开始现场抽奖","aliases":"","icon":"<svg class=\"ws-icon\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M4 10h16v11H4zM3 6h18v4H3zM12 6v15m0-15H8a2 2 0 1 1 2-2l2 2Zm0 0h4a2 2 0 1 0-2-2l-2 2Z\"/></svg>","group":"事务与档案"},{"id":"settings","label":"校历与数据设置","description":"查看课表来源，设置停课或补课日期","aliases":"数据与校历","icon":"<svg class=\"ws-icon\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M4 7h16M4 12h16M4 17h16M8 5v4m8 1v4m-6 1v4\"/></svg>","group":"事务与档案"}];
+ const routes=[{"id":"home","label":"工作台首页","description":"打开常用操作","aliases":"","icon":"<svg class=\"ws-icon\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3 10.5 12 3l9 7.5V21h-6v-7H9v7H3z\"/></svg>","group":""},{"id":"query","label":"查空闲","description":"按日期、时段查询空闲人员","aliases":"时段查询 查课表","icon":"<svg class=\"ws-icon\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 7v5l3 2\"/></svg>","group":"人员与排班"},{"id":"week","label":"一周空闲总览","description":"按教学周比较各节次的空闲人数","aliases":"一周总览","icon":"<svg class=\"ws-icon\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"3\" y=\"5\" width=\"18\" height=\"16\" rx=\"2\"/><path d=\"M7 3v4m10-4v4M3 11h18m-12 0v10m6-10v10\"/></svg>","group":"人员与排班"},{"id":"planner","label":"共同排期","description":"为选中的同学找共同空闲的时间","aliases":"","icon":"<svg class=\"ws-icon\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"3\" y=\"5\" width=\"18\" height=\"16\" rx=\"2\"/><path d=\"M7 3v4m10-4v4M3 11h18m-12 5 2 2 4-4\"/></svg>","group":"人员与排班"},{"id":"duty","label":"值班表","description":"查看、下载两部门每周安排","aliases":"值班安排","icon":"<svg class=\"ws-icon\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"5\" y=\"4\" width=\"14\" height=\"17\" rx=\"2\"/><path d=\"M9 4V2m6 2V2M8 10h8m-8 4h8m-8 4h4\"/></svg>","group":"人员与排班"},{"id":"person","label":"个人课表","description":"按姓名和教学周查看课程","aliases":"","icon":"<svg class=\"ws-icon\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"4\" y=\"3\" width=\"16\" height=\"18\" rx=\"2\"/><path d=\"M8 8h8m-8 4h8m-8 4h5\"/></svg>","group":"人员与排班"},{"id":"directory","label":"部门人员名录","description":"查找两部门成员及联系方式","aliases":"","icon":"<svg class=\"ws-icon\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"9\" cy=\"8\" r=\"3\"/><path d=\"M3 21v-3a6 6 0 0 1 12 0v3m1-16a3 3 0 0 1 0 6m2 4a5 5 0 0 1 3 4v2\"/></svg>","group":"人员与排班"},{"id":"students","label":"学生信息查询","description":"查询学籍与志愿者编号","aliases":"学生名录 学籍 历史学号","icon":"<svg class=\"ws-icon\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"3\" y=\"5\" width=\"18\" height=\"14\" rx=\"2\"/><circle cx=\"8\" cy=\"10\" r=\"1.5\"/><path d=\"M5 15a3 3 0 0 1 6 0m2-5h5m-5 4h5\"/></svg>","group":"志愿服务"},{"id":"volunteer-monitor","label":"志愿服务数据中心","description":"年度看板、时长与异常核查","aliases":"志愿北京 学生志愿时长监控 自动同步 时长异常","icon":"<svg class=\"ws-icon\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3 4v16h18M6 15l4-4 4 2 6-6\"/></svg>","group":"志愿服务","href":"volunteer-monitor/"},{"id":"bvtools","label":"志愿北京工具箱","description":"添加成员、录入时长、同步活动","aliases":"志愿时长导入 录时长 批量时长 批量添加志愿者 篡改猴 插件","icon":"<svg class=\"ws-icon\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"3\" y=\"5\" width=\"18\" height=\"15\" rx=\"3\"/><path d=\"M7 10h10M7 15h4m5-2v4m-2-2h4\"/></svg>","group":"志愿服务"},{"id":"office","label":"报销指南","description":"按费用类别查看材料清单和填写要点","aliases":"报销材料 发票 交通 快递 餐费 加班餐 采购 劳务 财务","icon":"<svg class=\"ws-icon\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"4\" y=\"3\" width=\"16\" height=\"18\" rx=\"2\"/><path d=\"M8 8h8m-8 4h5m0 4h3m-8 0h1\"/></svg>","group":"事务与档案"},{"id":"colleges","label":"学院名单","description":"查询系号、分团委书记和邮箱","aliases":"物资签领表 学院代码 分团委书记 邮箱","icon":"<svg class=\"ws-icon\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m3 9 9-5 9 5-9 5zM6 11v6c3 3 9 3 12 0v-6m3-2v8\"/></svg>","group":"事务与档案"},{"id":"awards","label":"志愿服务荣誉库","description":"查找历年获奖人员、项目和团队","aliases":"志愿荣誉 五星级","icon":"<svg class=\"ws-icon\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"8\" r=\"5\"/><path d=\"m8 12-2 9 6-3 6 3-2-9\"/></svg>","group":"志愿服务"},{"id":"teaching-roster","label":"历届研支团","description":"按届次查询北航研支团成员及服务单位","aliases":"研究生支教团 历届支教名单 派出志愿者","icon":"<svg class=\"ws-icon\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3 5h6a3 3 0 0 1 3 3v13a3 3 0 0 0-3-3H3zM21 5h-6a3 3 0 0 0-3 3v13a3 3 0 0 1 3-3h6z\"/></svg>","group":"志愿服务"},{"id":"league","label":"团统数据","description":"查询和导出各学院团员统计","aliases":"团员 研究生 本科生","icon":"<svg class=\"ws-icon\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M4 20V4m0 16h16M8 16v-4m5 4V8m5 8v-6\"/></svg>","group":"事务与档案"},{"id":"gallery","label":"活动记录与照片","description":"新建活动、收集与浏览照片","aliases":"照片档案 照片墙 相册 投稿 收图 上传照片 九三","icon":"<svg class=\"ws-icon\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" rx=\"2\"/><circle cx=\"8\" cy=\"9\" r=\"1.5\"/><path d=\"m3 17 5-4 4 3 4-5 5 5\"/></svg>","group":"事务与档案"},{"id":"lottery","label":"幸运抽奖","description":"选择人员名单，开始现场抽奖","aliases":"","icon":"<svg class=\"ws-icon\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M4 10h16v11H4zM3 6h18v4H3zM12 6v15m0-15H8a2 2 0 1 1 2-2l2 2Zm0 0h4a2 2 0 1 0-2-2l-2 2Z\"/></svg>","group":"事务与档案"},{"id":"settings","label":"校历与数据设置","description":"查看课表来源，设置停课或补课日期","aliases":"数据与校历","icon":"<svg class=\"ws-icon\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M4 7h16M4 12h16M4 17h16M8 5v4m8 1v4m-6 1v4\"/></svg>","group":"事务与档案"}];
  const routeById=new Map(routes.map(item=>[item.id,item]));
  const active=DATA.people.filter(p=>p.rosterStatus!=='not_in_roster'),byId=new Map(active.map(p=>[p.id,p]));
  const fields=['date','start','end','department','campus','college','role','search'];
@@ -234,7 +234,7 @@ function runQuery(){runQueryOriginal();if(window.WorkspaceApp)window.WorkspaceAp
   if(view==='week')$('weekSelect').value=state.week;
   if(view==='person')$('personWeek').value=state.week;
   setView(view);
-  if(view==='planner'&&selectedIds.size&&!plannerIds.size)importSelectionToPlanner();
+
  }
  function onView(view){
   const {label,description,group}=routeById.get(view);
@@ -243,8 +243,7 @@ function runQuery(){runQueryOriginal();if(window.WorkspaceApp)window.WorkspaceAp
   $('wsArea').textContent=group;
   $('pageTitle').textContent=label;
   $('pageIntro').textContent=description;
-  $('wsContextLinks').hidden=group!=='人员与排班';
-  document.querySelectorAll('nav [data-ws-route], #wsContextLinks [data-ws-route], .ws-more-routes [data-ws-route], .ws-mobile-nav [data-ws-route]').forEach(link=>{
+  document.querySelectorAll('nav [data-ws-route], .ws-more-routes [data-ws-route], .ws-mobile-nav [data-ws-route]').forEach(link=>{
    const current=link.dataset.wsRoute===view;
    link.classList.toggle('active',current);
    if(current)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');
@@ -311,6 +310,12 @@ function runQuery(){runQueryOriginal();if(window.WorkspaceApp)window.WorkspaceAp
   else if(b.dataset.wsPage){pageNumber=Number(b.dataset.wsPage);refreshQuery();$('wsQueryTools').scrollIntoView({block:'start'});}
   else if(b.dataset.wsHit!==undefined)chooseHit(Number(b.dataset.wsHit));
  });
+ const narrow=matchMedia('(max-width:850px)');
+ function positionSearch(){
+  document.querySelector(narrow.matches?'body > aside':'.ws-command-actions').append($('wsSearchLaunch'));
+ }
+ narrow.addEventListener('change',positionSearch);
+ positionSearch();
  $('wsSearchLaunch').onclick=openSearch;$('wsMoreSearch').onclick=openSearch;$('wsMoreButton').onclick=()=>$('wsMoreDialog').showModal();if($('officeMore'))$('officeMore').onclick=()=>$('wsMoreDialog').showModal();
  $('wsGlobalSearch').oninput=()=>{hitIndex=0;renderSearch();};
  $('wsGlobalSearch').onkeydown=e=>{if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();hitIndex=(hitIndex+(e.key==='ArrowDown'?1:-1)+Math.max(hits.length,1))%Math.max(hits.length,1);renderSearch();$('wsSearchOption'+hitIndex)?.scrollIntoView({block:'nearest'});}if(e.key==='Enter'){e.preventDefault();chooseHit(hitIndex);}};
@@ -318,7 +323,14 @@ function runQuery(){runQueryOriginal();if(window.WorkspaceApp)window.WorkspaceAp
  window.addEventListener('message',e=>{if(e.source===$('lotteryFrame').contentWindow&&(location.protocol==='file:'||e.origin===location.origin)&&e.data?.type==='buaa-workspace-search')openSearch();});
  $('wsResultSort').onchange=()=>{sort=$('wsResultSort').value;save('buaa-workspace-query-prefs-v3',{sort,compact});refreshQuery();};
  $('wsDensity').onclick=()=>{compact=!compact;save('buaa-workspace-query-prefs-v3',{sort,compact});refreshQuery();};
- $('wsSelectPage').onclick=()=>{let added=0;for(const card of visibleCards){const id=card.querySelector('[data-person]').dataset.person;if(state.results.some(r=>r.person.id===id&&r.status==='free')&&!selectedIds.has(id)){selectedIds.add(id);added++;}}persistSelection();toast(added?'已加入 '+added+' 位空闲同学':'本页空闲同学已在名单中');};
+ function toggleMulti(on){
+  $('queryView').classList.toggle('ws-selecting',on);
+  $('wsMulti').textContent=on?'结束多选':'多选';
+  $('wsMulti').setAttribute('aria-pressed',String(on));
+  if(!on){selectedIds.clear();persistSelection();}
+ }
+ $('wsMulti').onclick=()=>toggleMulti(!$('queryView').classList.contains('ws-selecting'));
+ $('wsSelectPage').onclick=()=>{toggleMulti(true);let added=0;for(const card of visibleCards){const id=card.querySelector('[data-person]').dataset.person;if(state.results.some(r=>r.person.id===id&&r.status==='free')&&!selectedIds.has(id)){selectedIds.add(id);added++;}}persistSelection();toast(added?'已选中 '+added+' 位空闲同学':'本页空闲同学已全部选中');};
  $('wsSaveQuery').onclick=()=>{const q=queryData();if(saved.some(x=>JSON.stringify({fields:x.fields,status:x.status})===JSON.stringify(q))){toast('这个查询已经收藏');return;}if(saved.length>=8){toast('最多保存8个查询，请先移除不再使用的收藏。');return;}const label=q.fields.date.slice(5)+' '+q.fields.start+'–'+q.fields.end+' · '+(q.fields.department||'两部门');saved.unshift({id:Date.now().toString(36),label,...q});save('buaa-workspace-queries-v3',saved);renderSaved();toast('查询已收藏');};
  $('wsShareQuery').onclick=async()=>{const url=new URL(location.href);url.search='';for(const field of fields.filter(f=>f!=='search'))if($(field).value)url.searchParams.set(field,$(field).value);url.searchParams.set('status',state.status);url.hash='query';try{await navigator.clipboard.writeText(url.href);toast('查询链接已复制，链接不包含搜索词或联系方式。');}catch{download('查询链接.txt',url.href);toast('查询链接已保存为文本。');}};
  $('exportQuery').textContent='导出筛选结果';$('exportQuery').title='导出当前状态下的全部人员，包含所有分页';
@@ -330,10 +342,10 @@ function runQuery(){runQueryOriginal();if(window.WorkspaceApp)window.WorkspaceAp
  $('copyFree').textContent='复制全部空闲';
  window.WorkspaceApp={onView,refreshQuery,refreshHome,route,openSearch};
  renderSaved();refreshQuery();refreshHome();
- let initial=location.hash.slice(1);if(!routeById.has(initial))initial='home';
+ let initial=(location.hash==='#hours'?'bvtools':location.hash.slice(1));if(!routeById.has(initial))initial='home';
  if(initial==='query'){const params=new URLSearchParams(location.search);for(const field of fields.filter(f=>f!=='search')){const value=params.get(field);if(!value||value.length>200)continue;const input=$(field);if(input.tagName==='SELECT'){if([...input.options].some(o=>o.value===value))input.value=value;}else if((field==='date'&&/^\d{4}-\d{2}-\d{2}$/.test(value))||(['start','end'].includes(field)&&/^\d{2}:\d{2}$/.test(value)))input.value=value;}if(Object.hasOwn(LABELS,params.get('status'))||params.get('status')==='all')state.status=params.get('status');runQuery();}
  route(initial);
- window.addEventListener('hashchange',()=>{const target=location.hash.slice(1);if(routeById.has(target)&&state.view!==target)route(target);});
+ window.addEventListener('hashchange',()=>{const target=(location.hash==='#hours'?'bvtools':location.hash.slice(1));if(routeById.has(target)&&state.view!==target)route(target);});
 })();
 
 window.addEventListener('message', event => {
@@ -527,10 +539,15 @@ window.addEventListener("message",e=>{const f=document.querySelector(".league-fr
   }
 }
 ;
- const colleges=directory.map(unit=>({...unit,...contacts[unit.code]}));
+ const colleges=directory.map(unit=>({...unit,...contacts[unit.code],
+  kind:unit.name.endsWith('书院')?'书院':unit.name.endsWith('学院')?'学院':'其他单位'
+ })).sort((a,b)=>a.code-b.code);
+ let rows=colleges;
+ const filters=()=>$('collegeSearch').value.trim()||$('collegeKind').value;
  $('exportColleges').onclick=async()=>{
   const button=$('exportColleges');
   button.disabled=true;
+  const selected=rows, title=filters()?'学院名单（筛选结果）':'北航学院系号与分团委联系方式';
   try{
    if(!window.ExcelJS)await import('./vendor/exceljs-4.4.0.min.js');
    const workbook=new window.ExcelJS.Workbook();
@@ -539,7 +556,7 @@ window.addEventListener("message",e=>{const f=document.querySelector(".league-fr
     {header:'系号',width:12},{header:'学院 / 书院 / 单位',width:42},
     {header:'分团委书记',width:19},{header:'邮箱',width:34}
    ];
-   sheet.addRows([...colleges].sort((a,b)=>a.code-b.code).map(({code,name,secretary,email})=>[code,name,secretary||"",email||""]));
+   sheet.addRows(selected.map(({code,name,secretary,email})=>[code,name,secretary||"",email||""]));
    sheet.views=[{state:'frozen',ySplit:1}];
    sheet.autoFilter='A1:D'+sheet.rowCount;
    sheet.getRow(1).height=23;
@@ -547,42 +564,59 @@ window.addEventListener("message",e=>{const f=document.querySelector(".league-fr
     cell.font={bold:true,color:{argb:'FFFFFFFF'}};
     cell.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF25455F'}};
    });
-   download('北航学院系号与分团委联系方式.xlsx',await workbook.xlsx.writeBuffer(),
+   download(title+'.xlsx',await workbook.xlsx.writeBuffer(),
     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   }catch{
    toast('对照表导出失败，请刷新页面后重试。');
   }finally{
-   button.disabled=false;
+   button.disabled=!rows.length;
   }
  };
+ const normalize=value=>String(value??'').normalize('NFKC').replace(/\s/g,'').toLowerCase();
  function renderColleges() {
-  const q=$('collegeSearch').value.trim().replace(/\s/g,'').toLowerCase();
-  const numeric=q.match(/^(\d{1,2})(?:系)?$/);
-  const rows=colleges.filter(unit=>!q||(numeric
+  const q=normalize($('collegeSearch').value);
+  const numeric=q.match(/^(?:第)?(\d{1,2})(?:系)?$/);
+  const kind=$('collegeKind').value;
+  rows=colleges.filter(unit=>(!kind||unit.kind===kind)&&(!q||(numeric
    ? unit.code===Number(numeric[1])
-   : [unit.name,unit.alias,unit.secretary,unit.email].some(value=>value?.toLowerCase().includes(q))));
-  $('collegeCount').textContent=rows.length+' / '+colleges.length+' 组';
+   : [unit.name,unit.alias,unit.secretary,unit.email].some(v=>normalize(v).includes(q)))));
+  $('collegeCount').textContent=filters()?'符合条件 '+rows.length+' 个单位，共 '+colleges.length+' 个':'共 '+rows.length+' 个单位';
+  $('collegeClear').hidden=!filters();
+  $('collegeEmpty').hidden=!!rows.length;
+  $('exportColleges').disabled=!rows.length;
+  $('exportColleges').textContent=filters()?'导出筛选结果':'导出完整名单';
   $('collegeResults').innerHTML=rows.map(unit=>{
-   const contact=unit.email
-    ? '<span class="college-secretary">分团委书记 '+escapeHTML(unit.secretary)+'</span>'
-      +'<a class="college-email" href="mailto:'+escapeHTML(unit.email)+'">'+escapeHTML(unit.email)+'</a>'
-    : '';
-   return '<article class="college-item"><span class="college-code">'+unit.code+'<small>系</small></span>'
-    +'<div class="college-unit"><strong>'+escapeHTML(unit.name)+'</strong>'+contact+'</div>'
-    +'<button data-copy-college="'+unit.code+'">复制系号</button></article>';
-  }).join('')||'<div class="ws-empty">未找到符合条件的单位。</div>';
+   const email=unit.email?.trim(),code=String(unit.code);
+   return '<tr><td><button type="button" title="复制系号" aria-label="复制系号 '+code+'" data-copy-college="'+code+'">'+code.padStart(2,'0')+'</button></td>'
+     +'<th scope="row">'+escapeHTML(unit.name)+'</th>'
+     +'<td data-label="分团委书记">'+escapeHTML(unit.secretary||'—')+'</td>'
+     +'<td data-label="邮箱">'+(email?'<a href="mailto:'+escapeHTML(email)+'">'+escapeHTML(email)+'</a>':'—')+'</td></tr>';
+  }).join('');
  }
- $('collegeSearch').oninput=renderColleges;$('collegeClear').onclick=()=>{$('collegeSearch').value='';renderColleges();$('collegeSearch').focus();};
- document.addEventListener('click',async event=>{const b=event.target.closest('button');if(!b)return;if(b.dataset.collegeQuery){$('collegeSearch').value=b.dataset.collegeQuery;renderColleges();}if(b.dataset.copyCollege){try{await navigator.clipboard.writeText(b.dataset.copyCollege);toast('系号 '+b.dataset.copyCollege+' 已复制');}catch{toast('请手动复制系号：'+b.dataset.copyCollege);}}});
+ $('collegeSearch').oninput=renderColleges;
+ $('collegeKind').onchange=renderColleges;
+ $('collegeClear').onclick=()=>{
+  $('collegeSearch').value='';$('collegeKind').value='';renderColleges();$('collegeSearch').focus();
+ };
+ $('collegeResults').onclick=async event=>{
+  const code=event.target.closest('[data-copy-college]')?.dataset.copyCollege;
+  if(!code)return;
+  try{await navigator.clipboard.writeText(code);toast('系号 '+code+' 已复制');}
+  catch{toast('请手动复制系号 '+code);}
+ };
  renderColleges();
+
+ const picker=$('expenseType');
+ const categories=[...document.querySelectorAll('#officeView tbody tr')];
+ categories.forEach(row=>picker.add(new Option(row.cells[0].textContent)));
+ picker.onchange=()=>{
+  categories.forEach(row=>row.hidden=!!picker.value&&row.cells[0].textContent!==picker.value);
+  $('printGuide').textContent=picker.value?'打印本类指南':'打印指南';
+ };
+ $('printGuide').onclick=()=>window.print();
 })();
 
-window.addEventListener("message",e=>{const f=document.getElementById("localLedger");if(f&&e.source===f.contentWindow&&e.origin===location.origin&&e.data?.type==="office-ledger-height"&&Number.isFinite(e.data.height))f.style.height=Math.min(30000,Math.max(650,e.data.height))+"px";});
-
 /* OFFICE_UPGRADE_END */
-/* HOURS_FRAME_START */
-window.addEventListener("message",e=>{const f=document.getElementById("hoursFrame");if(f&&e.source===f.contentWindow&&e.origin===location.origin&&e.data?.type==="hours-height"&&Number.isFinite(e.data.height))f.style.height=Math.min(30000,Math.max(650,e.data.height))+"px";});
-/* HOURS_FRAME_END */
 /* CONFIRMED_DUTY_START */
 (() => {
   'use strict';
@@ -720,18 +754,26 @@ window.addEventListener("message",e=>{const f=document.getElementById("hoursFram
     return relative + '（' + weekdays[shift.day] + '）' + start + '–' + end;
   }
 
+  const dayPicker=$('dutyDay');
+  const today=statusAt(new Date());
+  dayPicker.add(new Option('全周',''));
+  weekdays.forEach((label,i)=>dayPicker.add(new Option(label,String(i))));
+  dayPicker.value=String(today.day??nextDuty(today)?.day??0);
+  dayPicker.onchange=()=>renderTable(statusAt(new Date()));
   function renderTable(status) {
     document.querySelectorAll('[data-confirmed-dept]').forEach(button => {
       const selected = button.dataset.confirmedDept === current;
       button.classList.toggle('active', selected);
       button.setAttribute('aria-pressed', String(selected));
     });
-    const head = weekdays.map(label => '<th scope="col">' + label + '</th>').join('');
+    const outside=i=>dayPicker.value!==''&&Number(dayPicker.value)!==i?' data-other-day':'';
+    const head = weekdays.map((label,i) => '<th scope="col"'+outside(i)+'>' + label + '</th>').join('');
+    $('confirmedDutyTable').classList.toggle('day-only',dayPicker.value!=='');
     const body = cells[current].map((row, slotIndex) => {
       const {label, start, end} = slots[slotIndex];
       const html = row.map((value, dayIndex) => {
         const now = status.active && status.slot === slotIndex && status.day === dayIndex;
-        return '<td' + (now ? ' class="confirmed-duty-now" aria-current="time"' : '') + '>'
+        return '<td'+outside(dayIndex) + (now ? ' class="confirmed-duty-now" aria-current="time"' : '') + '>'
           + escapeHTML(value || '—') + '</td>';
       }).join('');
       return '<tr><th scope="row">' + label + '<br>' + start + '–' + end + '</th>' + html + '</tr>';

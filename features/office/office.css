@@ -1,16 +1,85 @@
-@media screen{
- .office-gateway{position:relative;overflow:hidden;background:radial-gradient(ellipse at 100% 0,#7875bb20,transparent 55%),linear-gradient(145deg,#15223c,#0e192d)!important;padding:32px!important}
- .office-gateway h2{font-size:28px!important;margin-top:15px!important;line-height:1.5}.office-gateway>p:not(.ws-kicker){font-size:13px;line-height:1.9;color:#a9bddc;max-width:750px;margin-top:13px}.office-open{display:inline-flex;align-items:center;justify-content:center;margin-top:25px;border-radius:12px;background:linear-gradient(110deg,#adb8ff,#83ded1);color:#112039!important;text-decoration:none;padding:13px 19px;font-size:13px;font-weight:800;box-shadow:0 10px 28px #5d74c518}.office-benefits{display:flex;gap:22px;flex-wrap:wrap;font-size:10px;color:#9db7da;margin-top:24px}.office-rules{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.office-rules article{padding:18px;border-radius:14px;border:1px solid #a5b6ff20;background:#0b172a}.office-rules h3{font-size:15px!important;color:#dbe8ff!important}.office-rules p{font-size:12px;color:#c0d1ed;margin-top:10px;line-height:1.8}.office-rules small{display:block;font-size:10px;color:#90a6cb;margin-top:8px;line-height:1.9}.office-note{font-size:10px;color:#829dc5;line-height:1.9;margin-top:22px}.college-search-row{display:flex;gap:10px;margin-top:9px}.college-search-row input{flex:1;font-size:15px}.colleges-panel>label{font-size:11px}.college-examples{display:flex;gap:8px;flex-wrap:wrap;margin:13px 0 23px}.college-examples button{font-size:10px;padding:6px 10px}.college-results{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.college-item{display:flex;align-items:center;gap:13px;padding:14px;border:1px solid #a5b6ff22;border-radius:14px;background:#0e1a30;min-width:0}.college-code{font-size:24px;font-weight:800;color:#b8d4f5;min-width:50px;flex-shrink:0}.college-code small{font-size:9px;font-weight:400;margin-left:4px;color:#8fa7cf}.college-item>strong{font-size:12px;color:#cbdaf2;flex:1;min-width:0;line-height:1.8}.college-item>button{font-size:10px;padding:6px 9px;flex-shrink:0}.office-home-links{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:18px 0 22px}.office-home-link{display:block;border-radius:18px;border:1px solid #a7baf02b;background:linear-gradient(145deg,#172640,#101b30);padding:21px;text-align:left;min-width:0}.office-home-link>span{font-size:23px;color:#adc9f7;display:block;margin-bottom:13px}.office-home-link strong{display:block;font-size:17px;color:#e5edfb}.office-home-link small{display:block;font-size:10px;line-height:1.9;color:#90a9cf;margin-top:7px}.office-home-link b{display:block;font-size:9px;letter-spacing:.05em;color:#91d3c6;margin-top:13px;font-weight:500}.ws-hero.office-compact{display:block;min-height:0;padding:28px 32px}.ws-hero.office-compact h1{font-size:35px!important;line-height:1.4!important}.ws-hero.office-compact .ws-greeting{margin-top:12px;margin-bottom:8px}.ws-hero.office-compact .ws-hero-note{margin-top:9px}.ws-hero.office-compact .ws-hero-actions{display:none}
- @media(max-width:1050px){.office-rules{grid-template-columns:repeat(2,minmax(0,1fr))}.college-results{grid-template-columns:1fr}}
- @media(max-width:850px){.office-gateway{padding:24px 20px!important}.office-gateway h2{font-size:24px!important}.office-gateway>p:not(.ws-kicker){font-size:12px}.office-benefits{gap:10px;font-size:9px;flex-direction:column}.office-rules{grid-template-columns:1fr}.office-rules article{padding:17px}.college-item{padding:13px 11px;gap:9px}.college-code{min-width:43px;font-size:22px}.college-item>strong{font-size:11px}.college-item>button{font-size:9px;padding:6px 8px}.college-search-row input{font-size:16px}.office-home-links{gap:9px;margin:13px 0 18px;grid-template-columns:1fr}.office-home-link{position:relative;padding:17px 17px 17px 66px;border-radius:15px}.office-home-link>span{position:absolute;left:20px;top:19px;font-size:24px}.office-home-link strong{font-size:15px}.office-home-link small{font-size:10px;margin-top:4px}.office-home-link b{position:absolute;right:15px;top:19px;margin-top:0;font-size:8px}.ws-hero.office-compact{padding:24px 21px}.ws-hero.office-compact h1{font-size:29px!important}.ws-hero.office-compact .ws-hero-note{font-size:11px}}
+@media screen {
+  #queryView:not(.ws-selecting) [data-pick], #openSelection[hidden], #collegeClear[hidden],
+  #officeView tr[hidden], #collegeEmpty[hidden] {display:none!important}
+  #queryView .ws-query-actions {flex-wrap:wrap}
+  #queryView #wsMulti[aria-pressed=true],#queryView [data-pick][aria-pressed=true] {background:#d5eaff!important;color:#064989!important}
+  #confirmedDuty .duty-head,.desk-panel .desk-head,.desk-panel .desk-links,.desk-panel .college-lookup,.list-meta {
+    display:flex; align-items:center; flex-wrap:wrap; gap:10px 15px
+  }
+  #confirmedDuty .duty-head,.desk-panel .desk-head {justify-content:space-between;margin:0 0 16px}
+  #confirmedDuty .confirmed-tabs {margin:0}
+  #confirmedDuty .confirmed-tabs button[aria-pressed=true] {background:#1265bd!important;color:white!important;box-shadow:0 2px 6px #11498526}
+  #confirmedDutyTable {max-width:100%;overflow:auto}
+  #confirmedDutyTable table {table-layout:fixed;min-width:660px}
+  #confirmedDutyTable th:first-child {width:134px}
+  #confirmedDutyTable td {vertical-align:middle}
+  #confirmedDutyTable .confirmed-duty-now {background:#daefff!important;box-shadow:inset 0 0 0 2px #418dda!important}
+  #dutyView .duty-draft-fold>summary {color:#164d83!important}
+  .desk-panel .desk-head h2 {margin:0}
+  .desk-panel .desk-head label {display:flex;align-items:center;gap:8px}
+  .desk-panel .desk-head select {width:auto;min-width:110px}
+  .desk-panel .college-lookup {flex:auto}
+  .desk-panel .college-lookup input {width:100%;flex:1 1 170px;max-width:335px;min-width:0}
+  .desk-panel .desk-links a,.desk-panel .desk-action {display:inline-flex;align-items:center;justify-content:center;font-size:14px;line-height:1.6;min-height:36px;font-weight:600;color:#095ca8!important;text-decoration:none}
+  .desk-panel .desk-links a:hover {text-decoration:underline;text-underline-offset:4px}
+  #bvtoolsView .desk-action {background:#1064bc;color:white!important;border-radius:12px;padding:8px 17px;box-shadow:0 2px 6px #06488924}
+  #bvtoolsView .desk-action:hover {background:#0b559f}
+  .desk-panel p {line-height:1.8;margin:8px 0;font-size:14px;color:#365471}
+  .desk-panel p.desk-caption {font-size:13px;color:#4b657f;margin:16px 0 0}
+  #bvtoolsView .tools-grid {display:grid;gap:15px;grid-template-columns:repeat(2,minmax(0,1fr));margin-top:16px}
+  #bvtoolsView .tools-grid article {display:flex;flex-direction:column;gap:6px;margin:0}
+  #bvtoolsView .tools-grid .desk-links {margin-top:auto;padding-top:9px;border-top:1px solid #ccddef}
+  #officeView .desk-panel + .desk-panel {margin-top:16px}
+  #collegesView .list-meta {min-height:35px;font-size:13px;margin:0 0 10px;color:#385678}
+  #collegesView #collegeClear {padding:3px 9px;font-size:13px;min-height:29px}
+  #collegesView .contacts-table a {color:#115fa8!important;text-decoration:none}
+  #collegesView .contacts-table a:hover {text-decoration:underline}
+  #collegesView [data-copy-college] {font-variant-numeric:tabular-nums;color:#145189!important;background:#e9f4ff!important;padding:5px 10px;min-height:32px}
+  #collegesView .contacts-table tr>:first-child {width:76px;text-align:center}
+  #collegesView .contacts-table tr>:nth-child(2) {width:35%}
+  #collegesView .contacts-table tr>:nth-child(3) {width:18%}
+  #officeView .expense-table tr>:first-child {width:16%}
+  #officeView .expense-table tr>:nth-child(2) {width:35%}
+  #officeView .desk-table,#collegesView .desk-table {width:100%;min-width:0;table-layout:fixed;border-spacing:0;border-collapse:separate;border:1px solid #d3e1f1;border-radius:14px;overflow:hidden}
+  .desk-panel .desk-table :is(th,td) {text-align:left;white-space:normal;overflow-wrap:anywhere;padding:12px 14px;line-height:1.7;font-size:14px;border:0;border-bottom:1px solid #dbe6f2;color:#183451!important;vertical-align:middle}
+  .desk-panel .desk-table tbody tr:last-child>* {border:0}
+  .desk-panel .desk-table thead th {background:#e4effa!important;font-size:13px;position:static}
+  .desk-panel .desk-table tbody th {font-weight:600;background:transparent!important}
+  .desk-panel .desk-table tbody tr:nth-child(odd) {background:#ffffff94}
+  .desk-panel .desk-table tbody tr:hover>* {background:#e9f4ff!important}
+  @media(max-width:760px){
+    #bvtoolsView .tools-grid {grid-template-columns:1fr}
+    #confirmedDuty .duty-head {gap:10px}
+    #confirmedDutyTable th:first-child {position:sticky;left:0;background:#edf6fe!important;width:107px;z-index:1}
+    #confirmedDutyTable th,#confirmedDutyTable td {padding:10px 6px;font-size:13px}
+    #confirmedDutyTable table {min-width:575px}
+    #queryView .ws-query-actions {width:100%;justify-content:flex-start;gap:7px}
+    .desk-panel .desk-head {gap:8px}
+    .desk-panel .college-lookup {gap:8px}
+    .desk-panel .college-lookup input {flex-basis:135px;font-size:14px}
+    .desk-panel .college-lookup select {min-width:96px;font-size:14px}
+    .desk-panel .desk-table :is(thead) {display:none}
+    .desk-panel .desk-table,.desk-panel .desk-table tbody {display:block}
+    .desk-panel .desk-table tbody tr {display:grid;grid-template-columns:42px minmax(0,1fr);align-items:center;gap:4px 9px;padding:12px;border-bottom:1px solid #d2deed}
+    .desk-panel .desk-table tbody tr:last-child {border-bottom:0}
+    .desk-panel .desk-table tbody tr>:is(td,th) {width:auto!important;border:0;padding:0;text-align:left!important;line-height:1.65}
+    .desk-panel .desk-table tbody th {font-size:15px}
+    #collegesView .contacts-table td[data-label] {grid-column:2;color:#385471!important;font-size:13px}
+    #collegesView .contacts-table td[data-label]:before {content:attr(data-label);margin-right:8px;color:#486485}
+    #officeView .expense-table tbody tr {display:block}
+    #officeView .expense-table tr>* {display:block}
+    #officeView .expense-table td:before {display:block;margin-top:9px;font-size:12px;font-weight:600;color:#0d589b}
+    #officeView .expense-table td:nth-child(2):before {content:"另附材料"}
+    #officeView .expense-table td:nth-child(3):before {content:"情况说明填写要点"}
+  }
 }
-
-@media screen{aside nav{display:flex;flex-direction:column}aside nav button{order:5}aside nav [data-view="home"]{order:0}aside nav [data-view="office"]{order:1}aside nav [data-view="query"]{order:2}aside nav [data-view="colleges"]{order:3}aside nav [data-view="duty"]{order:4}aside nav button[data-view="week"],aside nav button[data-view="planner"],aside nav button[data-view="person"],aside nav button[data-view="directory"],aside nav button[data-view="lottery"],aside nav button[data-view="settings"]{display:none}#officeMore{margin-top:10px}.office-utility{display:flex;gap:12px;flex-wrap:wrap;margin:12px 0 28px}.office-utility button{font-size:12px}.office-fold{border-top:1px solid #a7baf024;padding:18px 0}.office-fold summary{cursor:pointer;font-size:13px;color:#adbfdf}.office-fold .card{margin-top:14px}.office-fold #wsHomeSaved{padding-top:16px}.ws-hero.office-compact h1{font-size:30px!important}.ws-hero.office-compact{padding:22px 26px}.ws-hero.office-compact .ws-greeting{margin:0 0 10px}.sidebar-foot{font-size:10px}body[data-workspace-view="office"] .page-head{display:none}}
-@media screen and (max-width:850px){#officeMore{display:none}}
-
-@media screen{.signature-fold{margin:20px 0;border:1px solid #a5b6ff30;border-radius:14px;padding:16px;background:#101c31}.signature-fold summary{cursor:pointer;font-weight:700;color:#dbe8ff}.signature-fold iframe{width:100%;height:1050px;border:0;margin-top:14px}}
-
-.college-unit{flex:1;display:grid;gap:3px;min-width:0}
-.college-unit strong{font-size:13px;color:#e0edfc;line-height:1.5}
-.college-unit .college-secretary{color:#bbd0e8;font-size:12px}
-.college-unit .college-email{color:#a4e5dc;font-size:12px;overflow-wrap:anywhere}
+@media print {
+  body[data-workspace-view="office"] :is(aside,#wsCommandBar,main>header,.view:not(#officeView),button,footer,.ws-mobile-nav,.desk-head label,.workspace-glass-backdrop,.ambient,.page-foot,dialog,[hidden]) {display:none!important}
+  body[data-workspace-view="office"],body[data-workspace-view="office"] main,#officeView.active,#officeView .desk-panel {background:white!important;color:black!important;display:block!important;overflow:visible!important;width:auto!important;height:auto!important;box-shadow:none!important;border:0!important;margin:0!important;padding:0!important}
+  #officeView.active:before {display:block;content:"志愿者工作部、社会实践部报销指南";font:bold 17pt serif;text-align:center;margin:12pt 0}
+  #officeView :is(th,td) {border:1px solid #555;padding:5pt;text-align:left}
+  #officeView table {width:100%;border-collapse:collapse}
+  #officeView tr {break-inside:avoid}
+  #officeView .desk-panel * {white-space:normal;min-width:0;font-size:10.5pt;line-height:1.6;color:black!important;background:white!important}
+  #officeView .desk-panel h2 {font-size:13pt;margin-top:10pt}
+}

@@ -26,7 +26,7 @@ function runQuery(){runQueryOriginal();if(window.WorkspaceApp)window.WorkspaceAp
   if(view==='week')$('weekSelect').value=state.week;
   if(view==='person')$('personWeek').value=state.week;
   setView(view);
-  if(view==='planner'&&selectedIds.size&&!plannerIds.size)importSelectionToPlanner();
+
  }
  function onView(view){
   const {label,description,group}=routeById.get(view);
@@ -35,8 +35,7 @@ function runQuery(){runQueryOriginal();if(window.WorkspaceApp)window.WorkspaceAp
   $('wsArea').textContent=group;
   $('pageTitle').textContent=label;
   $('pageIntro').textContent=description;
-  $('wsContextLinks').hidden=group!=='人员与排班';
-  document.querySelectorAll('nav [data-ws-route], #wsContextLinks [data-ws-route], .ws-more-routes [data-ws-route], .ws-mobile-nav [data-ws-route]').forEach(link=>{
+  document.querySelectorAll('nav [data-ws-route], .ws-more-routes [data-ws-route], .ws-mobile-nav [data-ws-route]').forEach(link=>{
    const current=link.dataset.wsRoute===view;
    link.classList.toggle('active',current);
    if(current)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');
@@ -103,6 +102,12 @@ function runQuery(){runQueryOriginal();if(window.WorkspaceApp)window.WorkspaceAp
   else if(b.dataset.wsPage){pageNumber=Number(b.dataset.wsPage);refreshQuery();$('wsQueryTools').scrollIntoView({block:'start'});}
   else if(b.dataset.wsHit!==undefined)chooseHit(Number(b.dataset.wsHit));
  });
+ const narrow=matchMedia('(max-width:850px)');
+ function positionSearch(){
+  document.querySelector(narrow.matches?'body > aside':'.ws-command-actions').append($('wsSearchLaunch'));
+ }
+ narrow.addEventListener('change',positionSearch);
+ positionSearch();
  $('wsSearchLaunch').onclick=openSearch;$('wsMoreSearch').onclick=openSearch;$('wsMoreButton').onclick=()=>$('wsMoreDialog').showModal();if($('officeMore'))$('officeMore').onclick=()=>$('wsMoreDialog').showModal();
  $('wsGlobalSearch').oninput=()=>{hitIndex=0;renderSearch();};
  $('wsGlobalSearch').onkeydown=e=>{if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();hitIndex=(hitIndex+(e.key==='ArrowDown'?1:-1)+Math.max(hits.length,1))%Math.max(hits.length,1);renderSearch();$('wsSearchOption'+hitIndex)?.scrollIntoView({block:'nearest'});}if(e.key==='Enter'){e.preventDefault();chooseHit(hitIndex);}};
@@ -110,7 +115,14 @@ function runQuery(){runQueryOriginal();if(window.WorkspaceApp)window.WorkspaceAp
  window.addEventListener('message',e=>{if(e.source===$('lotteryFrame').contentWindow&&(location.protocol==='file:'||e.origin===location.origin)&&e.data?.type==='buaa-workspace-search')openSearch();});
  $('wsResultSort').onchange=()=>{sort=$('wsResultSort').value;save('buaa-workspace-query-prefs-v3',{sort,compact});refreshQuery();};
  $('wsDensity').onclick=()=>{compact=!compact;save('buaa-workspace-query-prefs-v3',{sort,compact});refreshQuery();};
- $('wsSelectPage').onclick=()=>{let added=0;for(const card of visibleCards){const id=card.querySelector('[data-person]').dataset.person;if(state.results.some(r=>r.person.id===id&&r.status==='free')&&!selectedIds.has(id)){selectedIds.add(id);added++;}}persistSelection();toast(added?'已加入 '+added+' 位空闲同学':'本页空闲同学已在名单中');};
+ function toggleMulti(on){
+  $('queryView').classList.toggle('ws-selecting',on);
+  $('wsMulti').textContent=on?'结束多选':'多选';
+  $('wsMulti').setAttribute('aria-pressed',String(on));
+  if(!on){selectedIds.clear();persistSelection();}
+ }
+ $('wsMulti').onclick=()=>toggleMulti(!$('queryView').classList.contains('ws-selecting'));
+ $('wsSelectPage').onclick=()=>{toggleMulti(true);let added=0;for(const card of visibleCards){const id=card.querySelector('[data-person]').dataset.person;if(state.results.some(r=>r.person.id===id&&r.status==='free')&&!selectedIds.has(id)){selectedIds.add(id);added++;}}persistSelection();toast(added?'已选中 '+added+' 位空闲同学':'本页空闲同学已全部选中');};
  $('wsSaveQuery').onclick=()=>{const q=queryData();if(saved.some(x=>JSON.stringify({fields:x.fields,status:x.status})===JSON.stringify(q))){toast('这个查询已经收藏');return;}if(saved.length>=8){toast('最多保存8个查询，请先移除不再使用的收藏。');return;}const label=q.fields.date.slice(5)+' '+q.fields.start+'–'+q.fields.end+' · '+(q.fields.department||'两部门');saved.unshift({id:Date.now().toString(36),label,...q});save('buaa-workspace-queries-v3',saved);renderSaved();toast('查询已收藏');};
  $('wsShareQuery').onclick=async()=>{const url=new URL(location.href);url.search='';for(const field of fields.filter(f=>f!=='search'))if($(field).value)url.searchParams.set(field,$(field).value);url.searchParams.set('status',state.status);url.hash='query';try{await navigator.clipboard.writeText(url.href);toast('查询链接已复制，链接不包含搜索词或联系方式。');}catch{download('查询链接.txt',url.href);toast('查询链接已保存为文本。');}};
  $('exportQuery').textContent='导出筛选结果';$('exportQuery').title='导出当前状态下的全部人员，包含所有分页';
@@ -122,10 +134,10 @@ function runQuery(){runQueryOriginal();if(window.WorkspaceApp)window.WorkspaceAp
  $('copyFree').textContent='复制全部空闲';
  window.WorkspaceApp={onView,refreshQuery,refreshHome,route,openSearch};
  renderSaved();refreshQuery();refreshHome();
- let initial=location.hash.slice(1);if(!routeById.has(initial))initial='home';
+ let initial=(location.hash==='#hours'?'bvtools':location.hash.slice(1));if(!routeById.has(initial))initial='home';
  if(initial==='query'){const params=new URLSearchParams(location.search);for(const field of fields.filter(f=>f!=='search')){const value=params.get(field);if(!value||value.length>200)continue;const input=$(field);if(input.tagName==='SELECT'){if([...input.options].some(o=>o.value===value))input.value=value;}else if((field==='date'&&/^\d{4}-\d{2}-\d{2}$/.test(value))||(['start','end'].includes(field)&&/^\d{2}:\d{2}$/.test(value)))input.value=value;}if(Object.hasOwn(LABELS,params.get('status'))||params.get('status')==='all')state.status=params.get('status');runQuery();}
  route(initial);
- window.addEventListener('hashchange',()=>{const target=location.hash.slice(1);if(routeById.has(target)&&state.view!==target)route(target);});
+ window.addEventListener('hashchange',()=>{const target=(location.hash==='#hours'?'bvtools':location.hash.slice(1));if(routeById.has(target)&&state.view!==target)route(target);});
 })();
 
 window.addEventListener('message', event => {
