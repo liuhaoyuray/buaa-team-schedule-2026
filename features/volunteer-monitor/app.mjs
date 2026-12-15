@@ -1,6 +1,6 @@
-import {reviewMatch,resolveFinding} from './review-model.mjs?v=1';
+import {reviewMatch,resolveFinding} from './review-model.mjs?v=3';
 import {activityResolver,onCampus,linkReason,linkGrade} from './activity-scope.mjs?v=3';
-import {dashboardClient} from './server-client.mjs?v=4';
+import {dashboardClient} from './server-client.mjs?v=5';
 import {chinaDate, dayKey, sharedRecord, recordRange, defaultMonitorLimits, ageFromSchoolBirthDate} from './shared-model.mjs?v=4';
 import {decryptMonitorData, monitorDataBytes, monitorDataKey, readMonitorData} from './access.mjs?v=2';
 import {readMonitorStudentBlock, recordBlockKey} from './record-files.mjs?v=1';
@@ -79,77 +79,6 @@ function init(root) {
   function unitText(link){
     return link?.candidates?.join(' ／ ')||link?.organization||'';
   }
-  const verdicts=['待核查','核实无误','需更正','已更正'];
-  const checkFilter=get('verdict');
-  for(const name of verdicts)get('decision').add(new Option(name,name));
-  let saving=false;
-  function editReview(review){
-    const form=get('resolution');
-    form.hidden=!review;
-    if(!review)return;
-    get('decision').value=review.verdict;
-    get('remark').value=review.note;
-    get('save-msg').textContent=review.changed?'上次更新 '+stamp.format(new Date(review.changed*1000)):'';
-    form.onsubmit=async event=>{
-      event.preventDefault();
-      if(saving)return;
-      saving=true;
-      get('inspect-close').disabled=get('save').disabled=true;
-      get('save-msg').textContent='正在保存…';
-      try{
-        const verdict=get('decision').value;
-        await service.post('review',{...review,verdict,note:get('remark').value.trim()},undefined,false);
-        get('inspect').close();
-        get('case-notice').textContent='已保存为「'+verdict+'」';
-        render();
-      }catch(err){get('save-msg').textContent=err.message;}
-      finally{saving=false;get('inspect-close').disabled=get('save').disabled=false;}
-    };
-  }
-  get('inspect').addEventListener('cancel',e=>{if(saving)e.preventDefault();});
-  function workload(data){
-    const panel=get('progress-panel');
-    panel.hidden=!data;
-    if(!data)return;
-    const schools=new Map(), counts=Object.fromEntries(verdicts.map(v=>[v,0]));
-    let all=0;
-    for(const [college,result,n] of data){
-      counts[result]+=n;
-      all+=n;
-      const school=schools.get(college)||{college,total:0,todo:0,fix:0};
-      school.total+=n;
-      if(result===verdicts[0])school.todo+=n;
-      if(result===verdicts[2])school.fix+=n;
-      schools.set(college,school);
-    }
-    const done=counts['核实无误']+counts['已更正'];
-    get('done').textContent='已办结 '+format.format(done)+' / '+format.format(all);
-    get('done-meter').max=all||1;
-    get('done-meter').value=done;
-    get('case-filters').replaceChildren(...['',...verdicts].map(v=>{
-      const btn=node('button',v||'全部');btn.type='button';
-      btn.append(node('b',format.format(v?counts[v]:all)));
-      btn.setAttribute('aria-pressed',String(checkFilter.value===v));
-      btn.onclick=()=>{checkFilter.value=v;page=0;render();};
-      return btn;
-    }));
-    const sorted=[...schools.values()].sort((a,b)=>b.todo+b.fix-a.todo-a.fix||b.total-a.total);
-    const rank=get('by-school');
-    rank.hidden=!!get('college').value||!sorted.length;
-    get('rank').replaceChildren(...sorted.map(s=>{
-      const btn=node('button');btn.type='button';
-      const bar=node('meter');bar.min=0;bar.max=sorted[0].todo+sorted[0].fix||1;bar.value=s.todo+s.fix;
-      bar.setAttribute('aria-label','未办结 '+bar.value+' 条');
-      btn.append(node('strong',s.college),bar,node('span',s.todo+' 待核查 · '+s.fix+' 需更正'),node('b',s.total+' 条 ›'));
-      btn.onclick=()=>{get('college').value=s.college;checkFilter.value='';rank.open=false;page=0;render();};
-      return btn;
-    }));
-  }
-  get('clear-all').onclick=()=>{
-    for(const id of ['college','search','finding-area','finding-org','verdict'])get(id).value='';
-    get('by-school').open=false;
-    changeScope();
-  };
   let inspection=0;
   function recordsDetails(item) {
     const button=node('button',format.format(item.records.length)+' 条明细','vm-review-link');
@@ -158,8 +87,7 @@ function init(root) {
     button.onclick=()=>inspect(item);
     return button;
   }
-  async function inspect({member,records,label,hours,review}){
-    editReview(review);
+  async function inspect({member,records,label,hours}){
     const sequence=++inspection;
     const activity=view==='activity', limit=limits[view];
     const kind=activity?'活动累计':'单日累计';
@@ -534,87 +462,8 @@ function init(root) {
     });
   }
   function enableDownloads(){
-    for(const name of ['export','split-export','feedback'])get(name).disabled=exporting||!reviewSet;
+    for(const name of ['export','split-export'])get(name).disabled=exporting||!reviewSet;
   }
-  get('feedback').hidden=!service;
-  get('feedback').onclick=()=>get('returned').click();
-  get('returned').onchange=async event=>{
-    const files=Array.from(event.target.files);event.target.value='';
-    if(exporting||!reviewSet||!files.length)return;
-    const ref=reviewSet,dialog=get('verify'),message=get('verify-msg'),commit=get('confirm-import');
-    const cancel=get('cancel-import'),lines=get('verify-lines'),title=get('verify-summary');
-    let worker,writing=false,closed=false;
-    const abort=new AbortController();
-    exporting=true;enableDownloads();
-    title.textContent='正在读取 '+files.length+' 份反馈表…';
-    commit.disabled=true;commit.textContent='确认更新';message.textContent='';lines.replaceChildren();
-    cancel.onclick=()=>dialog.close();
-    dialog.oncancel=e=>{if(writing)e.preventDefault();};
-    dialog.onclose=()=>{
-      closed=true;abort.abort();worker?.terminate();
-      exporting=false;enableDownloads();
-      lines.replaceChildren();commit.onclick=null;
-    };
-    dialog.showModal();
-    try{
-      const rows=await new Promise((ok,fail)=>{
-        worker=new Worker(new URL('feedback-worker.mjs?v=1',import.meta.url),{type:'module'});
-        worker.onmessage=e=>ok(e.data);
-        worker.onerror=()=>fail(Error('表格读取失败，请检查文件或刷新重试。'));
-        abort.signal.addEventListener('abort',()=>fail(Error('已取消')),{once:true});
-        worker.postMessage(files);
-      });
-      worker.terminate();
-      const live=new Map(),dup=new Map();
-      for(const {fields:f} of rows)if(f?.[14])dup.set(f[14],(dup.get(f[14])||0)+1);
-      for(let n=0,index=0;dup.size&&n<ref.total;index++){
-        title.textContent='正在核对当前筛选范围内的异常…';
-        const result=await service.post('list',{...ref.query,page:index,reviewExport:true,feedback:true,snapshot:ref.snapshot},abort.signal,false);
-        if(closed)return;
-        if(result.total!==ref.total||result.snapshot!==ref.snapshot||!result.items.length||result.page!==index)throw Error('筛选结果已更新，请刷新再试。');
-        for(const item of result.items)if(dup.has(item.review.marker))live.set(item.review.marker,item);
-        n+=result.items.length;
-      }
-      const changes=[],skips=[],preview=[];
-      let unchanged=0;
-      for(const {ref:line,fields:f,issue} of rows){
-        if(issue){skips.push(issue);continue;}
-        const m=f[14],entry=live.get(m),verdict=String(f[12]||'').trim(),note=String(f[13]??'').trim();
-        if(!verdict&&!note){unchanged++;continue;}
-        if(!entry){skips.push(line+' · 不在当前筛选内，或明细、核查结果已变化');continue;}
-        const {member,review}=entry;
-        if(dup.get(m)>1){skips.push(line+' · 重复反馈，未合并');continue;}
-        if(String(f[1])!==String(member.student.id)||f[2]!==member.name||f[3]!==member.student.college||f[4]!==entry.label||Number(f[5])!==entry.hours||Number(f[8])!==entry.size){
-          skips.push(line+' · 学生或异常信息被改动');continue;
-        }
-        if(!verdicts.includes(verdict)||note.length>240){skips.push(line+' · 请检查结果或备注长度');continue;}
-        if(review.verdict===verdict&&review.note===note){unchanged++;continue;}
-        changes.push({key:review.key,ticket:review.ticket,version:review.version,verdict,note});
-        preview.push([member.student.college,member.name,member.student.id,entry.label,review.verdict+' → '+verdict,note].filter(Boolean).join(' · '));
-      }
-      title.textContent='可更新 '+changes.length+' 条 · 无变化 '+unchanged+' 条 · 跳过 '+skips.length+' 项';
-      const entries=[...skips.map(t=>[t,'skip']),...preview.map(t=>[t,''])];
-      let n=0;
-      function more(){
-        const batch=entries.slice(n,n+100);n+=batch.length;
-        lines.append(...batch.map(([t,c])=>node('p',t,c)));
-        if(n<entries.length){const b=node('button','继续查看');b.onclick=()=>{b.remove();more();};lines.append(b);}
-      }
-      more();
-      if(!changes.length)return;
-      commit.disabled=false;commit.textContent='确认更新 '+changes.length+' 条';
-      commit.onclick=async()=>{
-        writing=true;cancel.disabled=commit.disabled=true;
-        try{
-          message.textContent='正在保存…';
-          await service.post('review',{changes},undefined,false);
-          get('case-notice').textContent='已回填 '+changes.length+' 条学院反馈';
-          dialog.close();render();
-        }catch(e){message.textContent=e.message;}
-        finally{writing=false;cancel.disabled=false;}
-      };
-    }catch(e){if(!closed){title.textContent='未写入反馈';message.textContent=e.message;}}
-  };
   function startExport(split){
     if(exporting||!reviewSet)return;
     const {query,total,items,snapshot}=reviewSet;
@@ -634,7 +483,7 @@ function init(root) {
       exporting=true;
       enableDownloads();
       status.textContent='正在读取全部 '+format.format(total)+' 条异常…';
-      job=new Worker(new URL('review-worker.mjs?v=2',import.meta.url),{type:'module'});
+      job=new Worker(new URL('review-worker.mjs?v=3',import.meta.url),{type:'module'});
       job.onerror=()=>end('导出组件加载失败，请刷新后重试。');
       job.onmessage=({data})=>{
         if(data.error)return end(data.error);
@@ -737,21 +586,19 @@ function init(root) {
       if(result?.orgChoices)showUnits(result.orgChoices);
       prepareUnits();
     }
-    if(!findings||!service)get('progress-panel').hidden=true;
-    else if(result)workload(result.workload);
-    const annual = view==='annual';
+    const annual = view==='annual'||view==='cup';
     for (const name of ['source','overview','directory-filters','results']) get(name).hidden = annual;
     get('annual').hidden = !annual;
     root.dataset.view=view;
     get('source').hidden=get('overview').hidden=view!=='students';
     if (annual) {
       get('stats').hidden = get('limits').hidden = true;
-      if (annualController) annualController.open();
+      if (annualController) annualController.open(view==='cup');
       else if (!annualModule && accessKey) {
         get('annual-status').textContent = '正在读取年度汇总…';
-        annualModule = import('./annual.mjs?v=6').then(({setupAnnualDashboard})=>{
+        annualModule = import('./annual.mjs?v=7').then(({setupAnnualDashboard})=>{
           annualController = setupAnnualDashboard(get('annual'),service?()=>service.post('annual'):accessKey,yearNow,annualProjectsFor,showProject);
-          if (view==='annual') annualController.open();
+          if (view==='annual'||view==='cup') annualController.open(view==='cup');
         }).catch(()=>{
           annualModule = null;
           get('annual-status').textContent = '暂时无法打开年度看板，请重新点击年度看板。';
@@ -789,14 +636,14 @@ function init(root) {
     }
     if(!directory){
       const college=get('college').value;
-      const filtered=focused||!!checkFilter.value||!!college||!!get('search').value.trim();
+      const filtered=focused||!!college||!!get('search').value.trim();
       if(period&&items.length&&(service?result.snapshot:staticCatalog)){
         reviewSet={items,total:result?.total??items.length,snapshot:result?.snapshot,
           query:result?.query||{view,limits:{...limits},college,...scope,...range,q:get('search').value.trim()}};
         enableDownloads();
       }
       if(!service&&catalogError)get('export-status').textContent='台账未加载，归属筛选和导出暂不可用。点击清除归属筛选重试。';
-      const labels=filtered?[(college||checkFilter.value||'筛选结果')+' · 涉及学生',view==='activity'?'活动异常记录':'单日异常记录','合计超出（小时）']:
+      const labels=filtered?[(college||'搜索结果')+' · 涉及学生',view==='activity'?'活动异常记录':'单日异常记录','合计超出（小时）']:
         ['全校 · 有记录人数','活动超阈值记录','单日超阈值记录'];
       const values=!period?[]:filtered?[
         result?.filtered?.people??new Set(items.map(r=>r.uid)).size,result?.total??items.length,
@@ -838,13 +685,7 @@ function init(root) {
         const amount=td(row,node('strong',format.format(item.hours)+' 小时'),'');
         amount.className='vm-excess';
         amount.append(node('small','超出 '+format.format(item.hours-limits[view])+' 小时'));
-        const detail=td(row,recordsDetails(item));
-        if(item.review){
-          const badge=node('small',item.review.verdict,'vm-verdict');
-          badge.dataset.state=String(verdicts.indexOf(item.review.verdict));
-          badge.title=item.review.note;
-          detail.append(badge);
-        }
+        td(row,recordsDetails(item));
       }
       return row;
     },count,empty,result?.total);
@@ -977,7 +818,7 @@ function init(root) {
     }));
     render(result);
     const route=location.hash.slice(1);
-    if(['annual','day','activity'].includes(route))root.querySelector('[data-vm-tab="'+route+'"]').click();
+    if(['annual','cup','day','activity'].includes(route))root.querySelector('[data-vm-tab="'+route+'"]').click();
   }
 
   get('year').append(new Option(yearNow+' 年',String(yearNow)),new Option('自定义区间','custom'));
@@ -1003,8 +844,6 @@ function init(root) {
     render(undefined,name==='search');
   });
   for (const button of root.querySelectorAll('[data-vm-tab]')) button.addEventListener('click',()=>{
-    get('case-notice').textContent='';
-    get('by-school').open=false;
     view=button.dataset.vmTab;
     page=0;
     root.querySelectorAll('[data-vm-tab]').forEach(el=>el.setAttribute('aria-pressed',String(el===button)));

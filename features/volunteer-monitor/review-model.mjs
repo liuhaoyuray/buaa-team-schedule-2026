@@ -47,6 +47,6 @@ export function reviewRows(item,query,serial){
   if(!hits||!Number.isFinite(hours)||Math.abs(hours-item.hours)>0.00001)throw Error('异常时长与明细不一致，请刷新后重新导出。');
   const summary=[...common,item.label,item.hours,limit,round(item.hours-limit),records.length,
     round(matched),unique(details.filter(r=>r[10]==='是').map(r=>r[7])),
-    unique(details.filter(r=>r[10]==='是').map(r=>r[8])),item.review?.verdict||'',item.review?.note||''];
+    unique(details.filter(r=>r[10]==='是').map(r=>r[8])),'',''];
   return {summary,details};
 }

@@ -1,3 +1,4 @@
+import {setupCup} from './cup.mjs?v=1';
 import {readMonitorData} from './access.mjs?v=2';
 import {annualEvents,annualFile,emptyAnnualActivity,projectUnit,hasYearRoster} from './annual-model.mjs?v=4';
 
@@ -213,8 +214,42 @@ export function setupAnnualDashboard(panel,key,defaultYear,readProjects,openProj
     get('orgcompare').replaceChildren(wrap);
     void loadProjects();
   }
+  let cup=false,cupView,cupVersion=0;
+  function mode(){
+    get('cup').hidden=!cup;
+    get('data').hidden=cup||!payload;
+    if(cup){
+      get('title').textContent='2026 年度“理纯杯”辅助评审';
+      for(const k of ['comparison','projects','events'])get(k).hidden=true;
+    }
+  }
+  async function drawCup(){
+    const seq=++cupVersion;
+    const panel=get('cup');
+    if(!hasYearRoster(payload,'2026')||!payload.years['2026']||!payload.hasRegistration){
+      panel.textContent='缺少 2026 年在校名录、注册信息或年度数据，暂不测算。';
+      cupView=null;return;
+    }
+    if(!cupView)panel.textContent='正在读取 2026 年活动台账…';
+    if(!cache.has('2026'))cache.set('2026',readProjects('2026',payload));
+    try{
+      const list=await cache.get('2026');
+      if(seq!==cupVersion||!cup)return;
+      if(!list.length)throw Error();
+      if(!cupView)cupView=setupCup(panel,openProject);
+      cupView(payload,list);
+    }catch{
+      if(seq!==cupVersion)return;
+      cache.delete('2026');cupView=null;
+      const b=element('button','重试读取台账');b.onclick=drawCup;
+      panel.replaceChildren('未取得项目数据，暂不测算。',b);
+    }
+  }
   function render(){
+    mode();
     if(!payload)return;
+    if(cup){void drawCup();return;}
+    ++cupVersion;
     const y=year.value;
     const yearData=payload.years[y]||{};
     const current=hasYearRoster(payload,y);
@@ -341,7 +376,10 @@ export function setupAnnualDashboard(panel,key,defaultYear,readProjects,openProj
   get('jump').onsubmit=e=>{e.preventDefault();projectPage=get('page').valueAsNumber-1;drawPage();};
   retry.addEventListener('click',refresh);
   return {
-    open() {
+    open(asCup=false) {
+      const changed=cup!==asCup;
+      cup=asCup;
+      if(changed){projectVersion++;render();}
       if (interval) return;
       interval = setInterval(refresh,90000);
       document.addEventListener('visibilitychange',refresh);

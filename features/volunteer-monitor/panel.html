@@ -30,19 +30,7 @@
       <button type="button" data-vm-tab="annual" aria-controls="vm-annual" aria-pressed="false">年度看板</button>
       <button type="button" data-vm-tab="activity" aria-pressed="false">活动异常</button>
       <button type="button" data-vm-tab="day" aria-pressed="false">单日异常</button>
-    </div>
-    <div id="vm-progress-panel" hidden>
-      <input type="hidden" id="vm-verdict">
-      <div class="vm-workload">
-        <div><strong id="vm-done"></strong><progress id="vm-done-meter" aria-label="已办结进度" value="0" max="1"></progress></div>
-        <div id="vm-case-filters" role="group" aria-label="核查状态"></div>
-        <button id="vm-clear-all" type="button" title="保留日期和阈值">清空筛选</button>
-      </div>
-      <details id="vm-by-school"><summary>学院核查进度</summary>
-        <p>按未办结条数排序，点击学院查看该院全部状态。</p>
-        <div id="vm-rank"></div>
-      </details>
-      <span id="vm-case-notice" role="status"></span>
+      <button type="button" data-vm-tab="cup" aria-controls="vm-annual" aria-pressed="false">理纯杯辅助评审</button>
     </div>
     <div class="vm-summary" id="vm-stats" aria-label="本期核查概况">
       <div><span>全校 · 有记录人数</span><strong id="vm-observed">—</strong></div>
@@ -79,8 +67,6 @@
       <span class="campus-sort" data-vm-directory>系号升序 · 本科 → 硕士 → 博士 · 高年级在前 · 同年级学号升序</span>
       <div id="vm-downloads" hidden>
         <button type="button" id="vm-export" class="primary" disabled>导出 Excel</button>
-        <button hidden type="button" id="vm-feedback">导入学院反馈</button>
-        <input hidden id="vm-returned" type="file" multiple accept=".xlsx">
         <button type="button" id="vm-split-export" disabled title="每个学院一份独立的 Excel，打包为 ZIP">按学院分包</button>
       </div>
       <label>每页 <select id="vm-page-size" class="campus-field"><option>25</option><option selected>50</option><option>100</option><option>200</option></select></label>
@@ -107,6 +93,7 @@
       </div>
       <p class="muted" id="vm-annual-status" role="status"></p>
       <button id="vm-annual-retry" type="button" hidden>重试读取</button>
+      <div id="vm-annual-cup" hidden></div>
       <div id="vm-annual-data" hidden>
         <div class="vm-filters vm-annual-filters">
           <label>统计年份<select id="vm-annual-year"></select></label>
@@ -183,14 +170,6 @@
       <dl class="vm-summary" id="vm-annual-events-list"></dl>
     </details>
   </section>
-  <dialog class="vm-student" id="vm-verify" aria-labelledby="vm-verify-title">
-    <h2 id="vm-verify-title">导入学院反馈</h2>
-    <p id="vm-verify-summary"></p>
-    <div id="vm-verify-lines" tabindex="0"></div>
-    <p id="vm-verify-msg" role="status"></p>
-    <button type="button" id="vm-cancel-import">取消</button>
-    <button type="button" id="vm-confirm-import" class="primary">确认更新</button>
-  </dialog>
   <dialog class="vm-student" id="vm-inspect" aria-labelledby="vm-inspect-title">
     <div class="vm-review-header">
       <div class="vm-review-cap"><span id="vm-inspect-person"></span><button id="vm-inspect-close" type="button" aria-label="关闭异常明细">关闭</button></div>
@@ -201,12 +180,6 @@
       <p id="vm-inspect-status" role="status"></p>
     </div>
     <ol id="vm-inspect-list" tabindex="0" aria-label="按记录查看时长"></ol>
-    <form id="vm-resolution" hidden>
-      <label>核查结果<select id="vm-decision"></select></label>
-      <label>核查备注<input id="vm-remark" placeholder="例如，学院已反馈，等待更正时长" maxlength="240" autocomplete="off"></label>
-      <button class="primary" type="submit" id="vm-save">保存结果</button>
-      <small role="status" id="vm-save-msg"></small>
-    </form>
   </dialog>
   <dialog id="vm-project-dialog" class="vm-student" aria-labelledby="vm-project-title">
     <section id="vm-project-detail" class="vm-project-detail" aria-labelledby="vm-project-title" hidden>

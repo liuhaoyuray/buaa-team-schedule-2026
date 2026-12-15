@@ -18,7 +18,6 @@ export function dashboardClient(get) {
         location.reload();
         throw Error('登录已过期，请重新打开。');
       }
-      if(response.status===409&&op==='review')throw Error('其他人已更新核查结果。本次未保存，请刷新后核对。');
       if(response.status===409&&params.reviewExport)throw Error('数据已更新，请刷新筛选结果后重新导出。');
       if(response.status===429)throw Error('请求较多，请稍后再试。');
       if(!response.ok)throw Error('服务暂时不可用，请重试。');
@@ -52,7 +51,6 @@ export function dashboardClient(get) {
       college:get('college').value,stage:get('stage').value,grade:get('grade').value,
       start:get('start').value,end:get('end').value};
     if(view==='activity'||view==='day'){
-      data.verdict=get('verdict').value;
       data.area=get('finding-area').value;
       data.org=get('finding-org').value;
       data.units=get('finding-org').options.length<3;
