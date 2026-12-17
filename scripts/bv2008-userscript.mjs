@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 
 export async function writeUserscript(root, output) {
-  const version = '0.24.0';
+  const version = '0.25.0';
   const feature = path.join(root, 'features/bv2008-members');
   const extension = path.join(feature, 'extension');
   const read = async (dir, file) => (await fs.readFile(path.join(dir, file), 'utf8')).replaceAll('\r\n', '\n');
@@ -12,7 +12,7 @@ export async function writeUserscript(root, output) {
   const zipLibrary = await read(path.join(hours, 'vendor'), 'jszip-3.10.1.min.js');
   const adapter = (await Promise.all(['group-state.js', 'download-bridge.js', 'project-info.js', 'project-hours-bridge.js', 'bv2008.js', 'activity.js', 'hours-adapter.js', 'hours-batch-adapter.js'].map(file => read(extension, file)))).join('\n');
   const logic = (await Promise.all(['core.mjs', 'io.mjs'].map(file => read(hours, file)))).map(moduleBody).join('\n') +
-    '\n' + moduleBody(await read(extension, 'queue.mjs')) + '\n' + moduleBody(await read(extension, 'member-progress.mjs')) + '\n' + moduleBody(await read(extension, 'hours-core.mjs')) + '\n' + moduleBody(await read(extension, 'hours-proof.mjs')) +
+    '\n' + moduleBody(await read(path.join(root,'features/students'),'site-scope.mjs')) + '\n' + moduleBody(await read(extension, 'queue.mjs')) + '\n' + moduleBody(await read(extension, 'member-progress.mjs')) + '\n' + moduleBody(await read(extension, 'hours-core.mjs')) + '\n' + moduleBody(await read(extension, 'hours-proof.mjs')) +
     '\n' + moduleBody(await read(feature, 'detail-target.mjs')) +
     '\n' + moduleBody(await read(feature, 'detail-response.mjs'));
   let app = moduleBody(await read(extension, 'app.mjs'));

@@ -1,3 +1,4 @@
+import {studentSiteMatches} from '../students/site-scope.mjs?v=1';
 import {annualEvents,hasYearRoster,projectUnit} from './annual-model.mjs?v=4';
 const scale=(n,bands)=>bands.find(([min])=>n>=min)[1];
 export const registrationScore=(n,total)=>scale(n*100/total,[[99,25],[95,20],[90,17],[85,14],[80,11],[75,8],[70,5],[0,2]]);
@@ -6,7 +7,7 @@ export const averageScore=(rank,school)=>school
   ?scale(rank,[[6,2],[5,5],[4,10],[3,15],[2,20],[1,25]])
   :scale(rank,[[26,2],[21,4],[16,8],[11,12],[6,16],[2,20],[1,25]]);
 const filled=n=>Number.isInteger(n)&&n>=0;
-export function cupRows(data,projects,overrides=new Map()){
+export function cupRows(data,projects,overrides=new Map(),site='all'){
   if(!hasYearRoster(data,'2026')||!data.years['2026']||!data.hasRegistration)return [];
   const ownership=new Map();
   for(const [id,name,organization,scope,status,start,end,host] of projects){
@@ -15,7 +16,7 @@ export function cupRows(data,projects,overrides=new Map()){
     if(!ownership.has(key))ownership.set(key,new Map());
     ownership.get(key).set(id,{id,name,organization,start,end,status});
   }
-  const all=data.units.filter(u=>u.count>0).map(u=>{
+  const all=data.units.filter(u=>u.count>0&&studentSiteMatches(u.name,site)).map(u=>{
     const r=data.years['2026'][u.id]||{};
     const edit=overrides.get(u.id)||{};
     const candidates=[...(ownership.get(u.id)?.values()||[])].sort((a,b)=>b.start.localeCompare(a.start));
@@ -48,6 +49,7 @@ function button(text,fn,css){
 }
 const label=a=>(a.code?String(a.code).padStart(2,'0')+'　':'')+a.name;
 export function setupCup(panel,openProject){
+  let site='all';
   let school=false,sort='base',data,projects;
   const edits=new Map();
   const filters=tag('div',null,'cup-controls');
@@ -122,7 +124,7 @@ export function setupCup(panel,openProject){
   }
   function render(){
     if(!data)return;
-    const rows=cupRows(data,projects,edits).filter(a=>a.school===school);
+    const rows=cupRows(data,projects,edits,site).filter(a=>a.school===school);
     const filtered=rows.filter(a=>label(a).includes(search.value.trim())).sort((a,b)=>(sort==='code'?0:(b[sort]??-1)-(a[sort]??-1))||Number(a.code)-Number(b.code));
     [...group.children].forEach((b,i)=>b.setAttribute('aria-pressed',String(!!i===school)));
     note.textContent='按全体在校生测算，原方案按团员计算。四项小计仅供对照，不作正式评奖排名。点击单位查看依据并补充材料试算。';
@@ -142,7 +144,8 @@ export function setupCup(panel,openProject){
     if(!filtered.length){const tr=tag('tr'),td=tag('td','没有符合条件的单位');td.colSpan=8;tr.append(td);tbody.append(tr);}
     scroll.scrollTop=0;
   }
-  return (source,list)=>{
+  return (source,list,selectedSite)=>{
+    site=selectedSite;
     if(data&&data!==source){edits.clear();detail.close();}
     data=source;projects=list;render();
   };

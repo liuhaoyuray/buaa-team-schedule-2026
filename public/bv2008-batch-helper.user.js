@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         志愿北京 · 批量录入助手
 // @namespace    buaa-volunteer-tools
-// @version      0.24.0
+// @version      0.25.0
 // @description  添加志愿者、录入时长、采集个人明细与活动台账。
 // @match        https://www.bv2008.cn/*
 // @match        https://bv2008.cn/*
@@ -3494,6 +3494,15 @@ async function reportWorkbook(result, ExcelJS) {
   return wb.xlsx.writeBuffer();
 }
 
+// The roster has no physical campus field. Only these four current units are out of BV2008 scope.
+const hangzhouUnits = new Set(["杭州国际创新研究院","杭州北航国际创新研究院","中法航空学院","中法未来科技学院","中西智能学院"]);
+function studentSiteMatches(college,site) {
+  if (!site || site==='all') return true;
+  const hz=hangzhouUnits.has(String(college??'').normalize('NFKC').trim().replace(/^\d+\s*[·、.\-]?\s*/u,''));
+  return site==='hz' ? hz : site==='bj' && !hz;
+}
+const siteLabel = site => site==='bj' ? '北京' : site==='hz' ? '杭州' : '全校';
+
 
 const statusLabels = {
   pending: '待处理', invalid: '资料有误', added: '已添加',
@@ -3524,7 +3533,7 @@ function checkPerson(nameValue, certValue) {
 function prepareRows(values, mode = 'member') {
   const seen = new Set();
   const rows = [];
-  for (const [row, name, cert, number] of values) {
+  for (const [row, name, cert, number, school] of values) {
     if (!tidy(name) && !tidy(cert) && !tidy(number)) continue;
     if (mode === 'activity' && rows.length >= maxActivityRows) throw Error('一批最多 500 条，请按名单拆分后处理。');
     const useNumber = mode === 'activity' && !!tidy(number);
@@ -3534,7 +3543,7 @@ function prepareRows(values, mode = 'member') {
     if (!person.issue && seen.has(key)) person.issue = useNumber
       ? '名单中已有相同志愿者编号' : '名单中已有相同证件号码';
     if (!person.issue) seen.add(key);
-    rows.push({row, ...person, identifier});
+    rows.push({row, ...person, identifier,...(tidy(school)?{school:tidy(school)}:{})});
   }
   if (!rows.length) throw Error('没有读到人员。');
   return rows;
@@ -3554,6 +3563,7 @@ function checkNumber(nameValue, numberValue) {
   return {name, cert, issue};
 }
 
+const unitHeader = label=>/^(学院|所在学院|学院名称|学院[／/]书院|院系|院系名称|系别)$/.test(tidy(label));
 function readPaste(value, mode = 'member') {
   if (mode === 'activity' && value.length > 200000) throw Error('粘贴内容过大，请拆成多批。');
   const rows = value.replace(/^\uFEFF/, '').split(/\r?\n/).map(line => line.split('\t'));
@@ -3571,18 +3581,22 @@ function readPaste(value, mode = 'member') {
     }
     [name, cert] = [0, 1];
   }
+  const school=hasHeader&&mode==='member'?header.findIndex(unitHeader):-1;
   return prepareRows(rows.slice(first + Number(hasHeader))
-    .map((cells, index) => [first + Number(hasHeader) + index + 1, cells[name], cells[cert], cells[number]]), mode);
+    .map((cells, index) => [first + Number(hasHeader) + index + 1, cells[name], cells[cert], cells[number], cells[school]]), mode);
 }
 
 async function readSheets(buffer, ExcelJS, mode = 'member') {
-  const workbook = await loadWorkbook(buffer, ExcelJS);
+  const workbook = typeof loadDetailWorkbook==='function' && typeof JSZip!=='undefined'
+    ? await loadDetailWorkbook(buffer,ExcelJS,JSZip) : await loadWorkbook(buffer, ExcelJS);
   const sheets = [];
   for (const sheet of workbook.worksheets) {
     if (sheet.state !== 'visible') continue;
     for (let row = 1; row <= Math.min(sheet.rowCount, 30); row++) {
       const columns = columnsAt(sheet, row);
       if (!columns.name || !(columns.card || (mode === 'activity' && columns.volunteerId))) continue;
+      const unit=mode==='member' && Array.from({length:sheet.getRow(row).cellCount},(_,i)=>i+1)
+        .find(c=>unitHeader(scalar(sheet.getCell(row,c).value)));
       sheets.push({
         name: sheet.name,
         read: () => {
@@ -3590,7 +3604,7 @@ async function readSheets(buffer, ExcelJS, mode = 'member') {
           for (let index = row + 1; index <= sheet.rowCount; index++) {
             const read = column => column ? scalar(sheet.getCell(index, column).value) : '';
             values.push([index, read(columns.name), read(columns.card),
-              mode === 'activity' ? read(columns.volunteerId) : '']);
+              mode === 'activity' ? read(columns.volunteerId) : '',read(unit)]);
           }
           return prepareRows(values, mode);
         },
@@ -3670,11 +3684,11 @@ const memberHistoryLock = 'member-import-history';
 
 async function clearMemberProgress(storage, key) {
   const savedKeys = (await storage.getKeys()).filter(value => {
-    if (!/^members:[a-f0-9]{64}(?::(?:checkpoint|results:\d+))?$/.test(value)) return false;
+    if (!/^members:[a-f0-9]{64}(?::(?:checkpoint|campus-v1|results:\d+))?$/.test(value)) return false;
     return !key || value === key || value.startsWith(key + ':');
   });
   // The time-entry tool also uses the hashed batch key format for its own history.
-  const checkpoints = savedKeys.filter(value => value.endsWith(':checkpoint'));
+  const checkpoints = savedKeys.filter(value => value.endsWith(':checkpoint') || value.endsWith(':campus-v1'));
   const legacyKeys = savedKeys.filter(value => !value.includes(':', 'members:'.length));
   const legacyMemberKeys = await Promise.all(legacyKeys.map(async value => {
     const saved = (await storage.get(value))[value];
@@ -4393,7 +4407,7 @@ async function readDetailTargetSheets(buffer, ExcelJS, Zip) {
       const columns = columnsAt(sheet,header);
       if (!columns.name && !columns.volunteerId) continue;
       const schoolColumn = Array.from({length:sheet.getRow(header).cellCount},(_,index)=>index+1)
-        .find(column=>/^(?:学院|所在学院|学院名称|院系|院系名称|系别)$/.test(detailNameKey(scalar(sheet.getCell(header,column).value))));
+        .find(column=>/^(?:学院|所在学院|学院名称|学院[／\/]书院|院系|院系名称|系别)$/.test(detailNameKey(scalar(sheet.getCell(header,column).value))));
       const score = (columns.name ? 2 : 0) + (columns.volunteerId ? 2 : 0) +
         Number(Boolean(columns.student)) + Number(Boolean(columns.phone)) + Number(Boolean(schoolColumn));
       if (!best || best.score<score) best = {header,columns,schoolColumn,score};
@@ -5162,7 +5176,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
   }
 
   const panel = document.createElement('section');
-  panel.innerHTML = "<main class=\"detail-workspace\">\n  <header class=\"tool-intro\"><h2>志愿服务明细</h2><p class=\"hint\">核对本团体成员，采集个人志愿时长，并导出明细和核对记录。</p></header>\n  <section class=\"card\">\n    <h3>成员名单</h3>\n    <div class=\"actions\">\n      <label for=\"detail-mode\">范围</label>\n      <select id=\"detail-mode\"><option value=\"target\">匹配目标名单</option><option value=\"group\">全团正式成员</option></select>\n      <button type=\"button\" data-action=\"go\">前往正式成员页</button>\n    </div>\n    <div data-target-only>\n      <label for=\"detail-file\">目标名单 Excel</label>\n      <input id=\"detail-file\" type=\"file\" accept=\".xlsx\">\n      <label id=\"detail-sheet-label\" hidden>工作表 <select id=\"detail-sheet\"></select></label>\n      <p class=\"hint\">上传含姓名、志愿者编号和学号的 Excel，即可按名单采集。</p>\n      <p id=\"detail-saved-target\" class=\"hint\" hidden></p>\n      <div class=\"actions\">\n        <button type=\"button\" class=\"primary\" data-action=\"match\">按名单采集</button>\n        <label><input id=\"detail-auto-publish\" type=\"checkbox\"> 采集完成后自动同步</label>\n      </div>\n    </div>\n    <details>\n      <summary>补充官网成员表</summary>\n      <p class=\"hint\">官网不显示完整姓名时，可在「正式成员」生成并下载成员表，或载入现有 Excel。</p>\n      <div class=\"actions\">\n        <button type=\"button\" data-action=\"download-roster\">下载官网成员表</button>\n        <button type=\"button\" data-action=\"import-roster\">载入已下载的成员表</button>\n        <input id=\"detail-roster-file\" type=\"file\" accept=\".xlsx\" hidden>\n      </div>\n    </details>\n    <p id=\"detail-roster-status\" class=\"hint\" role=\"status\"></p>\n  </section>\n  <section class=\"card\">\n    <h3>采集明细</h3>\n    <p id=\"detail-progress\" class=\"detail-progress\"></p>\n    <p id=\"detail-status\" role=\"status\" aria-live=\"polite\"></p>\n    <div class=\"actions\">\n      <button type=\"button\" class=\"primary\" data-action=\"start\">开始或继续采集</button>\n      <button type=\"button\" data-action=\"pause\">暂停</button>\n      <button type=\"button\" data-action=\"new\">重新采集这份名单</button>\n    </div>\n    <details id=\"detail-failed\" hidden>\n      <summary id=\"detail-failed-count\"></summary>\n      <p class=\"hint\">继续采集会补读失败及尚未采集的人员。下载文件包含完整失败记录。</p>\n      <ul id=\"detail-failed-rows\"></ul>\n    </details>\n    <details>\n      <summary>补充资料</summary>\n      <button type=\"button\" data-action=\"review\">采集官网个人资料与时长汇总</button>\n    </details>\n  </section>\n  <section class=\"card\">\n    <h3>保存结果</h3>\n    <div class=\"actions\">\n      <button type=\"button\" data-action=\"export\">下载明细文件</button>\n      <button type=\"button\" data-action=\"publish\" disabled>同步到监控平台</button>\n    </div>\n    <p id=\"detail-output-status\" role=\"status\" aria-live=\"polite\"></p>\n    <p id=\"detail-publish-next\" hidden><a target=\"_blank\" rel=\"noopener noreferrer\">打开监控发布页</a></p>\n  </section>\n  <section class=\"card\" id=\"detail-unmatched\" hidden>\n    <h3>匹配待核对</h3>\n    <p class=\"hint\" id=\"detail-unmatched-note\"></p>\n    <div class=\"table-wrap\"><table><thead><tr><th>原表行号</th><th>姓名</th><th>志愿者编号</th><th>原因</th></tr></thead><tbody id=\"detail-unmatched-rows\"></tbody></table></div>\n  </section>\n</main>\n";
+  panel.innerHTML = "<main class=\"detail-workspace\">\n  <header class=\"tool-intro\"><h2>志愿服务明细</h2><p class=\"hint\">核对本团体成员，采集个人志愿时长，并导出明细和核对记录。</p></header>\n  <section class=\"card\">\n    <h3>成员名单</h3>\n    <div class=\"actions\">\n      <label for=\"detail-mode\">范围</label>\n      <select id=\"detail-mode\"><option value=\"target\">匹配目标名单</option><option value=\"group\">全团正式成员</option></select>\n      <button type=\"button\" data-action=\"go\">前往正式成员页</button>\n    </div>\n    <div data-target-only>\n      <label class=\"check\"><input id=\"detail-skip-hz\" type=\"checkbox\" checked> 跳过杭州四个单位（按名单的学院列）</label>\n      <p class=\"hint\" id=\"detail-site-hint\"></p>\n      <label for=\"detail-file\">目标名单 Excel</label>\n      <input id=\"detail-file\" type=\"file\" accept=\".xlsx\">\n      <label id=\"detail-sheet-label\" hidden>工作表 <select id=\"detail-sheet\"></select></label>\n      <p class=\"hint\">上传含姓名、志愿者编号和学号的 Excel，即可按名单采集。</p>\n      <p id=\"detail-saved-target\" class=\"hint\" hidden></p>\n      <div class=\"actions\">\n        <button type=\"button\" class=\"primary\" data-action=\"match\">按名单采集</button>\n        <label><input id=\"detail-auto-publish\" type=\"checkbox\"> 采集完成后自动同步</label>\n      </div>\n    </div>\n    <details>\n      <summary>补充官网成员表</summary>\n      <p class=\"hint\">官网不显示完整姓名时，可在「正式成员」生成并下载成员表，或载入现有 Excel。</p>\n      <div class=\"actions\">\n        <button type=\"button\" data-action=\"download-roster\">下载官网成员表</button>\n        <button type=\"button\" data-action=\"import-roster\">载入已下载的成员表</button>\n        <input id=\"detail-roster-file\" type=\"file\" accept=\".xlsx\" hidden>\n      </div>\n    </details>\n    <p id=\"detail-roster-status\" class=\"hint\" role=\"status\"></p>\n  </section>\n  <section class=\"card\">\n    <h3>采集明细</h3>\n    <p id=\"detail-progress\" class=\"detail-progress\"></p>\n    <p id=\"detail-status\" role=\"status\" aria-live=\"polite\"></p>\n    <div class=\"actions\">\n      <button type=\"button\" class=\"primary\" data-action=\"start\">开始或继续采集</button>\n      <button type=\"button\" data-action=\"pause\">暂停</button>\n      <button type=\"button\" data-action=\"new\">重新采集这份名单</button>\n    </div>\n    <details id=\"detail-failed\" hidden>\n      <summary id=\"detail-failed-count\"></summary>\n      <p class=\"hint\">继续采集会补读失败及尚未采集的人员。下载文件包含完整失败记录。</p>\n      <ul id=\"detail-failed-rows\"></ul>\n    </details>\n    <details>\n      <summary>补充资料</summary>\n      <button type=\"button\" data-action=\"review\">采集官网个人资料与时长汇总</button>\n    </details>\n  </section>\n  <section class=\"card\">\n    <h3>保存结果</h3>\n    <div class=\"actions\">\n      <button type=\"button\" data-action=\"export\">下载明细文件</button>\n      <button type=\"button\" data-action=\"publish\" disabled>同步到监控平台</button>\n    </div>\n    <p id=\"detail-output-status\" role=\"status\" aria-live=\"polite\"></p>\n    <p id=\"detail-publish-next\" hidden><a target=\"_blank\" rel=\"noopener noreferrer\">打开监控发布页</a></p>\n  </section>\n  <section class=\"card\" id=\"detail-unmatched\" hidden>\n    <h3>匹配待核对</h3>\n    <p class=\"hint\" id=\"detail-unmatched-note\"></p>\n    <div class=\"table-wrap\"><table><thead><tr><th>原表行号</th><th>姓名</th><th>志愿者编号</th><th>原因</th></tr></thead><tbody id=\"detail-unmatched-rows\"></tbody></table></div>\n  </section>\n</main>\n";
   const field = id => panel.querySelector('#detail-'+id);
   const message = field('status');
   const buttons = Object.fromEntries([...panel.querySelectorAll('[data-action]')].map(button => [button.dataset.action,button]));
@@ -5204,6 +5218,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     buttons.publish.disabled = active || !done || matchRequired;
     buttons.review.disabled = active || !pageReady || !run?.members.length || matchRequired;
     buttons.new.disabled = active || !pageReady || !run?.members.length || matchRequired || done !== run.members.length;
+    field('skip-hz').disabled=active||!selectedFile;
     field('file').disabled = field('sheet').disabled = field('mode').disabled = active;
     field('auto-publish').disabled = active;
     for (const el of panel.querySelectorAll('[data-target-only]')) el.hidden = !target;
@@ -5251,11 +5266,21 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     return {run,done};
   }
 
+  function scopedTargets(){
+    const rows=selectedFile.sheets[Number(field('sheet').value)].read();
+    const skip=field('skip-hz').checked;
+    const targets=skip?rows.filter(row=>studentSiteMatches(row.school,'bj')):rows;
+    const missing=rows.filter(r=>!r.school).length;
+    field('site-hint').textContent='保留 '+targets.length+' 人，跳过杭州 '+(rows.length-targets.length)+' 人。'+
+      (skip&&missing?missing+' 人缺学院，未排除。':'');
+    return targets;
+  }
   async function prepareTarget(site) {
     let draft = await getState(targetDraftKey);
     if (selectedFile && (targetFileChanged || !draft && !(await getState(targetSourceKey)))) {
       const sheet = selectedFile.sheets[Number(field('sheet').value)];
-      const targets = sheet.read();
+      const targets = scopedTargets();
+      if(!targets.length)throw Error('名单全部属于杭州四个单位，无需采集。');
       if (draft?.id) await clearCheckpoint(lookupCheckpoint(draft));
       draft = {groupId:site.groupId,inputName:selectedFile.name,sheet:sheet.name,targets};
       targetFileChanged = false;
@@ -5762,6 +5787,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     field('publish-next').hidden = true;
     outputStatus('');
     selectedFile = null;
+    field('site-hint').textContent='';
     field('sheet-label').hidden = true;
     targetFileChanged = Boolean(field('file').files[0]);
     const file = field('file').files[0];
@@ -5774,6 +5800,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
       selectedFile = {name:file.name,sheets};
       field('sheet').replaceChildren(...sheets.map((sheet,index)=>new Option(sheet.name,String(index))));
       field('sheet-label').hidden = sheets.length < 2;
+      scopedTargets();
       status('已读取目标名单。');
       await info();
     } catch (error) {
@@ -5784,7 +5811,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
       }
     }
   });
-  field('sheet').addEventListener('change',()=>{targetFileChanged=true;void info().catch(error=>status(error.message));});
+  for(const input of ['sheet','skip-hz'])field(input).addEventListener('change',()=>{if(!selectedFile)return;targetFileChanged=true;scopedTargets();void info().catch(error=>status(error.message));});
   buttons['download-roster'].addEventListener('click',()=>locked(async ()=>{
     rosterStatus('正在读取官网已完成的导出任务…');
     await downloadOfficialRoster(await siteApi());
@@ -6650,7 +6677,7 @@ function createProjectCollector(ExcelJS) {
 
 (() => {
   if (document.getElementById('buaa-volunteer-batch-panel')) return;
-  const version = "0.24.0";
+  const version = "0.25.0";
   const host = document.createElement('div');
   host.id = 'buaa-volunteer-batch-panel';
   host.style.cssText = 'position:fixed;right:14px;top:68px;z-index:2147483000;max-width:calc(100vw - 28px)';
@@ -6752,7 +6779,7 @@ function createProjectCollector(ExcelJS) {
     const root = element.attachShadow({mode: 'open'});
     const content = document.createElement('div');
     content.className = 'workbench-tool';
-    content.innerHTML = selectedMode === 'hours' ? "\n<main>\n<header><p class=\"eyebrow\">志愿北京 · 时长录入</p><h1>录入志愿服务时长</h1>\n</header>\n<section class=\"card\"><h2>1. 核对项目与岗位</h2><p id=\"hours-target\">正在读取当前岗位…</p><button id=\"hours-connect\">重新检查</button><p id=\"hours-context-hint\" class=\"hint\">正在自动读取当前活动名称与官网服务日期…</p><p class=\"hint\">从项目任一岗位的「计时 → 时长录入」进入。逐人录入在当前岗位处理；批量审批默认覆盖该项目全部岗位。</p><div class=\"actions\"><button id=\"hours-download-templates\">从官网下载项目全部岗位模板（ZIP）</button><button id=\"hours-export-timing\">批量下载本项目岗位时长表（ZIP）</button></div><p id=\"hours-timing-result\" class=\"hint\" role=\"status\" hidden></p><p id=\"hours-posts-summary\" class=\"hint\"></p><div id=\"hours-posts-list\"></div></section>\n<section class=\"card\"><h2>2. 选择名单、日期与证明</h2>\n<label>录入方式 <select id=\"hours-method\"><option value=\"individual\">逐人录入时长</option><option value=\"batch\">批量导入，提交上级审批</option></select></label>\n<p id=\"hours-method-hint\" class=\"hint\">自动逐人录入，避开已有记录的日期。</p>\n<label id=\"hours-scope-label\" hidden>批量处理范围 <select id=\"hours-scope\"><option value=\"project\">整个项目：上方勾选的全部岗位</option><option value=\"post\">仅当前岗位</option></select></label>\n<label>人员时长清单 <input id=\"hours-file\" type=\"file\" accept=\".xlsx\"></label>\n<label>工作表 <select id=\"hours-sheet\"></select></label>\n<p id=\"hours-file-error\" class=\"input-error\" role=\"alert\" hidden></p>\n<p id=\"hours-analysis\" class=\"hint\" role=\"status\"></p>\n<details><summary>识别列不对？在这里调整</summary><p class=\"hint\">自动跳过顶部总标题；这里显示实际采用的列，不需要修改原文件。只有姓名也可以录入，官网出现重名会暂停该人并提示补充信息。</p><label>姓名列 <select id=\"hours-name-column\"></select></label><label>编号或证件列（选填） <select id=\"hours-identity-column\"></select></label><label>本次拟录入时长列 <select id=\"hours-value-column\"></select></label></details>\n<p class=\"hint\">名单只需「姓名＋拟录入时长」，编号和证件号码选填。项目批量会从全部岗位的官网下载模板匹配系统编号；同一编号在多个岗位只分配一次。</p>\n<p class=\"hint\">支持总时长、拟录入时长、服务时长等表头；支持 2.5、2小时30分、150分钟、02:30 等时长写法。按半小时递增，不自动取整。</p>\n<div class=\"actions\"><label>开始日期 <input id=\"hours-start\" type=\"date\"></label><label>结束日期 <input id=\"hours-end\" type=\"date\"></label>\n<label>分配顺序 <select id=\"hours-order\"><option value=\"desc\">从晚到早</option><option value=\"asc\">从早到晚</option></select></label></div>\n<label>活动名称 <input id=\"hours-activity-name\" type=\"text\" maxlength=\"100\" placeholder=\"自动读取官网活动名称，也可修改\"></label>\n<label>证明图片 <select id=\"hours-proof-mode\"><option value=\"generate\">根据名单自动生成时长汇总单</option><option value=\"upload\">上传已有证明图片</option></select></label>\n<label id=\"hours-proof-upload\" hidden>本批共用证明图片 <input id=\"hours-proof\" type=\"file\" accept=\".png,.jpg,.jpeg\"></label>\n<p class=\"hint\">自动生成的汇总单包含活动、团体、实际服务期间、姓名及拟录入时长。请预览核对；需要已审核证明时可改为上传。每天最多 8 小时，已有记录的日期会避开。</p>\n<label>备注 <textarea id=\"hours-notes\" maxlength=\"600\" rows=\"2\"></textarea></label>\n<div class=\"actions\"><button id=\"hours-notes-reset\" type=\"button\">重新生成备注</button><button id=\"hours-preview\" type=\"button\">预览证明图片</button></div>\n<div id=\"hours-proof-preview\" hidden><p class=\"hint\">本批共用的证明图片：</p><img id=\"hours-proof-image\" alt=\"证明图片预览\"><a id=\"hours-proof-download\" download=\"志愿服务时长汇总单.png\">下载图片</a></div>\n</section>\n<section class=\"card\"><h2>3. 核对后开始</h2><label class=\"check\"><input id=\"hours-confirm\" type=\"checkbox\">我已核对岗位、实际服务日期、总时长和证明图片。</label>\n<p id=\"hours-start-hint\" class=\"hint\" role=\"status\" aria-live=\"polite\"></p>\n<div class=\"actions\"><button id=\"hours-ready-preview\" class=\"primary\" hidden>先预览证明图片</button><button id=\"hours-run\" class=\"primary\" aria-describedby=\"hours-start-hint\">开始或继续录入</button><button id=\"hours-pause\">暂停</button><button id=\"hours-export\">下载明细</button></div>\n<p id=\"hours-status\" role=\"status\" aria-live=\"polite\"></p>\n<div class=\"table-wrap\"><table><thead><tr><th>原表行号</th><th>姓名</th><th>原始时长</th><th>解析后小时数</th><th>已录入</th><th>已提交审批</th><th>待处理</th><th>情况</th></tr></thead><tbody id=\"hours-results\"></tbody></table></div>\n<div id=\"hours-unknown\" class=\"hint\"></div>\n<p class=\"hint\">提交中断时先到官网核对对应日期，再记录核对结果。刷新后重新选择原文件、日期范围和证明图可以恢复进度。</p>\n</section>\n<section class=\"card\"><h2>批量审批如何处理</h2><p>选择「批量导入，提交上级审批」后，默认读取本项目上方勾选的所有岗位，从官网直接下载各岗位完整模板，在全部岗位中匹配人员，再按岗位和日期提交审批。也可以先下载原模板 ZIP 留存，或选择仅当前岗位。</p><p class=\"hint\">姓名对应不同编号时单独留待处理；同一编号参加多个岗位时只计算一份总时长。已有日期记录和待审批记录会避开，未能完整读取历史时停止提交。已提交的申请不会重复报批；结果请在官网「导入记录」查看。</p></section>\n</main>" : "\n  <main>\n    <header>\n      <p id=\"member-tool-version\" class=\"eyebrow\">志愿北京 · 团体管理</p>\n      <h1 id=\"mode-title\">团体成员</h1>\n      <p id=\"mode-description\">核对团体和名单后开始。扩展会逐条填写并提交，最后汇总结果。</p>\n      \n    </header>\n    <section class=\"card\" aria-labelledby=\"target-title\">\n      <h2 id=\"target-title\">1. 核对目标团体</h2>\n      <p id=\"target\" role=\"status\">正在检查官网标签页…</p>\n      <div class=\"actions\">\n        <button id=\"go-site\" type=\"button\">打开官网标签页</button>\n        <button id=\"connect\" type=\"button\">重新检查</button>\n      </div>\n      <p id=\"target-hint\" class=\"hint\">请登录团体账号，打开「志愿者管理 → 我的成员 → 正式成员」，再点击浏览器工具栏里的扩展图标。</p>\n    </section>\n    <section class=\"card\" aria-labelledby=\"roster-title\">\n      <h2 id=\"roster-title\">2. 读取名单</h2>\n      <p id=\"roster-hint\" class=\"hint\">请选择含「姓名」和「证件号码」两列表头的 .xlsx 文件。证件号码列请使用文本格式。</p>\n      <label for=\"workbook\">名单文件</label>\n      <input type=\"file\" id=\"workbook\" accept=\".xlsx\">\n      <label id=\"sheet-label\" hidden>工作表 <select id=\"sheet\"></select></label>\n      <details>\n        <summary>也可以从 Excel 复制两列</summary>\n        <label id=\"paste-label\" for=\"paste\">粘贴姓名和证件号码</label>\n        <textarea id=\"paste\" rows=\"3\" autocomplete=\"off\" spellcheck=\"false\"></textarea>\n        <button id=\"read-paste\" type=\"button\">读取粘贴内容</button>\n      </details>\n      <p id=\"sheet-hint\" class=\"hint\">要恢复进度，请在同一浏览器重新选择原名单和工作表。</p>\n    </section>\n    <section class=\"card\" aria-labelledby=\"run-title\">\n      <h2 id=\"run-title\">3. 开始处理</h2>\n      <label class=\"check\"><input id=\"confirm\" type=\"checkbox\"> <span id=\"confirm-label\">我已核对目标团体和名单，并已与这些志愿者沟通。</span></label>\n      <div class=\"actions\">\n        <button id=\"start\" class=\"primary\" type=\"button\">开始或继续添加</button>\n        <button id=\"pause\" type=\"button\">暂停</button>\n        <button id=\"retry\" type=\"button\">重跑官网拒绝项</button>\n        <button id=\"download\" type=\"button\">下载结果清单</button>\n        <button id=\"clear-history\" type=\"button\">清除历史</button>\n      </div>\n      <p id=\"queue-hint\" class=\"hint\">每次提交最多等 90 秒。单条结果不明会记为「待核对」，然后处理下一人。</p>\n      <p id=\"notice\" role=\"status\" aria-live=\"polite\"></p>\n      <p id=\"counts\"></p>\n      <div class=\"actions result-filters\">\n        <label>筛选结果 <select id=\"filter\">\n          <option value=\"all\">全部</option>\n          <option value=\"problem\">需要处理</option>\n          <option value=\"unknown\">待核对</option>\n          <option value=\"added\">已添加</option>\n          <option id=\"existing-option\" value=\"existing\">已是成员</option>\n        </select></label>\n      </div>\n      <div class=\"actions\" id=\"review-actions\" hidden>\n        <button id=\"select-review-page\" type=\"button\">选择本页待核对</button>\n        <button id=\"select-review-all\" type=\"button\">选择全部待核对</button>\n        <button id=\"unselect-review\" type=\"button\">取消选择</button>\n        <button id=\"review-selected\" type=\"button\">批量记录核对结果</button>\n        <span id=\"review-selected-count\" aria-live=\"polite\"></span>\n      </div>\n      <div class=\"table-wrap\" tabindex=\"0\" aria-label=\"成员处理结果\">\n        <table>\n          <thead><tr><th id=\"review-selection-heading\" hidden>选择</th><th>原表行号</th><th>姓名</th><th id=\"id-heading\">证件号码</th><th>状态</th><th>原因或下一步</th></tr></thead>\n          <tbody id=\"results\"></tbody>\n        </table>\n      </div>\n      <div class=\"actions\" id=\"result-pages\" hidden>\n        <button id=\"result-prev\" type=\"button\">上一页</button>\n        <span id=\"result-page\" aria-live=\"polite\"></span>\n        <button id=\"result-next\" type=\"button\">下一页</button>\n        <form id=\"result-jump\" class=\"actions\">\n          <label for=\"result-jump-number\">跳到</label>\n          <input id=\"result-jump-number\" type=\"number\" min=\"1\" step=\"1\" required aria-label=\"页码\">\n          <button type=\"submit\">跳转</button>\n        </form>\n      </div>\n      <p class=\"hint\">修正资料后，可把修正的行单独复制成一批。证件号只在当前会话使用。下载清单包含行号、状态和原因。</p>\n    </section>\n  </main>\n  <dialog id=\"review\">\n    <form method=\"dialog\">\n      <h2>核对官网结果</h2>\n      <p id=\"review-text\"></p>\n      <p id=\"review-hint\">请先在目标团体的正式成员列表核对，再选下面对应的结果。</p>\n      <div class=\"actions\">\n        <button value=\"cancel\" autofocus>取消</button>\n        <button value=\"pending\">确认未添加，重新排队</button>\n        <button id=\"review-unregistered\" value=\"unregistered\">确认未注册，跳过</button>\n        <button id=\"review-invalid-identity\" value=\"invalid-identity\">确认信息有误，跳过</button>\n        <button class=\"primary\" value=\"added\">确认已添加</button>\n      </div>\n    </form>\n  </dialog>\n  <dialog id=\"history-dialog\">\n    <form method=\"dialog\">\n      <h2>清除本地添加历史</h2>\n      <p>清除后，对应名单会从头排队。官网已经添加的成员会保留。需要留档时，请先下载结果清单。</p>\n      <div class=\"actions\">\n        <button value=\"cancel\" autofocus>取消</button>\n        <button id=\"clear-current-history\" value=\"current\">清除本批</button>\n        <button value=\"all\">清除所有成员与岗位添加历史</button>\n      </div>\n    </form>\n  </dialog>\n";
+    content.innerHTML = selectedMode === 'hours' ? "\n<main>\n<header><p class=\"eyebrow\">志愿北京 · 时长录入</p><h1>录入志愿服务时长</h1>\n</header>\n<section class=\"card\"><h2>1. 核对项目与岗位</h2><p id=\"hours-target\">正在读取当前岗位…</p><button id=\"hours-connect\">重新检查</button><p id=\"hours-context-hint\" class=\"hint\">正在自动读取当前活动名称与官网服务日期…</p><p class=\"hint\">从项目任一岗位的「计时 → 时长录入」进入。逐人录入在当前岗位处理；批量审批默认覆盖该项目全部岗位。</p><div class=\"actions\"><button id=\"hours-download-templates\">从官网下载项目全部岗位模板（ZIP）</button><button id=\"hours-export-timing\">批量下载本项目岗位时长表（ZIP）</button></div><p id=\"hours-timing-result\" class=\"hint\" role=\"status\" hidden></p><p id=\"hours-posts-summary\" class=\"hint\"></p><div id=\"hours-posts-list\"></div></section>\n<section class=\"card\"><h2>2. 选择名单、日期与证明</h2>\n<label>录入方式 <select id=\"hours-method\"><option value=\"individual\">逐人录入时长</option><option value=\"batch\">批量导入，提交上级审批</option></select></label>\n<p id=\"hours-method-hint\" class=\"hint\">自动逐人录入，避开已有记录的日期。</p>\n<label id=\"hours-scope-label\" hidden>批量处理范围 <select id=\"hours-scope\"><option value=\"project\">整个项目：上方勾选的全部岗位</option><option value=\"post\">仅当前岗位</option></select></label>\n<label>人员时长清单 <input id=\"hours-file\" type=\"file\" accept=\".xlsx\"></label>\n<label>工作表 <select id=\"hours-sheet\"></select></label>\n<p id=\"hours-file-error\" class=\"input-error\" role=\"alert\" hidden></p>\n<p id=\"hours-analysis\" class=\"hint\" role=\"status\"></p>\n<details><summary>识别列不对？在这里调整</summary><p class=\"hint\">自动跳过顶部总标题；这里显示实际采用的列，不需要修改原文件。只有姓名也可以录入，官网出现重名会暂停该人并提示补充信息。</p><label>姓名列 <select id=\"hours-name-column\"></select></label><label>编号或证件列（选填） <select id=\"hours-identity-column\"></select></label><label>本次拟录入时长列 <select id=\"hours-value-column\"></select></label></details>\n<p class=\"hint\">名单只需「姓名＋拟录入时长」，编号和证件号码选填。项目批量会从全部岗位的官网下载模板匹配系统编号；同一编号在多个岗位只分配一次。</p>\n<p class=\"hint\">支持总时长、拟录入时长、服务时长等表头；支持 2.5、2小时30分、150分钟、02:30 等时长写法。按半小时递增，不自动取整。</p>\n<div class=\"actions\"><label>开始日期 <input id=\"hours-start\" type=\"date\"></label><label>结束日期 <input id=\"hours-end\" type=\"date\"></label>\n<label>分配顺序 <select id=\"hours-order\"><option value=\"desc\">从晚到早</option><option value=\"asc\">从早到晚</option></select></label></div>\n<label>活动名称 <input id=\"hours-activity-name\" type=\"text\" maxlength=\"100\" placeholder=\"自动读取官网活动名称，也可修改\"></label>\n<label>证明图片 <select id=\"hours-proof-mode\"><option value=\"generate\">根据名单自动生成时长汇总单</option><option value=\"upload\">上传已有证明图片</option></select></label>\n<label id=\"hours-proof-upload\" hidden>本批共用证明图片 <input id=\"hours-proof\" type=\"file\" accept=\".png,.jpg,.jpeg\"></label>\n<p class=\"hint\">自动生成的汇总单包含活动、团体、实际服务期间、姓名及拟录入时长。请预览核对；需要已审核证明时可改为上传。每天最多 8 小时，已有记录的日期会避开。</p>\n<label>备注 <textarea id=\"hours-notes\" maxlength=\"600\" rows=\"2\"></textarea></label>\n<div class=\"actions\"><button id=\"hours-notes-reset\" type=\"button\">重新生成备注</button><button id=\"hours-preview\" type=\"button\">预览证明图片</button></div>\n<div id=\"hours-proof-preview\" hidden><p class=\"hint\">本批共用的证明图片：</p><img id=\"hours-proof-image\" alt=\"证明图片预览\"><a id=\"hours-proof-download\" download=\"志愿服务时长汇总单.png\">下载图片</a></div>\n</section>\n<section class=\"card\"><h2>3. 核对后开始</h2><label class=\"check\"><input id=\"hours-confirm\" type=\"checkbox\">我已核对岗位、实际服务日期、总时长和证明图片。</label>\n<p id=\"hours-start-hint\" class=\"hint\" role=\"status\" aria-live=\"polite\"></p>\n<div class=\"actions\"><button id=\"hours-ready-preview\" class=\"primary\" hidden>先预览证明图片</button><button id=\"hours-run\" class=\"primary\" aria-describedby=\"hours-start-hint\">开始或继续录入</button><button id=\"hours-pause\">暂停</button><button id=\"hours-export\">下载明细</button></div>\n<p id=\"hours-status\" role=\"status\" aria-live=\"polite\"></p>\n<div class=\"table-wrap\"><table><thead><tr><th>原表行号</th><th>姓名</th><th>原始时长</th><th>解析后小时数</th><th>已录入</th><th>已提交审批</th><th>待处理</th><th>情况</th></tr></thead><tbody id=\"hours-results\"></tbody></table></div>\n<div id=\"hours-unknown\" class=\"hint\"></div>\n<p class=\"hint\">提交中断时先到官网核对对应日期，再记录核对结果。刷新后重新选择原文件、日期范围和证明图可以恢复进度。</p>\n</section>\n<section class=\"card\"><h2>批量审批如何处理</h2><p>选择「批量导入，提交上级审批」后，默认读取本项目上方勾选的所有岗位，从官网直接下载各岗位完整模板，在全部岗位中匹配人员，再按岗位和日期提交审批。也可以先下载原模板 ZIP 留存，或选择仅当前岗位。</p><p class=\"hint\">姓名对应不同编号时单独留待处理；同一编号参加多个岗位时只计算一份总时长。已有日期记录和待审批记录会避开，未能完整读取历史时停止提交。已提交的申请不会重复报批；结果请在官网「导入记录」查看。</p></section>\n</main>" : "\n  <main>\n    <header>\n      <p id=\"member-tool-version\" class=\"eyebrow\">志愿北京 · 团体管理</p>\n      <h1 id=\"mode-title\">团体成员</h1>\n      <p id=\"mode-description\">核对团体和名单后开始。扩展会逐条填写并提交，最后汇总结果。</p>\n      \n    </header>\n    <section class=\"card\" aria-labelledby=\"target-title\">\n      <h2 id=\"target-title\">1. 核对目标团体</h2>\n      <p id=\"target\" role=\"status\">正在检查官网标签页…</p>\n      <div class=\"actions\">\n        <button id=\"go-site\" type=\"button\">打开官网标签页</button>\n        <button id=\"connect\" type=\"button\">重新检查</button>\n      </div>\n      <p id=\"target-hint\" class=\"hint\">请登录团体账号，打开「志愿者管理 → 我的成员 → 正式成员」，再点击浏览器工具栏里的扩展图标。</p>\n    </section>\n    <section class=\"card\" aria-labelledby=\"roster-title\">\n      <h2 id=\"roster-title\">2. 读取名单</h2>\n      <p id=\"roster-hint\" class=\"hint\">请选择含「姓名」和「证件号码」两列表头的 .xlsx 文件。证件号码列请使用文本格式。</p>\n      <div id=\"site-options\">\n        <label class=\"check\"><input id=\"exclude-hz\" type=\"checkbox\" checked> 跳过杭州四个单位</label>\n        <details><summary>两列名单可另选校区对照表</summary>\n          <p class=\"hint\">选择含姓名、身份证号、学院名称的学籍汇总。仅在本页对照。同一批次只保存需跳过的行号。</p>\n          <input type=\"file\" id=\"site-roster\" accept=\".xlsx\" aria-label=\"校区对照表\">\n        </details>\n        <p class=\"hint\" role=\"status\" id=\"site-result\">按学院识别校区。缺少学院且没有对照表时保留原行。</p>\n      </div>\n      <label for=\"workbook\">名单文件</label>\n      <input type=\"file\" id=\"workbook\" accept=\".xlsx\">\n      <label id=\"sheet-label\" hidden>工作表 <select id=\"sheet\"></select></label>\n      <details>\n        <summary>也可以从 Excel 复制两列</summary>\n        <label id=\"paste-label\" for=\"paste\">粘贴姓名和证件号码</label>\n        <textarea id=\"paste\" rows=\"3\" autocomplete=\"off\" spellcheck=\"false\"></textarea>\n        <button id=\"read-paste\" type=\"button\">读取粘贴内容</button>\n      </details>\n      <p id=\"sheet-hint\" class=\"hint\">要恢复进度，请在同一浏览器重新选择原名单和工作表。</p>\n    </section>\n    <section class=\"card\" aria-labelledby=\"run-title\">\n      <h2 id=\"run-title\">3. 开始处理</h2>\n      <label class=\"check\"><input id=\"confirm\" type=\"checkbox\"> <span id=\"confirm-label\">我已核对目标团体和名单，并已与这些志愿者沟通。</span></label>\n      <div class=\"actions\">\n        <button id=\"start\" class=\"primary\" type=\"button\">开始或继续添加</button>\n        <button id=\"pause\" type=\"button\">暂停</button>\n        <button id=\"retry\" type=\"button\">重跑官网拒绝项</button>\n        <button id=\"download\" type=\"button\">下载结果清单</button>\n        <button id=\"clear-history\" type=\"button\">清除历史</button>\n      </div>\n      <p id=\"queue-hint\" class=\"hint\">每次提交最多等 90 秒。单条结果不明会记为「待核对」，然后处理下一人。</p>\n      <p id=\"notice\" role=\"status\" aria-live=\"polite\"></p>\n      <p id=\"counts\"></p>\n      <div class=\"actions result-filters\">\n        <label>筛选结果 <select id=\"filter\">\n          <option value=\"all\">全部</option>\n          <option value=\"problem\">需要处理</option>\n          <option value=\"unknown\">待核对</option>\n          <option value=\"added\">已添加</option>\n          <option id=\"existing-option\" value=\"existing\">已是成员</option>\n        </select></label>\n      </div>\n      <div class=\"actions\" id=\"review-actions\" hidden>\n        <button id=\"select-review-page\" type=\"button\">选择本页待核对</button>\n        <button id=\"select-review-all\" type=\"button\">选择全部待核对</button>\n        <button id=\"unselect-review\" type=\"button\">取消选择</button>\n        <button id=\"review-selected\" type=\"button\">批量记录核对结果</button>\n        <span id=\"review-selected-count\" aria-live=\"polite\"></span>\n      </div>\n      <div class=\"table-wrap\" tabindex=\"0\" aria-label=\"成员处理结果\">\n        <table>\n          <thead><tr><th id=\"review-selection-heading\" hidden>选择</th><th>原表行号</th><th>姓名</th><th id=\"id-heading\">证件号码</th><th>状态</th><th>原因或下一步</th></tr></thead>\n          <tbody id=\"results\"></tbody>\n        </table>\n      </div>\n      <div class=\"actions\" id=\"result-pages\" hidden>\n        <button id=\"result-prev\" type=\"button\">上一页</button>\n        <span id=\"result-page\" aria-live=\"polite\"></span>\n        <button id=\"result-next\" type=\"button\">下一页</button>\n        <form id=\"result-jump\" class=\"actions\">\n          <label for=\"result-jump-number\">跳到</label>\n          <input id=\"result-jump-number\" type=\"number\" min=\"1\" step=\"1\" required aria-label=\"页码\">\n          <button type=\"submit\">跳转</button>\n        </form>\n      </div>\n      <p class=\"hint\">修正资料后，可把修正的行单独复制成一批。证件号只在当前会话使用。下载清单包含行号、状态和原因。</p>\n    </section>\n  </main>\n  <dialog id=\"review\">\n    <form method=\"dialog\">\n      <h2>核对官网结果</h2>\n      <p id=\"review-text\"></p>\n      <p id=\"review-hint\">请先在目标团体的正式成员列表核对，再选下面对应的结果。</p>\n      <div class=\"actions\">\n        <button value=\"cancel\" autofocus>取消</button>\n        <button value=\"pending\">确认未添加，重新排队</button>\n        <button id=\"review-unregistered\" value=\"unregistered\">确认未注册，跳过</button>\n        <button id=\"review-invalid-identity\" value=\"invalid-identity\">确认信息有误，跳过</button>\n        <button class=\"primary\" value=\"added\">确认已添加</button>\n      </div>\n    </form>\n  </dialog>\n  <dialog id=\"history-dialog\">\n    <form method=\"dialog\">\n      <h2>清除本地添加历史</h2>\n      <p>清除后，对应名单会从头排队。官网已经添加的成员会保留。需要留档时，请先下载结果清单。</p>\n      <div class=\"actions\">\n        <button value=\"cancel\" autofocus>取消</button>\n        <button id=\"clear-current-history\" value=\"current\">清除本批</button>\n        <button value=\"all\">清除所有成员与岗位添加历史</button>\n      </div>\n    </form>\n  </dialog>\n";
     root.append(style.cloneNode(true), content);
     outlet.append(element);
     const pane = {element, root, busy: false};
@@ -8314,6 +8341,30 @@ const scope = target => target?.id && (forActivity
 const problemStates = new Set(['unknown', 'invalid', 'rejected']);
 let target = null;
 let source = null;
+let siteLookup=new Map();
+get('site-options').hidden=forActivity;
+const siteKey=r=>r.name.trim()+'\0'+r.cert;
+async function scopeMembers(raw,key){
+  if(forActivity)return raw;
+  // Persist only original worksheet row numbers, tied to the group, file digest and sheet.
+  const cacheKey=key && key+':campus-v1';
+  const saved=cacheKey&&!siteLookup.size?(await environment.storage.get(cacheKey))[cacheKey]:null;
+  const skipped=new Set(saved?.rows||[]);
+  let missing=0;
+  const filtered=raw.filter(row=>{
+    const college=siteLookup.get(siteKey(row))||row.school;
+    if(!college)missing++;
+    if(college&&!studentSiteMatches(college,'bj'))skipped.add(row.row);
+    return !get('exclude-hz').checked || !skipped.has(row.row);
+  });
+  if(saved)missing=saved.missing;
+  if(cacheKey&&siteLookup.size)await environment.storage.set({[cacheKey]:{rows:[...skipped],missing}});
+  get('site-result').textContent=(siteLookup.size?'已载入校区对照表。':saved?'已恢复本批校区筛选。':'')+
+    (get('exclude-hz').checked?'跳过杭州 '+(raw.length-filtered.length)+' 人，保留 '+filtered.length+' 人。'+
+    (missing?'其中 '+missing+' 人缺学院信息，未排除。':''):'本批保留所有校区。');
+  if(!filtered.length)throw Error('名单全部属于杭州四个单位，无需提交。');
+  return filtered;
+}
 let batch = null;
 let running = false;
 let loading = false;
@@ -8401,7 +8452,7 @@ function render() {
   get('pause').disabled = !running || pause;
   get('download').disabled = locked || !rows.length;
   get('clear-history').disabled = locked;
-  for (const id of ['workbook', 'sheet', 'paste', 'read-paste', 'confirm', 'connect']) get(id).disabled = locked;
+  for (const id of ['site-roster','exclude-hz','workbook', 'sheet', 'paste', 'read-paste', 'confirm', 'connect']) get(id).disabled = locked;
   get('counts').textContent = rows.length
     ? ['共 ' + rows.length + ' 条', ...Object.entries(labels)
       .filter(([key]) => counts[key]).map(([key, label]) => label + ' ' + counts[key])].join(' · ')
@@ -8503,13 +8554,14 @@ async function loadBatch() {
   resultPage = 0;
   get('confirm').checked = false;
   if (!source) return;
-  const rows = source.sheets ? source.sheets[Number(get('sheet').value)].read() : source.rows;
+  const sheet=source.sheets?.[Number(get('sheet').value)];
+  const key=target?await batchKey(scope(target),sheet?.name||'',source.bytes):null;
+  const rows=await scopeMembers(sheet?sheet.read():source.rows,key);
   if (!target) {
     batch = {rows, job: recoverJob()};
     notice('名单已读取。请先连接官网对应页面，再核对目标。');
     return;
   }
-  const key = await batchKey(scope(target), source.sheets ? source.sheets[Number(get('sheet').value)].name : '', source.bytes);
   await withJob(key, job => { batch = {key, rows, job}; });
   notice(batch.rows.some(row => rowState(batch.job, row).status !== 'pending')
     ? '已读入名单。请检查预览里的异常与历史进度。' : '名单已读取，请核对后开始。');
@@ -8535,6 +8587,27 @@ get('connect').addEventListener('click', () => load(async () => {
   await loadBatch();
 }, {clearOnError: true}));
 get('go-site').addEventListener('click', () => environment.openTarget(sitePage));
+get('exclude-hz').addEventListener('change',()=>load(loadBatch,{clearOnError:true}));
+get('site-roster').addEventListener('change',()=>load(async()=>{
+  const file=get('site-roster').files[0];
+  siteLookup=new Map();
+  get('site-result').textContent='未载入校区对照表。';
+  if(file){
+    if(file.size>16*1024*1024)throw Error('校区对照表应小于 16 MB。');
+    const sheets=await readSheets(await file.arrayBuffer(),environment.ExcelJS||globalThis.ExcelJS,'member');
+    const index=new Map();
+    for(const sheet of sheets)for(const r of sheet.read()){
+      if(!r.school||!r.cert||!r.name)continue;
+      const key=siteKey(r);
+      if(index.has(key)&&index.get(key)!==r.school)throw Error('对照表中同一人的学院不一致，请先核对。');
+      index.set(key,r.school);
+    }
+    if(!index.size)throw Error('请提供含姓名、证件号码和学院名称的校区对照表。');
+    siteLookup=index;
+    get('site-result').textContent='已载入校区对照表，请选择待处理名单。';
+  }
+  await loadBatch();
+},{clearOnError:true}));
 get('workbook').addEventListener('change', () => load(async () => {
   source = null;
   get('sheet-label').hidden = true;

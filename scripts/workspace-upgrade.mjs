@@ -57,7 +57,7 @@ export async function applyWorkspaceUpgrade(root,template,app){
  for(const name of ['index.html','league.css','league.js','model.mjs','data.json'])await fs.copyFile(path.join(root,'features/league',name),path.join(root,'public/league',name));
  const studentTarget=path.join(root,'public/students');
  await fs.mkdir(studentTarget,{recursive:true});
- for(const name of ['index.html','styles.css','directory-ui.css','app.mjs','model.mjs','directory-model.mjs','private-directory.mjs','roster.json','graduate-profiles.json','volunteer-status.json']){
+ for(const name of ['index.html','styles.css','site-scope.mjs','directory-ui.css','app.mjs','model.mjs','directory-model.mjs','private-directory.mjs','roster.json','graduate-profiles.json','volunteer-status.json']){
   await fs.copyFile(path.join(root,'features/students',name),path.join(studentTarget,name));
  }
  const roster=JSON.parse(await fs.readFile(path.join(root,'features/students/roster.json'),'utf8'));

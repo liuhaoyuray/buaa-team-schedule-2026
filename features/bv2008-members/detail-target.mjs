@@ -119,7 +119,7 @@ export async function readDetailTargetSheets(buffer, ExcelJS, Zip) {
       const columns = columnsAt(sheet,header);
       if (!columns.name && !columns.volunteerId) continue;
       const schoolColumn = Array.from({length:sheet.getRow(header).cellCount},(_,index)=>index+1)
-        .find(column=>/^(?:学院|所在学院|学院名称|院系|院系名称|系别)$/.test(detailNameKey(scalar(sheet.getCell(header,column).value))));
+        .find(column=>/^(?:学院|所在学院|学院名称|学院[／\/]书院|院系|院系名称|系别)$/.test(detailNameKey(scalar(sheet.getCell(header,column).value))));
       const score = (columns.name ? 2 : 0) + (columns.volunteerId ? 2 : 0) +
         Number(Boolean(columns.student)) + Number(Boolean(columns.phone)) + Number(Boolean(schoolColumn));
       if (!best || best.score<score) best = {header,columns,schoolColumn,score};

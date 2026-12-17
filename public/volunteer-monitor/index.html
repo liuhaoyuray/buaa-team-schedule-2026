@@ -8,8 +8,8 @@
   <title>北航志愿服务数据中心</title>
   <link rel="stylesheet" href="../students/directory-ui.css">
   <link rel="icon" href="brand-buaa.png" type="image/png">
-  <link rel="stylesheet" href="monitor.css?v=22">
-  <script type="module" src="app.mjs?v=27"></script>
+  <link rel="stylesheet" href="monitor.css?v=23">
+  <script type="module" src="app.mjs?v=28"></script>
 <!--GLASS-START--><link rel="stylesheet" href="../theme/fonts/workspace-fonts-v2.css"><link rel="stylesheet" href="../theme/workspace-glass.css?v=6"><!--GLASS-END--></head>
 <body class="monitor-page">
   <main>
@@ -34,8 +34,9 @@
   <div id="vm-content" hidden>
   <div class="vm-loading vm-query" id="vm-busy" role="status" hidden><span id="vm-busy-label"></span><progress aria-label="读取结果"></progress><button type="button" id="vm-retry" hidden>重试</button></div>
   <section class="card campus-surface vm-controls" aria-label="统计条件">
-    <div id="vm-source" class="vm-source workspace-lens-host"><div><h2>全校志愿时长总览</h2><p id="vm-status" class="muted" role="status">正在读取已发布数据…</p></div></div>
-    <dl id="vm-overview" class="vm-summary vm-overview" aria-label="全校在校生累计统计">
+    <div class="vm-site-bar"><label>学生校区 <select class="campus-field" id="vm-site"><option value="bj">北京（不含杭州）</option><option value="hz">杭州</option><option value="all">全部校区</option></select></label><span class="muted" id="vm-site-hint"></span></div>
+    <div id="vm-source" class="vm-source workspace-lens-host"><div><h2 id="vm-site-heading">志愿时长总览</h2><p id="vm-status" class="muted" role="status">正在读取已发布数据…</p></div></div>
+    <dl id="vm-overview" class="vm-summary vm-overview" aria-label="所选校区在校生累计统计">
       <div><dt>在校学生总数</dt><dd id="vm-total-students">—</dd></div>
       <div><dt>成功检索人数</dt><dd id="vm-retrieved-students">—</dd><p>已匹配编号＋已确认未注册</p></div>
       <div><dt>已确认注册志愿者</dt><dd id="vm-registered-students">—</dd></div>
@@ -164,7 +165,7 @@
       </div>
       <p class="muted vm-annual-note" id="vm-annual-benchmark"></p>
       <div class="vm-table campus-table" tabindex="0" aria-label="学院和书院统计">
-        <table><thead><tr><th scope="col" class="campus-name-column">单位</th><th>参与率</th><th>与全校参与率之差</th><th>参与人数</th><th>在校生</th><th>总时长</th><th>全体生均</th><th>参与者人均</th><th>持续参与比例</th><th>立项活动</th><th>已注册</th><th>明细覆盖率</th></tr></thead>
+        <table><thead><tr><th scope="col" class="campus-name-column">单位</th><th>参与率</th><th>与所选范围参与率之差</th><th>参与人数</th><th>在校生</th><th>总时长</th><th>全体生均</th><th>参与者人均</th><th>持续参与比例</th><th>立项活动</th><th>已注册</th><th>明细覆盖率</th></tr></thead>
           <tbody id="vm-annual-rows"></tbody></table>
       </div>
     </section>

@@ -1,4 +1,5 @@
-import {setupCup} from './cup.mjs?v=1';
+import {studentSiteMatches,siteLabel} from '../students/site-scope.mjs?v=1';
+import {setupCup} from './cup.mjs?v=2';
 import {readMonitorData} from './access.mjs?v=2';
 import {annualEvents,annualFile,emptyAnnualActivity,projectUnit,hasYearRoster} from './annual-model.mjs?v=4';
 
@@ -39,7 +40,7 @@ function combine(rows) {
   return totals;
 }
 
-export function setupAnnualDashboard(panel,key,defaultYear,readProjects,openProject) {
+export function setupAnnualDashboard(panel,key,defaultYear,readProjects,openProject,site) {
   const get = selector=>panel.querySelector('#vm-annual-'+selector);
   const year = get('year'), kind = get('kind'), unit = get('unit'), order = get('order');
   const status = get('status'), retry = get('retry');
@@ -55,9 +56,11 @@ export function setupAnnualDashboard(panel,key,defaultYear,readProjects,openProj
   const noActivity = emptyAnnualActivity();
   let payload, signature, request, interval, selectedMonth;
 
+  const scopedUnits=()=>payload.units.filter(u=>studentSiteMatches(u.name,site.value));
+  const siteName=()=>siteLabel(site.value);
   function updateUnits() {
     const selected = unit.value;
-    unit.replaceChildren(new Option('全部', ''),...payload.units.filter(row=>!kind.value || row.kind===kind.value)
+    unit.replaceChildren(new Option('全部', ''),...(host?payload.units:scopedUnits()).filter(row=>!kind.value || row.kind===kind.value)
       .map(row=>new Option(unitLabel(row),row.id)));
     if ([...unit.options].some(option=>option.value===selected)) unit.value = selected;
   }
@@ -106,7 +109,7 @@ export function setupAnnualDashboard(panel,key,defaultYear,readProjects,openProj
     const mean=ratio(school.people,school.count);
     const share=ratio(total.people,total.count);
     const rank=rows.filter(r=>ratio(r.people,r.count)>share).length+1;
-    get('benchmark').textContent='全校参与率 '+pc(school.people,school.count)+(unit.value?'　与全校相差 '+pt(share-mean)+'　参与率排名 '+rank+' / '+rows.length:'　点击单位名称查看该单位数据。');
+    get('benchmark').textContent=siteName()+'参与率 '+pc(school.people,school.count)+(unit.value?'　与'+siteName()+'相差 '+pt(share-mean)+'　参与率排名 '+rank+' / '+rows.length:'　点击单位名称查看该单位数据。');
     get('rows').replaceChildren(...rows.map(row=>{
       const tr=element('tr');
       if(row.id===unit.value)tr.setAttribute('aria-current','true');
@@ -237,7 +240,7 @@ export function setupAnnualDashboard(panel,key,defaultYear,readProjects,openProj
       if(seq!==cupVersion||!cup)return;
       if(!list.length)throw Error();
       if(!cupView)cupView=setupCup(panel,openProject);
-      cupView(payload,list);
+      cupView(payload,list,site.value);
     }catch{
       if(seq!==cupVersion)return;
       cache.delete('2026');cupView=null;
@@ -254,17 +257,17 @@ export function setupAnnualDashboard(panel,key,defaultYear,readProjects,openProj
     const yearData=payload.years[y]||{};
     const current=hasYearRoster(payload,y);
     const cohort=payload.schoolDate?.slice(0,4)||'当前';
-    const all=payload.units.map(u=>{
+    const all=(host?payload.units:scopedUnits()).map(u=>{
       const now=yearData[u.id]||noActivity;
       return {...u,...now,projects:payload.hosts?.[y]?.[u.id]?.count||0};
     });
     const rows=all.filter(r=>!kind.value||r.kind===kind.value);
     const scope=unit.value?rows.filter(r=>r.id===unit.value):rows;
-    const area=unit.value?scope[0]?.name:kind.value||'全校';
+    const area=unit.value?scope[0]?.name:kind.value||(host?'全校':siteName());
     get('title').textContent=host?area+' · '+y+' 年服务期内的项目':
       current?area+' · '+y+' 年志愿服务':cohort+' 年在校生 · '+y+' 年服务记录回看';
-    get('scope-note').hidden=current;
-    get('scope-note').textContent=current?'':(host?'项目按服务期列出，关联人次和时长仅覆盖 '+cohort+' 年在校名录中的学生。':
+    get('scope-note').hidden=current&&!host;
+    get('scope-note').textContent=current?'项目台账按立项单位汇总，参与数据含全部校区，不受学生校区筛选影响。':(host?'项目按服务期列出，关联人次和时长仅覆盖 '+cohort+' 年在校名录中的学生。':
       '仅回看 '+payload.schoolDate+' 在校名录中学生的服务记录。学院和书院按名录中的现归属筛选。')+
       '缺少 '+y+' 年学籍，不能代表当年全校或各院学生的参与情况。';
     get('unit-label').textContent=host?'立项归属':current?'学院／书院':'现所属学院／书院';
@@ -367,8 +370,8 @@ export function setupAnnualDashboard(panel,key,defaultYear,readProjects,openProj
     render();
   });
   get('measure').onchange=()=>{selectedMonth=undefined;draw();};
-  get('participate').onclick=()=>{host=false;render();};
-  get('host').onclick=()=>{host=true;render();};
+  get('participate').onclick=()=>{host=false;updateUnits();render();};
+  get('host').onclick=()=>{host=true;updateUnits();render();};
   get('alltime').onclick=()=>{allTime=!allTime;void loadProjects();};
   get('project-filter').oninput=filterProjects;
   get('prev').onclick=()=>{projectPage--;drawPage();};
@@ -376,6 +379,12 @@ export function setupAnnualDashboard(panel,key,defaultYear,readProjects,openProj
   get('jump').onsubmit=e=>{e.preventDefault();projectPage=get('page').valueAsNumber-1;drawPage();};
   retry.addEventListener('click',refresh);
   return {
+    siteChanged(){
+      if(!payload)return;
+      selectedMonth=undefined;
+      updateUnits();
+      if(interval)render();
+    },
     open(asCup=false) {
       const changed=cup!==asCup;
       cup=asCup;

@@ -1,6 +1,7 @@
 import {reviewMatch,resolveFinding} from './review-model.mjs?v=3';
 import {activityResolver,onCampus,linkReason,linkGrade} from './activity-scope.mjs?v=3';
-import {dashboardClient} from './server-client.mjs?v=5';
+import {dashboardClient} from './server-client.mjs?v=6';
+import {studentSiteMatches,siteLabel} from '../students/site-scope.mjs?v=1';
 import {chinaDate, dayKey, sharedRecord, recordRange, defaultMonitorLimits, ageFromSchoolBirthDate} from './shared-model.mjs?v=4';
 import {decryptMonitorData, monitorDataBytes, monitorDataKey, readMonitorData} from './access.mjs?v=2';
 import {readMonitorStudentBlock, recordBlockKey} from './record-files.mjs?v=1';
@@ -569,8 +570,9 @@ function init(root) {
     const college = get('college').value;
     const stage = directory && get('stage').value;
     const grade = directory && get('grade').value;
-    if (!q && !college && !stage && !grade) return null;
-    return (member,label) => (!college || member.student.college===college) &&
+    const site=get('site').value;
+    if (site==='all' && !q && !college && !stage && !grade) return null;
+    return (member,label) => studentSiteMatches(member.student.college,site) && (!college || member.student.college===college) &&
       (!stage || member.profile.stage===stage) && (!grade || String(member.profile.year)===grade) &&
       (!q || [member.name,member.student.id,member.student.college,departmentText(member.profile.code),member.volunteerLabel,member.profile.major,label]
         .some(text=>String(text ?? '').normalize('NFKC').toLowerCase().includes(q)));
@@ -596,8 +598,8 @@ function init(root) {
       if (annualController) annualController.open(view==='cup');
       else if (!annualModule && accessKey) {
         get('annual-status').textContent = '正在读取年度汇总…';
-        annualModule = import('./annual.mjs?v=7').then(({setupAnnualDashboard})=>{
-          annualController = setupAnnualDashboard(get('annual'),service?()=>service.post('annual'):accessKey,yearNow,annualProjectsFor,showProject);
+        annualModule = import('./annual.mjs?v=8').then(({setupAnnualDashboard})=>{
+          annualController = setupAnnualDashboard(get('annual'),service?()=>service.post('annual'):accessKey,yearNow,annualProjectsFor,showProject,get('site'));
           if (view==='annual'||view==='cup') annualController.open(view==='cup');
         }).catch(()=>{
           annualModule = null;
@@ -636,14 +638,14 @@ function init(root) {
     }
     if(!directory){
       const college=get('college').value;
-      const filtered=focused||!!college||!!get('search').value.trim();
+      const filtered=get('site').value!=='all'||focused||!!college||!!get('search').value.trim();
       if(period&&items.length&&(service?result.snapshot:staticCatalog)){
         reviewSet={items,total:result?.total??items.length,snapshot:result?.snapshot,
-          query:result?.query||{view,limits:{...limits},college,...scope,...range,q:get('search').value.trim()}};
+          query:result?.query||{site:get('site').value,view,limits:{...limits},college,...scope,...range,q:get('search').value.trim()}};
         enableDownloads();
       }
       if(!service&&catalogError)get('export-status').textContent='台账未加载，归属筛选和导出暂不可用。点击清除归属筛选重试。';
-      const labels=filtered?[(college||'搜索结果')+' · 涉及学生',view==='activity'?'活动异常记录':'单日异常记录','合计超出（小时）']:
+      const labels=filtered?[(college||(get('search').value.trim()?'搜索结果':siteLabel(get('site').value)))+' · 涉及学生',view==='activity'?'活动异常记录':'单日异常记录','合计超出（小时）']:
         ['全校 · 有记录人数','活动超阈值记录','单日超阈值记录'];
       const values=!period?[]:filtered?[
         result?.filtered?.people??new Set(items.map(r=>r.uid)).size,result?.total??items.length,
@@ -789,8 +791,20 @@ function init(root) {
       stages:[...new Set(students.map(row=>row.profile.stage))],
       grades:[...new Set(students.map(row=>row.profile.year))].sort((a,b)=>b-a)},registration);
   }
-  function configure(source,registration,result) {
-    const {summary,colleges,stages,grades}=source;
+  let overviewSource,hasRegistration;
+  function updateSite(){
+    const site=get('site').value;
+    const summary=site==='all'?overviewSource.summary:overviewSource.sites?.[site] ||
+      (!service && summarizeMonitorStudents(students.filter(r=>studentSiteMatches(r.student.college,site))));
+    if(!summary)throw Error('服务器尚未更新校区统计');
+    const registration=hasRegistration;
+    get('site-heading').textContent=siteLabel(site)+'志愿时长总览';
+    get('site-hint').textContent=site==='bj'?'按学院划分，已排除杭州 '+format.format(overviewSource.summary.total-summary.total)+' 人':
+      site==='hz'?'仅显示杭州四个单位的志愿北京记录':'含杭州四个单位，仅统计志愿北京记录';
+    for(const opt of get('college').options){
+      opt.hidden=!!opt.value&&!studentSiteMatches(opt.value,site);
+      if(opt.hidden&&opt.selected)get('college').value='';
+    }
     get('total-students').textContent = format.format(summary.total);
     get('retrieved-students').textContent = registration ? format.format(summary.registered+summary.unregistered) : '—';
     get('registered-students').textContent = registration ? format.format(summary.registered) : '—';
@@ -798,6 +812,10 @@ function init(root) {
     get('total-hours').textContent = format.format(summary.hours);
     get('average-hours').textContent = summary.average===null ? '—' : averageFormat.format(summary.average);
     get('average-basis').textContent = summary.collected ? '按已采集明细的 '+format.format(summary.collected)+' 人计算' : '按已采集明细人数计算';
+  }
+  function configure(source,registration,result) {
+    overviewSource=source;hasRegistration=registration;
+    const {colleges,stages,grades}=source;
     const years = new Set([yearNow,...source.years]);
     get('year').replaceChildren(...[...years].sort((a,b)=>b-a).map(year=>new Option(year+' 年',String(year))),
       new Option('自定义区间','custom'));
@@ -805,6 +823,7 @@ function init(root) {
     for (const [college,code] of colleges) get('college').add(new Option([code,college].filter(Boolean).join(' · '),college));
     for (const stage of stages) get('stage').add(new Option(stage,stage));
     for (const year of grades) get('grade').add(new Option(year+'级',year));
+    updateSite();
     const stamps = [
       ['时长更新于',time(source.capturedAt),source.capturedAt],
       ['在校名录',source.rosterDate,source.rosterDate],
@@ -821,6 +840,9 @@ function init(root) {
     if(['annual','cup','day','activity'].includes(route))root.querySelector('[data-vm-tab="'+route+'"]').click();
   }
 
+  get('site').addEventListener('change',()=>{
+    page=0;updateSite();annualController?.siteChanged();render();
+  });
   get('year').append(new Option(yearNow+' 年',String(yearNow)),new Option('自定义区间','custom'));
   setYear(yearNow);
   get('limits').addEventListener('submit',event=>{

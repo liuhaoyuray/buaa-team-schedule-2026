@@ -616,6 +616,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     buttons.publish.disabled = active || !done || matchRequired;
     buttons.review.disabled = active || !pageReady || !run?.members.length || matchRequired;
     buttons.new.disabled = active || !pageReady || !run?.members.length || matchRequired || done !== run.members.length;
+    field('skip-hz').disabled=active||!selectedFile;
     field('file').disabled = field('sheet').disabled = field('mode').disabled = active;
     field('auto-publish').disabled = active;
     for (const el of panel.querySelectorAll('[data-target-only]')) el.hidden = !target;
@@ -663,11 +664,21 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     return {run,done};
   }
 
+  function scopedTargets(){
+    const rows=selectedFile.sheets[Number(field('sheet').value)].read();
+    const skip=field('skip-hz').checked;
+    const targets=skip?rows.filter(row=>studentSiteMatches(row.school,'bj')):rows;
+    const missing=rows.filter(r=>!r.school).length;
+    field('site-hint').textContent='保留 '+targets.length+' 人，跳过杭州 '+(rows.length-targets.length)+' 人。'+
+      (skip&&missing?missing+' 人缺学院，未排除。':'');
+    return targets;
+  }
   async function prepareTarget(site) {
     let draft = await getState(targetDraftKey);
     if (selectedFile && (targetFileChanged || !draft && !(await getState(targetSourceKey)))) {
       const sheet = selectedFile.sheets[Number(field('sheet').value)];
-      const targets = sheet.read();
+      const targets = scopedTargets();
+      if(!targets.length)throw Error('名单全部属于杭州四个单位，无需采集。');
       if (draft?.id) await clearCheckpoint(lookupCheckpoint(draft));
       draft = {groupId:site.groupId,inputName:selectedFile.name,sheet:sheet.name,targets};
       targetFileChanged = false;
@@ -1174,6 +1185,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
     field('publish-next').hidden = true;
     outputStatus('');
     selectedFile = null;
+    field('site-hint').textContent='';
     field('sheet-label').hidden = true;
     targetFileChanged = Boolean(field('file').files[0]);
     const file = field('file').files[0];
@@ -1186,6 +1198,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
       selectedFile = {name:file.name,sheets};
       field('sheet').replaceChildren(...sheets.map((sheet,index)=>new Option(sheet.name,String(index))));
       field('sheet-label').hidden = sheets.length < 2;
+      scopedTargets();
       status('已读取目标名单。');
       await info();
     } catch (error) {
@@ -1196,7 +1209,7 @@ function createVolunteerDetailSync(JSZip, canAutoSync) {
       }
     }
   });
-  field('sheet').addEventListener('change',()=>{targetFileChanged=true;void info().catch(error=>status(error.message));});
+  for(const input of ['sheet','skip-hz'])field(input).addEventListener('change',()=>{if(!selectedFile)return;targetFileChanged=true;scopedTargets();void info().catch(error=>status(error.message));});
   buttons['download-roster'].addEventListener('click',()=>locked(async ()=>{
     rosterStatus('正在读取官网已完成的导出任务…');
     await downloadOfficialRoster(await siteApi());

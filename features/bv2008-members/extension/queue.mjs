@@ -29,7 +29,7 @@ export function checkPerson(nameValue, certValue) {
 export function prepareRows(values, mode = 'member') {
   const seen = new Set();
   const rows = [];
-  for (const [row, name, cert, number] of values) {
+  for (const [row, name, cert, number, school] of values) {
     if (!tidy(name) && !tidy(cert) && !tidy(number)) continue;
     if (mode === 'activity' && rows.length >= maxActivityRows) throw Error('一批最多 500 条，请按名单拆分后处理。');
     const useNumber = mode === 'activity' && !!tidy(number);
@@ -39,7 +39,7 @@ export function prepareRows(values, mode = 'member') {
     if (!person.issue && seen.has(key)) person.issue = useNumber
       ? '名单中已有相同志愿者编号' : '名单中已有相同证件号码';
     if (!person.issue) seen.add(key);
-    rows.push({row, ...person, identifier});
+    rows.push({row, ...person, identifier,...(tidy(school)?{school:tidy(school)}:{})});
   }
   if (!rows.length) throw Error('没有读到人员。');
   return rows;
@@ -59,6 +59,7 @@ function checkNumber(nameValue, numberValue) {
   return {name, cert, issue};
 }
 
+const unitHeader = label=>/^(学院|所在学院|学院名称|学院[／/]书院|院系|院系名称|系别)$/.test(tidy(label));
 export function readPaste(value, mode = 'member') {
   if (mode === 'activity' && value.length > 200000) throw Error('粘贴内容过大，请拆成多批。');
   const rows = value.replace(/^\uFEFF/, '').split(/\r?\n/).map(line => line.split('\t'));
@@ -76,18 +77,22 @@ export function readPaste(value, mode = 'member') {
     }
     [name, cert] = [0, 1];
   }
+  const school=hasHeader&&mode==='member'?header.findIndex(unitHeader):-1;
   return prepareRows(rows.slice(first + Number(hasHeader))
-    .map((cells, index) => [first + Number(hasHeader) + index + 1, cells[name], cells[cert], cells[number]]), mode);
+    .map((cells, index) => [first + Number(hasHeader) + index + 1, cells[name], cells[cert], cells[number], cells[school]]), mode);
 }
 
 export async function readSheets(buffer, ExcelJS, mode = 'member') {
-  const workbook = await loadWorkbook(buffer, ExcelJS);
+  const workbook = typeof loadDetailWorkbook==='function' && typeof JSZip!=='undefined'
+    ? await loadDetailWorkbook(buffer,ExcelJS,JSZip) : await loadWorkbook(buffer, ExcelJS);
   const sheets = [];
   for (const sheet of workbook.worksheets) {
     if (sheet.state !== 'visible') continue;
     for (let row = 1; row <= Math.min(sheet.rowCount, 30); row++) {
       const columns = columnsAt(sheet, row);
       if (!columns.name || !(columns.card || (mode === 'activity' && columns.volunteerId))) continue;
+      const unit=mode==='member' && Array.from({length:sheet.getRow(row).cellCount},(_,i)=>i+1)
+        .find(c=>unitHeader(scalar(sheet.getCell(row,c).value)));
       sheets.push({
         name: sheet.name,
         read: () => {
@@ -95,7 +100,7 @@ export async function readSheets(buffer, ExcelJS, mode = 'member') {
           for (let index = row + 1; index <= sheet.rowCount; index++) {
             const read = column => column ? scalar(sheet.getCell(index, column).value) : '';
             values.push([index, read(columns.name), read(columns.card),
-              mode === 'activity' ? read(columns.volunteerId) : '']);
+              mode === 'activity' ? read(columns.volunteerId) : '',read(unit)]);
           }
           return prepareRows(values, mode);
         },

@@ -47,7 +47,7 @@ export function dashboardClient(get) {
   function query(view,page,limits,onReady,delayed=false){
     cancel();
     const seq=sequence;
-    const data={q:get('search').value,view,limits,page,size:Number(get('page-size').value),
+    const data={site:get('site').value,q:get('search').value,view,limits,page,size:Number(get('page-size').value),
       college:get('college').value,stage:get('stage').value,grade:get('grade').value,
       start:get('start').value,end:get('end').value};
     if(view==='activity'||view==='day'){
@@ -80,7 +80,7 @@ export function dashboardClient(get) {
     debounce=setTimeout(begin,delayed?280:0);
   }
   return {post,query,cancel,async login(password,size){
-    const result=await post('login',{password,size});
+    const result=await post('login',{password,size,site:get('site').value});
     token=result.token;
     return result;
   }};

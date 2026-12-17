@@ -2,7 +2,8 @@ import {compareDirectoryStudents, departmentText, matchesStudentPrivate, querySt
 import {createPrivateDirectory,privateStudentFields,privateStudentLabels} from './private-directory.mjs?v=2';
 
 const $ = id => document.getElementById(id);
-const selectorIds = ['query','unit','stage','year','major','sex','mode','source','discipline','degreeType','training','programYears','admissionMonth'];
+import {studentSiteMatches} from './site-scope.mjs?v=1';
+const selectorIds = ['query','site','unit','stage','year','major','sex','mode','source','discipline','degreeType','training','programYears','admissionMonth'];
 const numberFormat = new Intl.NumberFormat('zh-CN');
 const privateDirectory = createPrivateDirectory(import.meta.url);
 const graduateLabels = [
@@ -153,7 +154,7 @@ async function refreshQuery(targetPage = 1) {
   try {
     const rows = await readScope(filters.source);
     if (revision!==queryRevision) return;
-    candidates = queryStudentIndex(rows,filters);
+    candidates = queryStudentIndex(rows,filters).filter(r=>studentSiteMatches(r.college,filters.site));
   } catch {
     if (revision!==queryRevision) return;
     table.removeAttribute('aria-busy');
@@ -191,9 +192,16 @@ async function refreshQuery(targetPage = 1) {
   renderPage({resetScroll:true});
 }
 
+function updateSiteUnits(){
+  for(const opt of $('unit').options){
+    opt.hidden=!!opt.value && !studentSiteMatches(opt.textContent,$('site').value);
+    if(opt.hidden && opt.selected)$('unit').value='';
+  }
+}
 function clearFilters() {
   for (const id of selectorIds) $(id).value = '';
   $('source').value = 'current';
+  updateSiteUnits();
   $('private-query').value = $('birth-month').value = '';
 }
 
@@ -311,6 +319,7 @@ function queueQuery() {
 }
 for (const id of ['query','private-query']) $(id).addEventListener('input',queueQuery);
 for (const id of [...selectorIds.slice(1),'birth-month']) $(id).addEventListener('change',()=>{
+  if(id==='site')updateSiteUnits();
   clearTimeout(searchTimer);
   void refreshQuery();
 });

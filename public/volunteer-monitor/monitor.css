@@ -348,3 +348,8 @@
  #volunteer-monitorView #vm-inspect[open]{overflow:auto;display:block}
  #vm-inspect-list{overflow:visible}
 }
+
+#volunteer-monitorView .vm-site-bar{display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;margin-bottom:12px;font-size:14px}
+#volunteer-monitorView .vm-site-bar label{display:flex;align-items:center;gap:10px;font-weight:600}
+#volunteer-monitorView .vm-site-bar select{min-height:40px;max-width:100%;padding:6px 28px 6px 12px}
+#volunteer-monitorView .vm-site-bar span{font-size:13px}
