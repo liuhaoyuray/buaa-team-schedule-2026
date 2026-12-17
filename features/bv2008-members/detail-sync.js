@@ -228,7 +228,7 @@ function createVolunteerDetailSync(JSZip) {
     let timeout;
     try {
       const pending = site[method](params);
-      if (method==='roster' || method==='details') {
+      if (['roster','details','memberProfile','memberService'].includes(method)) {
         const expired = Error('官网响应超时。');
         const limit = new Promise((_,reject)=>{
           timeout = setTimeout(()=>reject(expired),45000);
@@ -532,11 +532,13 @@ function createVolunteerDetailSync(JSZip) {
     return {members:result.matches,issues:result.issues};
   }
 
-  function readDetail(site,uid,size,prefix) {
-    return readPages({
+  async function readDetail(site,uid,size,prefix) {
+    let annual;
+    const records = await readPages({
       prefix,size,
       async load(page) {
         const data = await request(site,'details',{uid,pageNo:page,pageSize:size});
+        if (page===1) annual = detailAnnual(data,reviewColumns.annual);
         const result = validatePage(data,'userActivityList','activityCount',page,size);
         return {...result,items:result.items.map(row=>{
           const value = row.duration_hour;
@@ -545,10 +547,12 @@ function createVolunteerDetailSync(JSZip) {
           }
           const activityId = [row.activity_id,row.activityId,row.activity_iid,row.activityIid]
             .map(projectActivityId).find(Boolean) || projectActivityIdFromUrl(row.activity_url ?? row.activityUrl);
-          return {name:row.activity_name ?? '',date:row.time ?? '',hours:Number(value),notes:row.notes ?? '',activityId};
+          const extra = detailServiceFields(row);
+          return {...(extra ? {extra} : {}),name:row.activity_name ?? '',date:row.time ?? '',hours:Number(value),notes:row.notes ?? '',activityId};
         })};
       },
     });
+    return {records,annual};
   }
 
   async function readMember(site,uid,run) {
@@ -601,13 +605,22 @@ function createVolunteerDetailSync(JSZip) {
     const pageReady = onRoster();
     const target = currentScope() === 'target';
     const matchRequired = target && (targetFileChanged || draft);
+    const hasRun = Boolean(run?.members.length && !matchRequired);
+    const complete = hasRun && done===run.members.length;
+    field('supplement').disabled = active;
+    field('repeat').hidden = active || !complete;
+    if (!complete) field('repeat').open = false;
+    if (!active) field('save').hidden = !run || Boolean(matchRequired);
     buttons.go.hidden = pageReady;
+    buttons.match.hidden = active || !target || hasRun;
+    buttons.start.textContent = hasRun ? '继续采集' : '开始全团采集';
     buttons['download-roster'].disabled = buttons['import-roster'].disabled = active || !pageReady;
     buttons.pause.disabled = !active || stop;
+    buttons.pause.hidden = !active;
     buttons.match.disabled = active || !pageReady || (!selectedFile && (targetFileChanged || (!draft && !savedSource)));
     buttons.match.textContent = draft && !targetFileChanged ? '继续核对并采集' :
       savedSource && !targetFileChanged ? '重新按编号采集' : '按编号采集';
-    buttons.start.hidden = target && (!run?.members.length || Boolean(matchRequired));
+    buttons.start.hidden = active || complete || (target && !hasRun);
     buttons.start.disabled = active || !pageReady || (target && (!run?.members.length || matchRequired)) ||
       (run != null && done === run.members.length);
     buttons.export.disabled = active || !run || matchRequired;
@@ -617,7 +630,17 @@ function createVolunteerDetailSync(JSZip) {
     field('file').disabled = field('sheet').disabled = field('mode').disabled = active;
     field('auto-publish').disabled = active;
     for (const el of panel.querySelectorAll('[data-target-only]')) el.hidden = !target;
+    buttons.recheck.hidden = !target || !savedSource || !run?.issues?.length;
+    buttons.recheck.disabled = active || !pageReady;
+    if (!active) field('auto-label').hidden = !target || (complete && !field('repeat').open);
     buttons.new.textContent = target ? '重新采集这份名单' : '新一轮全团采集';
+  }
+  function updateMeter(done,total) {
+    const meter = field('meter');
+    meter.hidden = !total;
+    meter.max = total || 1;
+    meter.value = done;
+    field('progress').textContent = total ? '明细采集 ' + done + ' / ' + total + ' 人' : '';
   }
   async function info() {
     const scope = currentScope();
@@ -635,9 +658,7 @@ function createVolunteerDetailSync(JSZip) {
     source.textContent = draft ? '已保留待匹配名单《'+draft.inputName+'》。' :
       run?.inputName ? '《'+run.inputName+'》 · 找到正式成员 '+run.members.length+' / '+(run.listed ?? run.members.length)+' 行' : '';
     source.hidden = targetFileChanged || !source.textContent;
-    field('progress').textContent = run && run.members.length && !(scope==='target' && (targetFileChanged || draft))
-      ? '明细采集 ' + done + ' / ' + run.members.length + ' 人'
-      : '';
+    updateMeter(done,scope==='target' && (targetFileChanged || draft) ? 0 : run?.members.length);
     field('unmatched').hidden = !issues.length;
     field('unmatched-note').textContent = issues.length > 12
       ? '共 '+issues.length+' 条。导出文件包含完整记录。' : '共 '+issues.length+' 条。';
@@ -724,14 +745,15 @@ function createVolunteerDetailSync(JSZip) {
     let next = 0;
     let firstFailure;
     let fatal = '';
+    updateMeter(done,run.members.length);
     status('正在采集个人时长 · ' + done + ' / ' + run.members.length);
     async function worker() {
       while (!stop && next < jobs.length) {
         const member = jobs[next++];
         try {
-          const records = await readMember(site,member.uid,run);
+          const {records,annual} = await readMember(site,member.uid,run);
           if (stop) return;
-          await saveDetail({uid: member.uid, runId: run.id, records, checkedAt: new Date().toISOString()},run);
+          await saveDetail({uid: member.uid, runId: run.id, records, annual, annualChecked:true, checkedAt: new Date().toISOString()},run);
           done += 1;
           consecutiveFailures = 0;
         } catch (error) {
@@ -751,6 +773,7 @@ function createVolunteerDetailSync(JSZip) {
             }
           }
         }
+        updateMeter(done,run.members.length);
         status('已保存 ' + done + ' / ' + run.members.length + ' 人 · 本轮失败 ' + failures + ' 人');
       }
     }
@@ -817,12 +840,32 @@ function createVolunteerDetailSync(JSZip) {
   async function captureReview(site) {
     const run = await loadRun(currentScope());
     if (!run || run.groupId !== site.groupId) throw Error('请先读取本团体的正式成员名单。');
-    if (!site.memberProfile || !site.memberService) throw Error('官网个人资料入口有变化，请重新核对。');
+    status('正在检查本机已有资料…');
     const cache = new Map((await reviewEntries(run.groupId)).map(item => [item.uid,item]));
+    // Read one snapshot at a time. Do not keep the entire group's detail history in memory.
+    await dbRequest(storeFor(run),store=>{
+      const open = store.index('runId').openCursor(sameRun(run.id));
+      open.onsuccess = ()=>{
+        const cursor = open.result;
+        if (!cursor || stop) return;
+        const snapshot = cursor.value;
+        const {uid} = snapshot;
+        const item = cache.get(uid) || {uid,groupId:run.groupId};
+        const merged = reviewWithAnnual(item,snapshot);
+        if (snapshot.annualChecked) merged.readAt = snapshot.checkedAt;
+        cache.set(uid,merged);
+        cursor.continue();
+      };
+      return open;
+    });
     const variants = [
       ['profile','memberProfile', {}], ['annual','details',{pageNo:1,pageSize:5}], ['service','memberService',{}],
     ];
-    const filled = item => item && variants.every(([slot]) => item[slot]);
+    const available = variants.filter(([,method])=>site[method]);
+    const present = (item,slot) => item?.[slot] && item[slot+'At']>=run.startedAt;
+    const needed = (item,slot) => !present(item,slot) &&
+      !(slot==='annual' && item?.readAt>=run.startedAt);
+    const filled = item => available.every(([slot]) => !needed(item,slot));
     const jobs = run.members.filter(member => !filled(cache.get(member.uid)));
     let done = run.members.length - jobs.length;
     let next = 0;
@@ -832,17 +875,23 @@ function createVolunteerDetailSync(JSZip) {
       while (!stop && next < jobs.length) {
         const uid = jobs[next++].uid;
         const item = cache.get(uid) || {uid,groupId:run.groupId};
-        for (const [slot,method,params] of variants) {
+        for (const [slot,method,params] of available) {
           if (stop) break;
-          if (item[slot]) continue;
+          if (!needed(item,slot)) continue;
           try {
             const raw = await retry(() => request(site,method,{uid,...params}));
             if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw Error('平台未返回所请求的资料。');
-            const fields = Object.fromEntries(Object.keys(reviewColumns[slot])
+            const fields = slot==='annual' ? detailAnnual(raw,reviewColumns.annual) : Object.fromEntries(Object.keys(reviewColumns[slot])
               .filter(key => Object.hasOwn(raw,key)).map(key => [key,raw[key]]));
-            if (!Object.keys(fields).length) throw Error('平台资料字段未返回。');
+            // Older batches did not retain the first page summary. Its absence is not a failed request.
+            if (slot==='annual' && !fields && Array.isArray(raw.userActivityList)) {
+              item.readAt = new Date().toISOString();
+              continue;
+            }
+            if (!fields || !Object.keys(fields).length) throw Error('平台资料字段未返回。');
             const updated = {...item,[slot]:fields,[slot+'At']:new Date().toISOString()};
-            await reviewSave(updated);
+            const {readAt,...saved} = updated;
+            await reviewSave(saved);
             Object.assign(item,updated);
           } catch {
             if (!stop && ++failed >= 12) {
@@ -856,8 +905,10 @@ function createVolunteerDetailSync(JSZip) {
       }
     }
     await Promise.all(Array.from({length:concurrency},() => worker()));
-    status((stop ? pauseReason + ' ' : '') + '补采已完成 ' + done + ' / ' + run.members.length +
-      ' 人。已保存的基础资料和汇总可随 ZIP 导出。');
+    if (stop || failed) field('options').open = true;
+    const missing = [!site.memberProfile && '个人资料',!site.memberService && '服务汇总'].filter(Boolean);
+    status((stop ? pauseReason + ' ' : '') + '补采处理 ' + done + ' / ' + run.members.length +
+      ' 人。' + (failed ? '失败请求 '+failed+' 次。' : '') + (missing.length ? '官网未提供'+missing.join('、')+'入口。' : '') + (stop || failed ? '可在采集选项中单独补采。' : '各项覆盖人数见导出文件。'));
   }
 
   const officialRosterKey = groupId => 'official-member-workbook:' + groupId;
@@ -988,12 +1039,30 @@ function createVolunteerDetailSync(JSZip) {
     const byId = new Map(snapshots.map(result=>[result.uid,result]));
     const profiles = new Map(review.map(result=>[result.uid,result]));
     const failures = new Map(failed.map(result=>[result.uid,result.reason]));
-    const resolveProject=projectResolver(await createCatalogStorage().load().catch(()=>[]));
-    const members = [exportHeaders.members], details = [exportHeaders.details];
+    let catalogWarning = '';
+    const catalog = await createCatalogStorage().load().catch(()=>{
+      catalogWarning = '本机活动台账读取失败，未能核对关联。';
+      return [];
+    });
+    if (!catalog.length) catalogWarning ||= '本机暂无活动台账，可在「活动台账」采集后重新导出。';
+    const resolveProject=projectResolver(catalog);
+    const links = new Map();
+    let exact = 0, inferred = 0;
+    const coverage = {annual:0,profile:0,service:0};
+    const used = new Set();
+    for (const member of run.members) {
+      for (const row of byId.get(member.uid)?.records || []) {
+        if (row.extra) for (const key of Object.keys(row.extra)) used.add(key);
+      }
+    }
+    const fields = serviceExtras.map(([title])=>title).filter(title=>used.has(title));
+    const members = [[...exportHeaders.members,'年度汇总','个人资料','服务汇总']], details = [[...exportHeaders.details,...fields]];
     const issues = [exportHeaders.issues,...(run.issues || []).map(({row,id,reason})=>[row,'',id,reason])];
-    const extras = Object.entries(reviewColumns);
+    const extras = Object.entries(reviewColumns).filter(([slot])=>run.members.some(member=>
+      profiles.get(member.uid)?.[slot] || slot==='annual' && byId.get(member.uid)?.annual));
+    const labels = {profile:'资料',annual:'年度汇总',service:'服务汇总'};
     const supplement = [['志愿者编号','姓名','来源成员 ID',...extras.flatMap(([slot,columns])=>
-      [slot+'采集时间',...Object.values(columns)])]];
+      [labels[slot]+'采集时间',...Object.values(columns)])]];
     let completedCount = 0;
     for (const member of run.members) {
       const official = entries.get(member.number);
@@ -1008,20 +1077,31 @@ function createVolunteerDetailSync(JSZip) {
       const snapshot = byId.get(member.uid);
       const rows = snapshot?.records ?? [];
       if (snapshot) completedCount++;
+      const result = reviewWithAnnual(profiles.get(member.uid),snapshot);
+      const marks = Object.keys(coverage).map(slot=>{
+        if (!result?.[slot]) return '未取得';
+        coverage[slot]++;
+        return result[slot+'At']>=run.startedAt ? '已取得' : '历史缓存';
+      });
       members.push([member.number,name,cleanDetailField(official?.sex || member.gender),
-        numberOrBlank(official?.age || member.age),numberOrBlank(official?.inGroup || member.groupHours),
+        numberOrBlank(official?.age || member.age),numberOrBlank(official?.inGroup === 0 ? 0 : official?.inGroup || member.groupHours),
         numberOrBlank(member.groupYearHours),numberOrBlank(official?.hours),
         cleanDetailField(official?.mobile),cleanDetailField(official?.phone),cleanDetailField(official?.email),
         member.joinedAt,snapshot?'已采集':failure?'读取失败':'未完成',snapshot?rows.length:'',
         snapshot?rows.reduce((total,row)=>total+row.hours,0):'',member.targetRow || '',
         nameSource,cleanDetailField(member.role),cleanDetailField(member.region),
-        cleanDetailField(official?.login),member.uid]);
+        cleanDetailField(official?.login),member.uid,...marks]);
       rows.forEach((row,i)=>{
         const link=resolveProject(row.activityId,row.name,row.date);
+        if (link) {
+          const count = links.get(link.id) || {id:0,inferred:0};
+          if (link.method==='id') { count.id++; exact++; } else { count.inferred++; inferred++; }
+          links.set(link.id,count);
+        }
         details.push([member.number,name,row.name,row.date,row.hours,row.notes,i+1,snapshot.checkedAt,member.uid,row.activityId || '',
-          link?.organization||'',link?.serviceStart||'',link?.serviceEnd||'',link?.id||'',link?(link.method==='id'?'官网活动 ID':'名称和参与日期唯一对应（推定）'):'']);
+          link?.organization||'',link?.serviceStart||'',link?.serviceEnd||'',link?.id||'',link?(link.method==='id'?'官网活动 ID':'名称和参与日期唯一对应（推定）'):'',
+          ...fields.map(key=>row.extra?.[key] ?? '')]);
       });
-      const result = profiles.get(member.uid);
       if (result) supplement.push([member.number,name,member.uid,...extras.flatMap(([slot,columns])=>
         [result[slot+'At'],...Object.keys(columns).map(key=>{
           const value = result[slot]?.[key];
@@ -1036,11 +1116,16 @@ function createVolunteerDetailSync(JSZip) {
       ['导出时间',new Date().toISOString()],['名单条数',run.listed ?? run.members.length],
       ['匹配成员',run.members.length],['导出成员',members.length-1],['已采明细人数',completedCount],
       ['时长记录数',details.length-1],['待核对条数',issues.length-1],
+      ['年度汇总人数',coverage.annual],['个人资料人数',coverage.profile],['服务汇总人数',coverage.service],
+      ['汇总口径','含历史缓存。今年、去年以各行采集时间所在年份为准。未取得的字段留空。'],
+      ['按活动 ID 关联',exact],['按名称和日期推定',inferred],['未关联台账',details.length-1-exact-inferred],
       ['日期含义','明细中的参与日期由志愿北京提供。'],
     ];
+    if (catalogWarning) overview.push(['活动台账',catalogWarning]);
     if (warning) overview.push(['官网正式成员表',warning+' 仅使用已核实的成员资料。']);
     const tables = [['采集概况',overview],['成员名单',members],['个人时长明细',details]];
-    if (supplement.length>1) tables.push(['补采个人资料',supplement]);
+    if (links.size) tables.push(['关联活动',linkedActivityRows(catalog,links,location.origin+officialActivityPath)]);
+    if (supplement.length>1) tables.push(['资料与汇总',supplement]);
     if (issues.length>1) tables.push(['待核对',issues]);
     const label = '志愿北京-'+(run.scope==='target'?'目标名单':'全团成员')+'-'+new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai'}).format(new Date());
     let blob;
@@ -1074,7 +1159,7 @@ function createVolunteerDetailSync(JSZip) {
     }
     downloadFile(blob,filename);
     outputStatus('已导出 '+(members.length-1)+' 人，'+(details.length-1)+' 条时长明细，'+(issues.length-1)+' 条待核对。' +
-      (warning ? ' '+warning+' 已在「采集概况」中注明。' : ''));
+      (catalogWarning ? ' '+catalogWarning : '') + (warning ? ' 成员表情况见「采集概况」。' : ''));
   }
 
   function downloadFile(blob, filename) {
@@ -1097,6 +1182,7 @@ function createVolunteerDetailSync(JSZip) {
     startQueue = Promise.resolve();
     controls(null, 0);
     buttons.pause.disabled = !collect;
+    buttons.pause.hidden = !collect;
     try {
       await navigator.locks.request('buaa-volunteer-detail-sync', {ifAvailable: true}, async lock => {
         if (!lock) throw Error('另一个「我的成员」页面正在读取或导出。');
@@ -1134,12 +1220,17 @@ function createVolunteerDetailSync(JSZip) {
       try {
         if (id) await initializePublishDraft(id,'waiting');
         const run = await task();
-        if (!id) return;
+        const supplement = field('supplement').checked;
+        if (!id && !supplement) return;
         if (stop || !run?.members.length || (await completed(run)).length!==run.members.length) {
+          if (!id) return;
           throw Error('采集尚未完成，可用现有进度继续后再同步。');
         }
-        const count = await stageMonitorBatch(id,run,'waiting');
-        outputStatus(count ? '采集完成，发布页正在处理本次同步。' : '本次自动同步已取消。');
+        if (id) {
+          const count = await stageMonitorBatch(id,run,'waiting');
+          outputStatus(count ? '采集完成，发布页正在处理本次同步。' : '本次自动同步已取消。');
+        }
+        if (supplement && !stop) await captureReview(await siteApi());
       } catch (error) {
         if (id && (await GM.getValue(monitorTransferKey(id)))?.state==='waiting') {
           await GM.setValue(monitorTransferKey(id),{state:'error',message:error.message});
@@ -1207,6 +1298,10 @@ function createVolunteerDetailSync(JSZip) {
       showLoadedRoster(saved,'已载入《'+saved.label+'》');
     },false,rosterStatus);
   });
+  field('repeat').addEventListener('toggle',()=>{
+    if (!field('repeat').hidden) field('auto-label').hidden = currentScope()!=='target' || !field('repeat').open;
+  });
+  buttons.recheck.addEventListener('click',()=>buttons.match.click());
   buttons.go.addEventListener('click',()=>{location.hash='/volunteerManage/myMembers';});
   buttons.match.addEventListener('click',()=>collectAndPublish(async ()=>{
     const site = await siteApi();
@@ -1218,7 +1313,7 @@ function createVolunteerDetailSync(JSZip) {
     await sync(await siteApi(),false);
     return loadRun(currentScope());
   }));
-  buttons.new.addEventListener('click',()=>locked(async ()=>sync(await siteApi(),true),true));
+  buttons.new.addEventListener('click',()=>collectAndPublish(async ()=>{await sync(await siteApi(),true);return loadRun(currentScope());}));
   buttons.pause.addEventListener('click',()=>{
     stop = true;
     pauseReason = '已暂停。';

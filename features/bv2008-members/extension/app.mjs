@@ -110,6 +110,12 @@ function render() {
     ? ['共 ' + rows.length + ' 条', ...Object.entries(labels)
       .filter(([key]) => counts[key]).map(([key, label]) => label + ' ' + counts[key])].join(' · ')
     : '';
+  const meter = get('member-progress');
+  if (meter) {
+    meter.hidden = !rows.length;
+    meter.max = rows.length || 1;
+    meter.value = rows.length - (counts.pending || 0);
+  }
   const filter = get('filter').value;
   const visibleRows = filter === 'all' ? rows : rows.filter(row => {
     const {status} = rowState(batch.job, row);
@@ -195,6 +201,7 @@ async function connect() {
     ? '当前团体 · ' + target.name + (forActivity
       ? ' ｜ 活动尾号 ' + target.activityId.slice(-8) + ' · 岗位尾号 ' + target.postId.slice(-8) : '')
     : current.reason;
+  if (get('member-progress')) get('go-site').hidden = get('target-hint').hidden = Boolean(target);
   if (changed) {
     get('confirm').checked = false;
     batch = null;

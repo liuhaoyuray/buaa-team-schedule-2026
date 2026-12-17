@@ -43,27 +43,31 @@ function createProjectCollector(ExcelJS) {
   const element = document.createElement('div');
   element.className = 'workbench-tool';
   element.innerHTML = `
-    <article class="card">
-      <h2>活动台账</h2>
+    <main><article class="card">
+      <h2>选择采集范围</h2>
       <div class="row">
         <label>范围 <select data-project="scope"><option value="">本级和二级团体</option><option value="own">联合会本级</option><option value="junior">二级团体</option></select></label>
         <label>状态 <select data-project="state"><option value="">本级全部 · 二级运行中和已结项</option><option value="both">运行中和已结项</option><option>运行中</option><option>已结项</option></select></label>
       </div>
       <label>采集方式 <select data-project="mode"><option value="increment">增量更新</option><option value="full">强制全量</option></select></label>
       <p class="hint" data-project="hint"></p>
+    </article><article class="card">
+      <h2>更新台账</h2>
       <div class="row">
         <button type="button" class="primary" data-project="collect">开始增量更新</button>
         <button type="button" data-project="resume" hidden>继续上次采集</button>
         <button type="button" data-project="pause" disabled>暂停</button>
-        <button type="button" data-project="retry">补采缺失日期和详情</button>
       </div>
       <p data-project="status" role="status"></p>
+      <details><summary>补全已有台账</summary><button type="button" data-project="retry">补采缺失日期和详情</button></details>
+    </article><article class="card">
+      <h2>保存结果</h2>
       <div class="row">
         <button type="button" data-project="export">导出台账 Excel</button>
         <button type="button" data-project="sync">同步到监控平台</button>
         <a data-project="publish" target="_blank" rel="noopener noreferrer" hidden>打开监控发布页</a>
       </div>
-    </article>`;
+    </article></main>`;
   const get = key=>element.querySelector('[data-project="'+key+'"]');
   const status = value=>{get('status').textContent = value;};
   const storage = createCatalogStorage();

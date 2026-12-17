@@ -38,6 +38,26 @@
       <p id="buaa-switch-notice" role="status" hidden></p>
     </header>
     <div id="buaa-outlet"></div>`;
+  const paths = {
+    member:'M15 20v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2 M12 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0 M18 7v6m-3-3h6',
+    activity:'M4 6h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1 M8 3v6m8-6v6M3 11h18m-13 4h3',
+    hours:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0 M12 7v5l4 2',
+    detail:'M3 18h4l3-10 4 8 3-6h4 M3 3v18h18',
+    projects:'M5 4h14v17H5z M9 8h6m-6 4h6m-6 4h4',
+    logo:'M20 5a5 5 0 0 0-8 1 5 5 0 0 0-8-1c-4 4-1 9 8 16 9-7 12-12 8-16 M4 12h5l2-3 2 6 2-3h5',
+  };
+  function glyph(name) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
+    svg.setAttribute('viewBox','0 0 24 24');
+    svg.setAttribute('aria-hidden','true');
+    const path = document.createElementNS(svg.namespaceURI,'path');
+    path.setAttribute('d',paths[name]);
+    svg.append(path);
+    return svg;
+  }
+  panel.querySelector('#buaa-title').prepend(glyph('logo'));
+  launcher.prepend(glyph('logo'));
+  for (const button of panel.querySelectorAll('[data-mode]')) button.prepend(glyph(button.dataset.mode));
   shadow.append(style, launcher, panel);
   const tabs = Array.from(panel.querySelectorAll('[data-mode]'));
   const outlet = shadow.getElementById('buaa-outlet');
@@ -64,10 +84,52 @@
       (root?.getElementById('connect') || root?.getElementById('hours-connect'))?.click();
     }
   }
+  function filePicker(input) {
+    const container = document.createElement('span');
+    const title = document.createElement('span');
+    const name = document.createElement('span');
+    container.className = 'file-picker';
+    title.textContent = '选择文件';
+    const update = ()=>{name.textContent = input.files[0]?.name || '未选择文件';};
+    input.before(container);
+    container.append(title,name,input);
+    input.addEventListener('change',update);
+    update();
+  }
+  function arrangeTool(content,mode) {
+    for (const input of content.querySelectorAll('input[type=file]')) filePicker(input);
+    const find = selector=>content.querySelector(selector);
+    function fold(label,...nodes) {
+      const more = document.createElement('details');
+      const summary = document.createElement('summary');
+      summary.textContent = label;
+      if (!nodes.length || nodes.some(node=>!node)) return;
+      nodes[0].before(more);
+      more.append(summary,...nodes);
+    }
+    if (mode==='hours') {
+      fold('岗位模板与时长表',find('#hours-download-templates').parentElement);
+      fold('名单与时长格式',find('#hours-analysis + details + p'),find('#hours-analysis + details + p + p'));
+      const help = find('main > section:last-child');
+      const title = help.querySelector('h2');
+      fold(title.textContent,...help.querySelectorAll('p'));
+      title.remove();
+    } else {
+      const retry = find('#retry'), history = find('#clear-history');
+      const actions = retry.parentElement;
+      actions.after(retry,history);
+      fold('重试与历史记录',retry,history);
+      const meter = document.createElement('progress');
+      meter.setAttribute('aria-label','名单处理进度');
+      meter.hidden = true;
+      find('#counts').before(meter);
+      meter.id = 'member-progress';
+    }
+  }
   function openMode(selectedMode) {
     setOpen(true);
     if (currentMode === selectedMode) {
-      if (selectedMode === 'detail' || !preventSwitch()) refresh();
+      if (!preventSwitch() && !detailSync.busy()) refresh();
       return;
     }
     if (preventSwitch() || detailSync.busy()) {
@@ -83,6 +145,7 @@
     if (selectedMode === 'detail') {
       if (!panes.has('detail')) {
         panes.set('detail', {element: detailSync.element});
+        filePicker(detailSync.element.querySelector('#detail-file'));
         outlet.append(detailSync.element);
       }
       detailSync.refresh();
@@ -105,6 +168,7 @@
     const content = document.createElement('div');
     content.className = 'workbench-tool';
     content.innerHTML = selectedMode === 'hours' ? /*__HOURS_HTML__*/'' : /*__PANEL_HTML__*/'';
+    arrangeTool(content,selectedMode);
     root.append(style.cloneNode(true), content);
     outlet.append(element);
     const pane = {element, root, busy: false};
@@ -138,6 +202,9 @@
       /*__HOURS_APP__*/
     } else {
       /*__PANEL_APP__*/
+    }
+    for (const heading of content.querySelectorAll('.card > h2')) {
+      heading.textContent = heading.textContent.replace(/^\d+\.\s*/, '');
     }
   }
   for (const button of tabs) button.addEventListener('click', () => openMode(button.dataset.mode));
