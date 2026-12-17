@@ -33,14 +33,6 @@
     <section class="card" aria-labelledby="roster-title">
       <h2 id="roster-title">2. 读取名单</h2>
       <p id="roster-hint" class="hint">请选择含「姓名」和「证件号码」两列表头的 .xlsx 文件。证件号码列请使用文本格式。</p>
-      <div id="site-options">
-        <label class="check"><input id="exclude-hz" type="checkbox" checked> 跳过杭州四个单位</label>
-        <details><summary>两列名单可另选校区对照表</summary>
-          <p class="hint">选择含姓名、身份证号、学院名称的学籍汇总。仅在本页对照。同一批次只保存需跳过的行号。</p>
-          <input type="file" id="site-roster" accept=".xlsx" aria-label="校区对照表">
-        </details>
-        <p class="hint" role="status" id="site-result">按学院识别校区。缺少学院且没有对照表时保留原行。</p>
-      </div>
       <label for="workbook">名单文件</label>
       <input type="file" id="workbook" accept=".xlsx">
       <label id="sheet-label" hidden>工作表 <select id="sheet"></select></label>

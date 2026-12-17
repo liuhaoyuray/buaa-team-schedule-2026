@@ -1,4 +1,3 @@
-import {studentSiteMatches} from './shared/site-scope.mjs';
 import {batchKey, readPaste, readSheets, recoverJob, resultCsv, rowState, runQueue, statusLabels} from './queue.mjs';
 
 import {clearMemberProgress, createMemberProgress, memberHistoryLock} from './member-progress.mjs';
@@ -19,30 +18,6 @@ const scope = target => target?.id && (forActivity
 const problemStates = new Set(['unknown', 'invalid', 'rejected']);
 let target = null;
 let source = null;
-let siteLookup=new Map();
-get('site-options').hidden=forActivity;
-const siteKey=r=>r.name.trim()+'\0'+r.cert;
-async function scopeMembers(raw,key){
-  if(forActivity)return raw;
-  // Persist only original worksheet row numbers, tied to the group, file digest and sheet.
-  const cacheKey=key && key+':campus-v1';
-  const saved=cacheKey&&!siteLookup.size?(await environment.storage.get(cacheKey))[cacheKey]:null;
-  const skipped=new Set(saved?.rows||[]);
-  let missing=0;
-  const filtered=raw.filter(row=>{
-    const college=siteLookup.get(siteKey(row))||row.school;
-    if(!college)missing++;
-    if(college&&!studentSiteMatches(college,'bj'))skipped.add(row.row);
-    return !get('exclude-hz').checked || !skipped.has(row.row);
-  });
-  if(saved)missing=saved.missing;
-  if(cacheKey&&siteLookup.size)await environment.storage.set({[cacheKey]:{rows:[...skipped],missing}});
-  get('site-result').textContent=(siteLookup.size?'已载入校区对照表。':saved?'已恢复本批校区筛选。':'')+
-    (get('exclude-hz').checked?'跳过杭州 '+(raw.length-filtered.length)+' 人，保留 '+filtered.length+' 人。'+
-    (missing?'其中 '+missing+' 人缺学院信息，未排除。':''):'本批保留所有校区。');
-  if(!filtered.length)throw Error('名单全部属于杭州四个单位，无需提交。');
-  return filtered;
-}
 let batch = null;
 let running = false;
 let loading = false;
@@ -130,7 +105,7 @@ function render() {
   get('pause').disabled = !running || pause;
   get('download').disabled = locked || !rows.length;
   get('clear-history').disabled = locked;
-  for (const id of ['site-roster','exclude-hz','workbook', 'sheet', 'paste', 'read-paste', 'confirm', 'connect']) get(id).disabled = locked;
+  for (const id of ['workbook', 'sheet', 'paste', 'read-paste', 'confirm', 'connect']) get(id).disabled = locked;
   get('counts').textContent = rows.length
     ? ['共 ' + rows.length + ' 条', ...Object.entries(labels)
       .filter(([key]) => counts[key]).map(([key, label]) => label + ' ' + counts[key])].join(' · ')
@@ -232,14 +207,13 @@ async function loadBatch() {
   resultPage = 0;
   get('confirm').checked = false;
   if (!source) return;
-  const sheet=source.sheets?.[Number(get('sheet').value)];
-  const key=target?await batchKey(scope(target),sheet?.name||'',source.bytes):null;
-  const rows=await scopeMembers(sheet?sheet.read():source.rows,key);
+  const rows = source.sheets ? source.sheets[Number(get('sheet').value)].read() : source.rows;
   if (!target) {
     batch = {rows, job: recoverJob()};
     notice('名单已读取。请先连接官网对应页面，再核对目标。');
     return;
   }
+  const key = await batchKey(scope(target), source.sheets ? source.sheets[Number(get('sheet').value)].name : '', source.bytes);
   await withJob(key, job => { batch = {key, rows, job}; });
   notice(batch.rows.some(row => rowState(batch.job, row).status !== 'pending')
     ? '已读入名单。请检查预览里的异常与历史进度。' : '名单已读取，请核对后开始。');
@@ -265,27 +239,6 @@ get('connect').addEventListener('click', () => load(async () => {
   await loadBatch();
 }, {clearOnError: true}));
 get('go-site').addEventListener('click', () => environment.openTarget(sitePage));
-get('exclude-hz').addEventListener('change',()=>load(loadBatch,{clearOnError:true}));
-get('site-roster').addEventListener('change',()=>load(async()=>{
-  const file=get('site-roster').files[0];
-  siteLookup=new Map();
-  get('site-result').textContent='未载入校区对照表。';
-  if(file){
-    if(file.size>16*1024*1024)throw Error('校区对照表应小于 16 MB。');
-    const sheets=await readSheets(await file.arrayBuffer(),environment.ExcelJS||globalThis.ExcelJS,'member');
-    const index=new Map();
-    for(const sheet of sheets)for(const r of sheet.read()){
-      if(!r.school||!r.cert||!r.name)continue;
-      const key=siteKey(r);
-      if(index.has(key)&&index.get(key)!==r.school)throw Error('对照表中同一人的学院不一致，请先核对。');
-      index.set(key,r.school);
-    }
-    if(!index.size)throw Error('请提供含姓名、证件号码和学院名称的校区对照表。');
-    siteLookup=index;
-    get('site-result').textContent='已载入校区对照表，请选择待处理名单。';
-  }
-  await loadBatch();
-},{clearOnError:true}));
 get('workbook').addEventListener('change', () => load(async () => {
   source = null;
   get('sheet-label').hidden = true;

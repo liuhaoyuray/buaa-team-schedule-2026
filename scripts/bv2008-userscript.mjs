@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 
 export async function writeUserscript(root, output) {
-  const version = '0.25.0';
+  const version = '0.26.0';
   const feature = path.join(root, 'features/bv2008-members');
   const extension = path.join(feature, 'extension');
   const read = async (dir, file) => (await fs.readFile(path.join(dir, file), 'utf8')).replaceAll('\r\n', '\n');
@@ -12,7 +12,7 @@ export async function writeUserscript(root, output) {
   const zipLibrary = await read(path.join(hours, 'vendor'), 'jszip-3.10.1.min.js');
   const adapter = (await Promise.all(['group-state.js', 'download-bridge.js', 'project-info.js', 'project-hours-bridge.js', 'bv2008.js', 'activity.js', 'hours-adapter.js', 'hours-batch-adapter.js'].map(file => read(extension, file)))).join('\n');
   const logic = (await Promise.all(['core.mjs', 'io.mjs'].map(file => read(hours, file)))).map(moduleBody).join('\n') +
-    '\n' + moduleBody(await read(path.join(root,'features/students'),'site-scope.mjs')) + '\n' + moduleBody(await read(extension, 'queue.mjs')) + '\n' + moduleBody(await read(extension, 'member-progress.mjs')) + '\n' + moduleBody(await read(extension, 'hours-core.mjs')) + '\n' + moduleBody(await read(extension, 'hours-proof.mjs')) +
+    '\n' + moduleBody(await read(extension, 'queue.mjs')) + '\n' + moduleBody(await read(extension, 'member-progress.mjs')) + '\n' + moduleBody(await read(extension, 'hours-core.mjs')) + '\n' + moduleBody(await read(extension, 'hours-proof.mjs')) +
     '\n' + moduleBody(await read(feature, 'detail-target.mjs')) +
     '\n' + moduleBody(await read(feature, 'detail-response.mjs'));
   let app = moduleBody(await read(extension, 'app.mjs'));
@@ -34,10 +34,9 @@ load(connect);`);
     .replace("/*__DETAIL_HTML__*/''", () => JSON.stringify(detailHtml));
   const projectCollector = moduleBody(await read(feature,'project-api.mjs')) + '\n' + await read(feature,'project-collector.js');
   const monitor = path.join(root, 'features/volunteer-monitor');
-  const monitorModel = moduleBody(await read(monitor, 'model.mjs')) + '\n' + moduleBody(await read(monitor, 'access.mjs'))+
+  const monitorModel = moduleBody(await read(monitor, 'access.mjs'))+
     '\n'+moduleBody(await read(monitor,'project-catalog.mjs'));
   const monitorBridge = await read(monitor, 'bridge.js');
-  const schoolValidation = '\nconst validateMonitorSchool = (() => {\n' + moduleBody(await read(path.join(root, 'features/students'), 'model.mjs')) + '\nreturn validateRoster;\n})();\n';
   const shell = (await read(feature, 'userscript-shell.js'))
     .replace("/*__PANEL_HTML__*/''", () => JSON.stringify(html))
     .replace("/*__PANEL_CSS__*/''", () => JSON.stringify(css))
@@ -72,7 +71,7 @@ load(connect);`);
 ${license}
 `;
   const monitorGate = `\nif (location.hostname === 'liuhaoyuray.github.io' || location.hostname === 'buaavolunteer.cpolar.top') {\n  openVolunteerMonitorBridge();\n  return;\n}\nif (window.top !== window.self) return;\n`;
-  const code = header + '\n(async () => {\n"use strict";\n' + monitorModel + schoolValidation + monitorBridge + monitorGate + 'const ExcelJS = (() => { const module = {exports: {}}; const exports = module.exports;\n' +
+  const code = header + '\n(async () => {\n"use strict";\n' + monitorModel + monitorBridge + monitorGate + 'const ExcelJS = (() => { const module = {exports: {}}; const exports = module.exports;\n' +
     library + '\nreturn module.exports; })();\nconst JSZip = (() => { const module={exports:{}}; const exports=module.exports; const setImmediate=(fn,...args)=>setTimeout(fn,0,...args); const clearImmediate=id=>clearTimeout(id); const global={setImmediate,clearImmediate};\n' + zipLibrary + '\nreturn module.exports; })();\n' + adapter + '\n' + logic + '\n' + shell + '\n})();\n';
   await fs.writeFile(path.join(output, 'bv2008-batch-helper.user.js'), code);
   await fs.writeFile(path.join(output, 'bv2008-batch-helper.meta.js'), header.split('// ==/UserScript==')[0] + '// ==/UserScript==\n');

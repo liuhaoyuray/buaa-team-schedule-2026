@@ -3,11 +3,11 @@ export const memberHistoryLock = 'member-import-history';
 
 export async function clearMemberProgress(storage, key) {
   const savedKeys = (await storage.getKeys()).filter(value => {
-    if (!/^members:[a-f0-9]{64}(?::(?:checkpoint|campus-v1|results:\d+))?$/.test(value)) return false;
+    if (!/^members:[a-f0-9]{64}(?::(?:checkpoint|results:\d+))?$/.test(value)) return false;
     return !key || value === key || value.startsWith(key + ':');
   });
   // The time-entry tool also uses the hashed batch key format for its own history.
-  const checkpoints = savedKeys.filter(value => value.endsWith(':checkpoint') || value.endsWith(':campus-v1'));
+  const checkpoints = savedKeys.filter(value => value.endsWith(':checkpoint'));
   const legacyKeys = savedKeys.filter(value => !value.includes(':', 'members:'.length));
   const legacyMemberKeys = await Promise.all(legacyKeys.map(async value => {
     const saved = (await storage.get(value))[value];

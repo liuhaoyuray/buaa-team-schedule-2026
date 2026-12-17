@@ -1,9 +1,7 @@
 import {columnsAt,loadWorkbook,scalar} from '../hours/io.mjs';
 
 const detailMask = /[*＊✱×•●]/u;
-const detailNameKey = value => String(value ?? '').normalize('NFKC').replace(/[\s\u200b-\u200d\ufeff]+/g,'').replace(/[・‧]/g,'·');
 export const formalNumber = value => String(value ?? '').normalize('NFKC').trim().toUpperCase();
-const detailPhoneKey = value => formalNumber(cleanDetailField(value)).replace(/[\s()-]+/g,'').replace(/^\+86(?=1\d{10}$)/,'');
 const detailBlank = /^(?:[-—]+|(?:姓名)?未(?:提供|公开|填写|显示)|匿名|保密|NULL|N\/A)$/i;
 
 export function cleanDetailField(value) {
@@ -11,58 +9,31 @@ export function cleanDetailField(value) {
   return typeof value === 'string' ? value.trim() : value;
 }
 
-export const sameDetailName = (left,right) => detailNameKey(left)===detailNameKey(right);
-
-export function indexDetailPhones(officialRows) {
-  const owners = new Map();
-  for (const [number,{phone,mobile}] of officialRows) {
-    for (const value of [phone,mobile].map(detailPhoneKey)) {
-      if (!/^1[3-9]\d{9}$/.test(value)) continue;
-      const ids = owners.get(value) || new Set();
-      ids.add(formalNumber(number));
-      owners.set(value,ids);
-    }
-  }
-  return owners;
-}
-
-export function verifiedCampusTarget(member,target,name,phoneOwners) {
-  const studentId = formalNumber(cleanDetailField(target?.studentId));
-  const number = formalNumber(member.number);
-  if (!studentId || !number || !name || (target.name && !sameDetailName(target.name,name))) return undefined;
-  if (target.id) return number===formalNumber(target.id) ? {studentId,identityMethod:'roster-number'} : undefined;
-  const owners = phoneOwners.get(detailPhoneKey(target.phone));
-  if (target.name && owners?.size===1 && owners.has(number)) return {studentId,identityMethod:'roster-contact'};
-  return undefined;
-}
-
 export function fullDetailName(member,official) {
-  const raw = member?.name;
-  const live = cleanDetailField(raw);
-  const filed = cleanDetailField(official?.name);
-  return live || (filed && (!detailMask.test(raw || '') || matchesMaskedName(raw,filed)) ? filed : '');
+  return cleanDetailField(member?.name) || cleanDetailField(official?.name);
 }
 
-function matchesMaskedName(raw, name) {
-  return detailMaskPattern(detailNameKey(raw)).test(detailNameKey(name));
-}
-
-function detailMaskPattern(raw) {
-  const pattern = raw.split(/[*＊✱×•●]+/u).map(part=>part.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
-  return new RegExp('^'+pattern.join('.+')+'$','u');
+function detailNumberIssue(raw) {
+  const id=formalNumber(raw);
+  if (!id) return '缺少志愿者编号';
+  if ((typeof raw==='number' && (!Number.isSafeInteger(raw) || id.length>15)) ||
+      !/^[0-9A-Z]+(?:-[0-9A-Z]+)*$/.test(id) || id.length>30 ||
+      !/\d/.test(id) || /^\d+(?:\.\d+)?E[+-]?\d+$/i.test(id)) {
+    return '志愿者编号格式有误，请用文本保存完整编号';
+  }
+  return '';
 }
 
 export function detailTargetQuery(target) {
-  if (target.issue) return null;
-  if (target.id) return {key:'number:'+target.id,params:{userNumber:target.id}};
-  const name = detailNameKey(cleanDetailField(target.name));
-  return name ? {key:'name:'+name,params:{name}} : null;
+  if (target.issue || detailNumberIssue(target.id)) return null;
+  const id=formalNumber(target.id);
+  return {key:'number:'+id,params:{userNumber:id}};
 }
 
 function detailSpreadsheetId(cell) {
   if (!cell) return '';
   const value = scalar(cell.value);
-  return Number.isSafeInteger(value) && /^0{2,30}$/.test(cell.numFmt || '')
+  return Number.isSafeInteger(value) && value>=0 && String(value).length<=15 && /^0{2,30}$/.test(cell.numFmt || '')
     ? String(value).padStart(cell.numFmt.length,'0') : value;
 }
 
@@ -114,148 +85,58 @@ export async function readDetailTargetSheets(buffer, ExcelJS, Zip) {
   const result = [];
   for (const sheet of workbook.worksheets) {
     if (sheet.state !== 'visible') continue;
-    let best;
-    for (let header=1; header<=Math.min(30,sheet.rowCount); header++) {
-      const columns = columnsAt(sheet,header);
-      if (!columns.name && !columns.volunteerId) continue;
-      const schoolColumn = Array.from({length:sheet.getRow(header).cellCount},(_,index)=>index+1)
-        .find(column=>/^(?:学院|所在学院|学院名称|学院[／\/]书院|院系|院系名称|系别)$/.test(detailNameKey(scalar(sheet.getCell(header,column).value))));
-      const score = (columns.name ? 2 : 0) + (columns.volunteerId ? 2 : 0) +
-        Number(Boolean(columns.student)) + Number(Boolean(columns.phone)) + Number(Boolean(schoolColumn));
-      if (!best || best.score<score) best = {header,columns,schoolColumn,score};
-    }
-    if (best) {
-      const {header,columns,schoolColumn} = best;
+    for (let header=1;header<=Math.min(30,sheet.rowCount);header++) {
+      const column=columnsAt(sheet,header).volunteerId;
+      if (!column) continue;
       result.push({name:sheet.name,read() {
-        const rows = [];
-        for (let row=header+1; row<=sheet.rowCount; row++) {
-          const cell = key => columns[key] && sheet.getCell(row,columns[key]);
-          const get = key => scalar(cell(key)?.value);
-          const name = String(get('name')).trim();
-          const rawId = detailSpreadsheetId(cell('volunteerId'));
-          const id = formalNumber(rawId);
-          const rawStudent = detailSpreadsheetId(cell('student'));
-          const studentId = typeof rawStudent === 'number' && !Number.isSafeInteger(rawStudent)
-            ? '' : String(cleanDetailField(rawStudent));
-          const school = schoolColumn ? cleanDetailField(scalar(sheet.getCell(row,schoolColumn).value)) : '';
-          const phone = detailPhoneKey(get('phone'));
-          if (!name && !id && !studentId && !phone && !school) continue;
-          let issue = '';
-          if ((typeof rawId==='number' && (!Number.isSafeInteger(rawId) || rawId<0)) || (id && !/^[0-9A-Z-]{1,30}$/.test(id))) {
-            issue = '志愿者编号无法准确读取，请以文本保存完整编号';
-          } else if (!id && !detailNameKey(cleanDetailField(name))) {
-            issue = '需要完整姓名或志愿者编号';
-          } else if (detailNameKey(name).length>40) {
-            issue = '姓名格式异常，请核对名单';
-          }
-          rows.push({row,name,id:cleanDetailField(id),studentId,school,phone,issue});
+        const rows=[];
+        for(let row=header+1;row<=sheet.rowCount;row++){
+          if(!sheet.getRow(row).hasValues)continue;
+          const raw=detailSpreadsheetId(sheet.getCell(row,column));
+          const issue=detailNumberIssue(raw);
+          rows.push({row,id:issue?'':formalNumber(raw),issue});
         }
-        if (!rows.length) throw Error('所选工作表没有名单记录。');
+        if(!rows.length)throw Error('工作表中没有志愿者编号。');
         return rows;
       }});
+      break;
     }
   }
-  if (!result.length) throw Error('未找到「姓名」或「志愿者编号」列。');
+  if(!result.length)throw Error('未找到「志愿者编号」列。请用文本格式保存完整编号。');
   return result;
 }
 
-function indexDetailMembers(members, officialRows) {
-  const names = new Map();
-  const numbers = new Map();
-  const masked = new Map();
-  let unknownName = false;
-  for (const member of members) {
-    const official = officialRows.get(member.number);
-    const person = {...member,verifiedName:fullDetailName(member,official),
-      phones:[official?.phone,official?.mobile].map(detailPhoneKey).filter(Boolean)};
-    if (member.number) {
-      const id = formalNumber(member.number);
-      if (!numbers.has(id)) numbers.set(id,[]);
-      numbers.get(id).push(person);
-    }
-    if (person.verifiedName) {
-      const name = detailNameKey(person.verifiedName);
-      if (!names.has(name)) names.set(name,[]);
-      names.get(name).push(person);
-    } else {
-      const raw = detailNameKey(member.name);
-      if (detailMask.test(raw)) {
-        const first = [...raw][0];
-        const key = detailMask.test(first) ? '' : first;
-        const forms = masked.get(key) || new Map();
-        if (!forms.has(raw)) forms.set(raw,detailMaskPattern(raw));
-        masked.set(key,forms);
-      } else unknownName = true;
-    }
+export function matchDetailTargets(targets,members,officialRows=new Map(),lookups) {
+  const numbers=new Map();
+  if(!lookups)for(const member of members){
+    const id=formalNumber(member.number);
+    if(!numbers.has(id))numbers.set(id,[]);
+    numbers.get(id).push(member);
   }
-  function couldMatchMasked(name) {
-    const first = [...name][0];
-    for (const forms of [masked.get(first),masked.get('')]) {
-      for (const pattern of forms?.values() || []) if (pattern.test(name)) return true;
-    }
-    return false;
-  }
-  return {names,numbers,couldMatchMasked,unknownName};
-}
-
-export function matchDetailTargets(targets, members, officialRows, lookups) {
-  const fullIndex = lookups ? null : indexDetailMembers(members,officialRows);
-  const phoneOwners = indexDetailPhones(officialRows);
-  const indexes = new Map();
-  const selected = new Set();
-  const matches = [];
-  const issues = [];
-  for (const target of targets) {
-    const name = detailNameKey(cleanDetailField(target.name));
-    let reason = target.issue;
-    let index = fullIndex;
-    if (!reason && lookups) {
-      const key = detailTargetQuery(target)?.key;
-      const lookup = lookups.get(key);
-      reason = lookup?.reason || (!lookup && '官网查询尚未完成，请继续匹配');
-      if (!reason) {
-        if (!indexes.has(key)) indexes.set(key,indexDetailMembers(lookup.members,officialRows));
-        index = indexes.get(key);
-      }
-    }
+  const seen=new Set(), selected=new Set(), matches=[],issues=[];
+  for(const target of targets){
+    const id=formalNumber(target.id);
+    const query=detailTargetQuery(target);
+    let reason=target.issue || detailNumberIssue(target.id);
+    if(!reason && seen.has(id))reason='志愿者编号重复，已跳过';
+    if(!reason)seen.add(id);
     let member;
-    if (!reason && target.id) {
-      const found = index.numbers.get(target.id) || [];
-      if (found.length>1) reason = '官网返回多个相同志愿者编号，请核对官网记录';
-      else if (!found.length) reason = '当前团体未找到此志愿者编号';
-      else {
-        member = found[0];
-        if (name && (member.verifiedName ? detailNameKey(member.verifiedName)!==name
-          : detailMask.test(member.name) && !matchesMaskedName(member.name,name))) {
-          reason = '姓名与该编号对应的官网成员不一致';
-        } else if (!member.verifiedName && name && detailMask.test(member.name)) {
-          member = {...member,verifiedName:cleanDetailField(target.name)};
-        }
-      }
-    } else if (!reason) {
-      const listed = index.names.get(name) || [];
-      const possibleMasked = index.couldMatchMasked(name) || (lookups && index.unknownName);
-      const phone = detailPhoneKey(target.phone);
-      const verifyPhone = phone && (listed.length>1 || possibleMasked || listed[0]?.phones.length);
-      const found = verifyPhone ? listed.filter(person=>person.phones.includes(phone)) : listed;
-      if (found.length>1 || (possibleMasked && (!found.length || !verifyPhone))) {
-        reason = '存在同名或姓名脱敏，请补充志愿者编号';
-      } else if (!found.length) {
-        reason = listed.length ? '手机号与正式成员资料不一致' : '正式成员名单中未匹配到此人';
-      } else {
-        member = found[0];
-      }
+    if(!reason){
+      const lookup=lookups?.get(query.key);
+      const found=lookups ? (lookup?.members||[]).filter(m=>formalNumber(m.number)===id) : numbers.get(id)||[];
+      if(lookups && !lookup)reason='编号尚未查询完成';
+      else if(lookup?.reason)reason=lookup.reason;
+      else if(!found.length)reason='当前团体未找到此志愿者编号';
+      else if(found.length!==1 || !found[0].uid)reason='官网未返回唯一的成员记录';
+      else if(selected.has(found[0].uid))reason='官网成员记录重复，已跳过';
+      else member=found[0];
     }
-    if (!reason && selected.has(member.uid)) reason = '同一人已在名单前面的行匹配';
-    if (reason) {
-      issues.push({row:target.row,name:cleanDetailField(target.name),id:target.id,reason});
-      continue;
-    }
+    if(reason){issues.push({row:target.row,id,reason});continue;}
     selected.add(member.uid);
-    const {phones:unused,...record} = member;
-    const identity = verifiedCampusTarget(member,target,member.verifiedName,phoneOwners);
-    matches.push({...record,targetRow:target.row,identityMethod:identity?.identityMethod,
-      studentId:member.verifiedName ? target.studentId : '',school:member.verifiedName ? target.school : ''});
+    // Only retain official fields, even when this candidate came from a legacy cache.
+    const {uid,name,gender,age,role,region,joinedAt,groupHours,groupYearHours}=member;
+    matches.push({uid,number:id,name,gender,age,role,region,joinedAt,groupHours,groupYearHours,
+      targetRow:target.row,verifiedName:fullDetailName(member,officialRows.get(id))});
   }
   return {matches,issues};
 }
