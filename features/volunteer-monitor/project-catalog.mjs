@@ -56,6 +56,14 @@ export function projectPeriod(raw) {
   return period;
 }
 
+// Two listed endpoints alone are not evidence of continuous service or a verified schedule.
+export function projectDateKind(raw,period=projectPeriod(raw)){
+  if(raw?.serviceDateKind==='schedule' && period.serviceDates?.length)return 'schedule';
+  if(period.serviceDates?.length===2 && period.serviceDates[0]===period.serviceStart?.slice(0,10) &&
+     period.serviceDates[1]===period.serviceEnd?.slice(0,10))return 'endpoints';
+  return '';
+}
+
 export function projectRegistration(raw){
   const result={};
   const start=serviceStamp(raw?.registrationStart);
@@ -115,7 +123,10 @@ export function normalizeCatalogProject(raw) {
     const value = cleanProjectText(raw[field],limit);
     if (value && !/^[-—*＊·\s]+$/.test(value)) project[field] = value;
   }
-  const {serviceStart,serviceEnd}=projectPeriod({...raw,serviceTime:project.serviceTime});
+  const period=projectPeriod({...raw,serviceTime:project.serviceTime});
+  const {serviceStart,serviceEnd}=period;
+  const kind=projectDateKind(raw,period);
+  if(kind)project.serviceDateKind=kind;
   if(serviceStart)project.serviceStart=serviceStart;
   if(serviceEnd)project.serviceEnd=serviceEnd;
   Object.assign(project,projectRegistration(raw));
@@ -139,6 +150,12 @@ export function mergeProjectCatalog(previous,batch,now = new Date()) {
     const before = existing.get(project.id);
     if (before && project.observedAt && before.observedAt && project.observedAt<before.observedAt) continue;
     const merged = {...before,...project};
+    if(project.serviceTime && project.serviceTime!==before?.serviceTime){
+      delete merged.serviceDates;
+      if(!project.serviceDateKind)delete merged.serviceDateKind;
+    }else if(before?.serviceDateKind==='schedule' && project.serviceTime===before.serviceTime){
+      merged.serviceDateKind='schedule';
+    }
     if(project.serviceTime && project.serviceTime!==before?.serviceTime && (project.serviceStart||project.serviceEnd)){
       for(const key of ['serviceStart','serviceEnd'])if(!project[key])delete merged[key];
     }

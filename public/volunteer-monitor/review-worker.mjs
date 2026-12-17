@@ -1,6 +1,6 @@
 // Load the platform's local ZIP library only on an explicit export.
 import '../vendor/jszip-3.10.1.min.js';
-import {reviewRows} from './review-model.mjs?v=3';
+import {reviewRows} from './review-model.mjs?v=4';
 
 const head='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
 const ns='http://schemas.openxmlformats.org/spreadsheetml/2006/main';

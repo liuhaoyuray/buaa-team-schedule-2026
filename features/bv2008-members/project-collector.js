@@ -137,7 +137,7 @@ function createProjectCollector(ExcelJS) {
         const days=await site.request('schedule',{activityId:row.id});
         if(Array.isArray(days) && days.length && days.every(d=>typeof d==='string' && /^\d{4}-\d{2}-\d{2}$/.test(d))){
           const time=[...new Set(days)].sort().join('、');
-          row={...row,serviceTime:time,...projectPeriod({serviceTime:time})};
+          row={...row,serviceTime:time,serviceDateKind:'schedule',...projectPeriod({serviceTime:time})};
           await storage.save([row]);
         }
       }
@@ -218,6 +218,12 @@ function createProjectCollector(ExcelJS) {
             name:row.name || old?.name || '',organization:row.organization || old?.organization || '',
             organizationId:row.organizationId || old?.organizationId || '',
             serviceTime:(same && old.serviceTime) || row.serviceTime || old?.serviceTime || ''};
+          if (merged.serviceTime!==old?.serviceTime) {
+            delete merged.serviceDates;
+            if (!row.serviceDateKind) delete merged.serviceDateKind;
+          } else if (old?.serviceDateKind==='schedule') {
+            merged.serviceDateKind='schedule';
+          }
           if (!same) {
             delete merged.detailsAt;
             delete merged.basicAt;
@@ -282,10 +288,11 @@ function createProjectCollector(ExcelJS) {
     if (!projects.length && !issues.length) throw Error('请先采集活动台账。');
     const book = new ExcelJS.Workbook();
     const sheet = book.addWorksheet('活动台账',{views:[{state:'frozen',ySplit:1}]});
-    sheet.addRow(['活动 ID','活动名称','立项单位','范围','状态','服务时间','地点','服务类别','服务对象','活动详情','志愿北京链接','详情采集状态','项目名称','子项目名称','立项单位 ID','活动开始时间','活动结束时间','报名开始时间','报名结束时间']);
+    sheet.addRow(['活动 ID','活动名称','立项单位','范围','状态','服务时间','地点','服务类别','服务对象','活动详情','志愿北京链接','详情采集状态','项目名称','子项目名称','立项单位 ID','活动开始时间','活动结束时间','报名开始时间','报名结束时间','服务日期说明']);
     for (const row of projects) sheet.addRow([row.id,row.name,row.organization,row.scope==='own'?'本级':'二级团体',
       row.status,row.serviceTime,row.location || row.region,row.category,row.beneficiaries,row.description,
-      location.origin+officialActivityPath+row.id,row.detailsAt ? '已采集' : '待补采',row.projectName,row.subprojectName,row.organizationId,row.serviceStart,row.serviceEnd,row.registrationStart,row.registrationEnd]);
+      location.origin+officialActivityPath+row.id,row.detailsAt ? '已采集' : '待补采',row.projectName,row.subprojectName,row.organizationId,row.serviceStart,row.serviceEnd,row.registrationStart,row.registrationEnd,
+      projectDateKind(row)==='endpoints'?'仅列起止两日，期间服务日未核实':projectDateKind(row)==='schedule'?'官网服务日历':'']);
     if (issues.length) {
       const review = book.addWorksheet('ID 待核实');
       review.addRow(['范围','状态','项目目录','官网页码','页内序号','活动名称','立项单位','原因']);

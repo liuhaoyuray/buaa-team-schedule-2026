@@ -1,3 +1,4 @@
+import {projectActivityId,projectActivityIdFromUrl} from '../volunteer-monitor/project-catalog.mjs';
 import {cleanDetailField} from './detail-target.mjs';
 
 // Only copy individual service fields from an already authorized response.
@@ -53,4 +54,36 @@ export function linkedActivityRows(projects,counts,base) {
       p.category,p.beneficiaries,p.region,p.location,p.description,count.id,count.inferred,base+id]);
   }
   return rows;
+}
+
+// A row ID, a post ID or a parent project ID does not identify an activity.
+export function detailActivityEvidence(row){
+  const ids=new Map();
+  let unsafe=false;
+  function add(value,field){
+    if(value==null || value==='')return;
+    if(typeof value!=='string' && typeof value!=='number')return;
+    const id=projectActivityId(value);
+    if(id && !/^0+$/.test(id))ids.set(id,ids.get(id)||field);
+    else unsafe=true;
+  }
+  for(const key of ['activity_id','activityId','activity_iid','activityIid','activityID','activityIID']){
+    add(row[key],key);
+  }
+  for(const key of ['activity','activityInfo','activity_info']){
+    const nested=row[key];
+    if(!nested || typeof nested!=='object' || Array.isArray(nested))continue;
+    for(const name of ['iid','activityId','activity_id','activityIid','activity_iid']){
+      add(nested[name],key+'.'+name);
+    }
+  }
+  for(const key of ['activity_url','activityUrl','activityLink','activity_link','activityDetailUrl','detailUrl','url']){
+    if(row[key])add(projectActivityIdFromUrl(row[key]),key);
+  }
+  if(ids.size>1)return {activityId:'',activityIdIssue:'活动编号冲突'};
+  if(ids.size===1){
+    const [activityId,activityIdSource]=ids.entries().next().value;
+    return {activityId,activityIdSource};
+  }
+  return unsafe ? {activityId:'',activityIdIssue:'活动编号无效或精度不足'} : {activityId:''};
 }

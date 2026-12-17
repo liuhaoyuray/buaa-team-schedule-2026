@@ -1,5 +1,5 @@
-import {reviewMatch,resolveFinding} from './review-model.mjs?v=3';
-import {activityResolver,onCampus,linkReason,linkGrade} from './activity-scope.mjs?v=3';
+import {reviewMatch,resolveFinding} from './review-model.mjs?v=4';
+import {activityResolver,onCampus,linkReason,linkGrade} from './activity-scope.mjs?v=4';
 import {dashboardClient} from './server-client.mjs?v=6';
 import {studentSiteMatches,siteLabel} from '../students/site-scope.mjs?v=1';
 import {chinaDate, dayKey, sharedRecord, recordRange, defaultMonitorLimits, ageFromSchoolBirthDate} from './shared-model.mjs?v=4';
@@ -10,7 +10,7 @@ import {departmentText} from '../students/directory-model.mjs?v=6';
 import {validateRoster} from '../students/model.mjs';
 import {buildMonitorDirectory,summarizeMonitorStudents} from './directory.mjs?v=5';
 import {yearlyFindingsEntry} from './findings-model.mjs?v=1';
-import {officialActivityPath,projectActivityId,projectCatalogFile} from './project-catalog.mjs?v=4';
+import {officialActivityPath,projectActivityId,projectCatalogFile} from './project-catalog.mjs?v=5';
 
 const root = document.getElementById('volunteer-monitorView');
 if (root) init(root);
@@ -286,7 +286,7 @@ function init(root) {
       profileFields(get('project-fields'),[
         ['活动 ID',project.id],['立项单位',project.organization],['状态',project.status],
         ['活动开始时间',project.serviceStart],['活动结束时间',project.serviceEnd],
-        ['服务日期',project.serviceTime?.includes('、')||!project.serviceStart ? project.serviceTime:''],
+        [project.serviceDateKind==='endpoints'?'官网所列起止日期':'服务日期',project.serviceTime?.includes('、')||!project.serviceStart ? project.serviceTime:''],
         ['报名开始时间',project.registrationStart],['报名结束时间',project.registrationEnd],
         ['项目',project.projectName],['子项目',project.subprojectName],['地点',project.location || project.region],
         ['服务类别',project.category],['服务对象',project.beneficiaries],
@@ -484,7 +484,7 @@ function init(root) {
       exporting=true;
       enableDownloads();
       status.textContent='正在读取全部 '+format.format(total)+' 条异常…';
-      job=new Worker(new URL('review-worker.mjs?v=3',import.meta.url),{type:'module'});
+      job=new Worker(new URL('review-worker.mjs?v=4',import.meta.url),{type:'module'});
       job.onerror=()=>end('导出组件加载失败，请刷新后重试。');
       job.onmessage=({data})=>{
         if(data.error)return end(data.error);

@@ -1,4 +1,4 @@
-import {projectPeriod,projectActivityId,projectResolver} from './project-catalog.mjs?v=4';
+import {projectPeriod,projectActivityId,projectResolver} from './project-catalog.mjs?v=5';
 import {dayKey} from './shared-model.mjs?v=4';
 
 const norm=s=>String(s??'').normalize('NFC').trim();
@@ -13,7 +13,26 @@ function distance(p,day){
 
 // A missing link is external under the union's reporting definition.
 // Never replace a supplied ID, assign a disputed project or change source records.
-export function activityResolver(projects,reviews=[]){
+// Preserve evidence for an actual historical row, not for every student with that title.
+const historyKey=(uid,title,day,hours)=>JSON.stringify([uid,title,day,hours]);
+export function rememberUnitMatches(history,catalog,members){
+  const previous=activityResolver(catalog.projects,catalog.reviews,history);
+  const next=new Map();
+  for(const [uid,,,,records] of members){
+    for(const [title,date,hours,,id] of records){
+      if(id)continue;
+      const day=dayKey(date);
+      if(!day)continue;
+      const link=previous('',title,day,hours,uid);
+      if(link?.organization && (linkGrade(link)==='matched'||link.rule==='range-unit')){
+        next.set(historyKey(uid,title,day,hours),link.organization);
+      }
+    }
+  }
+  return next;
+}
+
+export function activityResolver(projects,reviews=[],history){
   // These decisions belong to individual source rows, never to all records with a similar title.
   const byMember=new Map();
   for(const review of reviews){
@@ -69,6 +88,17 @@ export function activityResolver(projects,reviews=[]){
     if(valid.length===1)return unique(valid[0],'B');
     if(valid.length>1)return options(valid,valid.every(p=>p.organization===valid[0].organization)?'A':'G');
     const gap=Math.min(...rows.map(p=>distance(p,day)));
+    if(history?.size && (rows.length>1 || gap>7) && uid && name===title){
+      const org=history.get(historyKey(uid,title,day,hours));
+      if(org){
+        const inPeriod=rows.filter(p=>p.serviceStart.slice(0,10)<=day && day<=p.serviceEnd.slice(0,10));
+        if(inPeriod.length && inPeriod.every(p=>p.organization===org && p.serviceDateKind!=='schedule' &&
+            p.serviceDates?.length===2 && p.serviceDates[0]===p.serviceStart.slice(0,10) &&
+            p.serviceDates[1]===p.serviceEnd.slice(0,10))){
+          return {method:'inferred',rule:'range-unit',organization:org,hostScope:inPeriod[0].scope};
+        }
+      }
+    }
     if(rows.length>1)return options(rows,'F',gap);
     if(gap<=7)return unique(rows[0],gap===1?'C':'D',gap);
     return options(rows,'E',gap);
@@ -93,6 +123,7 @@ export function linkReason(link){
     case 'C':case 'D':return '台账中只有一个同名项目，参与日期与服务期相差 '+link.gap+' 天';
     case 'E':return '同名项目的服务期相差 '+link.gap+' 天，单位仅供参考';
     case 'F':return '多个同名项目的日期均不吻合，最近相差 '+link.gap+' 天';
+    case 'range-unit':return '台账仅列起止两日，参与日期在活动期内，同名同期候选与历史立项单位一致。仅推定单位，未确认具体活动。';
     case 'H':return '经复核，参与日期吻合，原活动名称与台账名称相差一个字';
     case 'G':return '同名同期项目涉及多个立项单位，无法确定具体单位';
     default:return link.method==='id'?'按官网活动 ID 确认':'明细没有活动 ID，按活动全名和参与日期唯一匹配';

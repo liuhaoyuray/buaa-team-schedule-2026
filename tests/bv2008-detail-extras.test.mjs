@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {detailAnnual,detailServiceFields,reviewWithAnnual,linkedActivityRows} from '../features/bv2008-members/detail-extras.mjs';
+import {detailActivityEvidence,detailAnnual,detailServiceFields,reviewWithAnnual,linkedActivityRows} from '../features/bv2008-members/detail-extras.mjs';
 
 test('collect only readable service fields, preserving zeros and text IDs',()=>{
   assert.deepEqual(detailServiceFields({record_id:'00001234567890123456',orgName:'团体',post_name:'岗*',trainDuration:0,phone:'unused'}),
@@ -26,4 +26,18 @@ test('linked activities are exported only for the current selection with separat
   assert.equal(rows.length,2);
   assert.equal(rows[1][0],'54321');
   assert.deepEqual(rows[1].slice(-3),[2,3,'site/54321']);
+});
+
+test('only explicit activity IDs or official activity URLs are usable',()=>{
+  const id='1912345678999999999';
+  const url='https://www.bv2008.cn/#/projectActivityManage/juniorActivityReview/activitiesDetail?activityId='+id;
+  assert.deepEqual(detailActivityEvidence({activity_info:{iid:id}}),{activityId:id,activityIdSource:'activity_info.iid'});
+  assert.equal(detailActivityEvidence({activityUrl:url}).activityId,id);
+  assert.equal(detailActivityEvidence({activityId:123456}).activityId,'123456');
+  assert.equal(detailActivityEvidence({activity_id:id,activityUrl:url}).activityId,id);
+  assert.equal(detailActivityEvidence({detailUrl:url.replace('www.bv2008.cn','example.com')}).activityId,'');
+  for(const row of [{id,record_id:id,projectId:id,postId:id,iid:id},{activity_id:0},{activityId:'000000'},{activityId:Number(id)},{activity_id:'1****2'}]){
+    assert.equal(detailActivityEvidence(row).activityId,'');
+  }
+  assert.match(detailActivityEvidence({activity_id:123456,activityUrl:url}).activityIdIssue,/冲突/);
 });

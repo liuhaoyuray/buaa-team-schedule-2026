@@ -545,10 +545,9 @@ function createVolunteerDetailSync(JSZip) {
           if (value == null || String(value).trim()==='' || !Number.isFinite(Number(value))) {
             throw Error('该成员有无法核对的时长值。');
           }
-          const activityId = [row.activity_id,row.activityId,row.activity_iid,row.activityIid]
-            .map(projectActivityId).find(Boolean) || projectActivityIdFromUrl(row.activity_url ?? row.activityUrl);
+          const evidence = detailActivityEvidence(row);
           const extra = detailServiceFields(row);
-          return {...(extra ? {extra} : {}),name:row.activity_name ?? '',date:row.time ?? '',hours:Number(value),notes:row.notes ?? '',activityId};
+          return {...(extra ? {extra} : {}),name:row.activity_name ?? '',date:row.time ?? '',hours:Number(value),notes:row.notes ?? '',...evidence};
         })};
       },
     });
@@ -607,6 +606,8 @@ function createVolunteerDetailSync(JSZip) {
     const matchRequired = target && (targetFileChanged || draft);
     const hasRun = Boolean(run?.members.length && !matchRequired);
     const complete = hasRun && done===run.members.length;
+    buttons.probe.disabled = active || !pageReady;
+    field('probe-number').disabled = active;
     field('supplement').disabled = active;
     field('repeat').hidden = active || !complete;
     if (!complete) field('repeat').open = false;
@@ -1047,7 +1048,7 @@ function createVolunteerDetailSync(JSZip) {
     if (!catalog.length) catalogWarning ||= '本机暂无活动台账，可在「活动台账」采集后重新导出。';
     const resolveProject=projectResolver(catalog);
     const links = new Map();
-    let exact = 0, inferred = 0;
+    let exact = 0, inferred = 0, supplied = 0, invalidIds = 0;
     const coverage = {annual:0,profile:0,service:0};
     const used = new Set();
     for (const member of run.members) {
@@ -1056,7 +1057,7 @@ function createVolunteerDetailSync(JSZip) {
       }
     }
     const fields = serviceExtras.map(([title])=>title).filter(title=>used.has(title));
-    const members = [[...exportHeaders.members,'年度汇总','个人资料','服务汇总']], details = [[...exportHeaders.details,...fields]];
+    const members = [[...exportHeaders.members,'年度汇总','个人资料','服务汇总']], details = [[...exportHeaders.details,...fields,'官网活动 ID 来源','编号核对说明']];
     const issues = [exportHeaders.issues,...(run.issues || []).map(({row,id,reason})=>[row,'',id,reason])];
     const extras = Object.entries(reviewColumns).filter(([slot])=>run.members.some(member=>
       profiles.get(member.uid)?.[slot] || slot==='annual' && byId.get(member.uid)?.annual));
@@ -1092,7 +1093,9 @@ function createVolunteerDetailSync(JSZip) {
         nameSource,cleanDetailField(member.role),cleanDetailField(member.region),
         cleanDetailField(official?.login),member.uid,...marks]);
       rows.forEach((row,i)=>{
-        const link=resolveProject(row.activityId,row.name,row.date);
+        if(row.activityId)supplied++;
+        if(row.activityIdIssue)invalidIds++;
+        const link=row.activityIdIssue ? null : resolveProject(row.activityId,row.name,row.date);
         if (link) {
           const count = links.get(link.id) || {id:0,inferred:0};
           if (link.method==='id') { count.id++; exact++; } else { count.inferred++; inferred++; }
@@ -1100,7 +1103,7 @@ function createVolunteerDetailSync(JSZip) {
         }
         details.push([member.number,name,row.name,row.date,row.hours,row.notes,i+1,snapshot.checkedAt,member.uid,row.activityId || '',
           link?.organization||'',link?.serviceStart||'',link?.serviceEnd||'',link?.id||'',link?(link.method==='id'?'官网活动 ID':'名称和参与日期唯一对应（推定）'):'',
-          ...fields.map(key=>row.extra?.[key] ?? '')]);
+          ...fields.map(key=>row.extra?.[key] ?? ''),row.activityIdSource || '',row.activityIdIssue || '']);
       });
       if (result) supplement.push([member.number,name,member.uid,...extras.flatMap(([slot,columns])=>
         [result[slot+'At'],...Object.keys(columns).map(key=>{
@@ -1118,6 +1121,7 @@ function createVolunteerDetailSync(JSZip) {
       ['时长记录数',details.length-1],['待核对条数',issues.length-1],
       ['年度汇总人数',coverage.annual],['个人资料人数',coverage.profile],['服务汇总人数',coverage.service],
       ['汇总口径','含历史缓存。今年、去年以各行采集时间所在年份为准。未取得的字段留空。'],
+      ['官网明细带有效活动 ID',supplied],['编号冲突或无效',invalidIds],['有编号但台账未收录',supplied-exact],
       ['按活动 ID 关联',exact],['按名称和日期推定',inferred],['未关联台账',details.length-1-exact-inferred],
       ['日期含义','明细中的参与日期由志愿北京提供。'],
     ];
@@ -1340,6 +1344,38 @@ function createVolunteerDetailSync(JSZip) {
     },false,outputStatus);
   });
 
+  buttons.probe.addEventListener('click',()=> {
+    const show=text=>{field('probe-result').textContent=text;};
+    void locked(async()=>{
+      show('正在抽查官网明细…');
+      const site=await siteApi();
+      const number=field('probe-number').value.trim();
+      let target=number ? {id:number} : null;
+      let member;
+      if(!target && currentScope()==='target' && targetFileChanged && selectedFile){
+        target=selectedFile.sheets[Number(field('sheet').value)].read().find(t=>detailTargetQuery(t));
+      } else if(!target && !(currentScope()==='target' && targetFileChanged)){
+        const run=await loadRun(currentScope());
+        if(run?.groupId===site.groupId)member=run.members.find(m=>Number(m.groupHours)>0)||run.members[0];
+      }
+      if(target){
+        const q=detailTargetQuery(target);
+        if(!q)throw Error('请填写有效志愿者编号。');
+        const page=await formalMemberPage(site,1,q.params);
+        if(page.total===page.items.length)member=matchDetailTargets([target],page.items).matches[0];
+      }
+      if(!member?.uid)throw Error('请填写本团体内一名有时长明细的志愿者编号。');
+      const data=await request(site,'details',{uid:member.uid,pageNo:1,pageSize:rosterSize});
+      const {items}=validatePage(data,'userActivityList','activityCount',1,rosterSize);
+      if(!items.length)return show('这位成员没有可见明细，可换一个编号抽查。');
+      const evidence=items.map(detailActivityEvidence);
+      const ids=evidence.filter(r=>r.activityId);
+      const invalid=evidence.filter(r=>r.activityIdIssue).length;
+      const fields=[...new Set(ids.map(r=>r.activityIdSource))];
+      show('本页 '+items.length+' 条，直接取得活动 ID '+ids.length+' 条，冲突或无效 '+invalid+' 条。'+
+        (fields.length?'来源字段为 '+fields.join('、')+'。':'本页没有可直接采用的活动 ID。'));
+    },false,show);
+  });
   buttons.review.addEventListener('click',()=>locked(async ()=>captureReview(await siteApi()),true));
 
   return {

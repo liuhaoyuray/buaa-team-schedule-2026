@@ -1,4 +1,4 @@
-import {cleanProjectText,projectActivityId,projectCatalogGroup,projectPeriod,projectRegistration} from '../volunteer-monitor/project-catalog.mjs';
+import {cleanProjectText,projectActivityId,projectCatalogGroup,projectPeriod,projectRegistration,projectDateKind} from '../volunteer-monitor/project-catalog.mjs';
 import {detailApiEnvelope,detailApiError} from './detail-response.mjs';
 
 const catalogMethods = {
@@ -190,6 +190,8 @@ export function catalogTimes(raw,prior={}) {
   const range=projectPeriod({serviceTime,serviceStart:from,serviceEnd:to});
   const reg=projectRegistration({registrationStart:raw.startTime,registrationEnd:raw.endTime});
   const result={serviceTime,...reg};
+  const kind=projectDateKind(prior.serviceTime===serviceTime?prior:{},range);
+  if(kind)result.serviceDateKind=kind;
   for(const key of ['serviceStart','serviceEnd']){
     const old=prior[key],fresh=range[key];
     if(fresh)result[key]=old && old.startsWith(fresh) ? old : fresh;
@@ -239,7 +241,8 @@ export function catalogDetail(row,map,dict) {
   const org = catalogValue(d.orgName);
   const orgId = projectActivityId(d.orgId);
   if (orgId && row.organizationId && orgId!==row.organizationId) throw Error('活动立项单位编号不一致，已暂停。');
-  return {...row,name:catalogValue(d.activityName) || row.name,organization:row.organization || org,
+  const {serviceDateKind,serviceDates,...base}=row;
+  return {...base,name:catalogValue(d.activityName) || row.name,organization:row.organization || org,
     organizationId:row.organizationId || orgId,location:catalogValue(d.address),
     ...catalogTimes(d,row),
     category:labels(d.serverClassify,8),beneficiaries:labels(d.serverObj,10),

@@ -1,4 +1,4 @@
-import {onCampus,linkGrade,linkReason} from './activity-scope.mjs?v=3';
+import {onCampus,linkGrade,linkReason} from './activity-scope.mjs?v=4';
 
 export function reviewMatch(link,{area,org}){
   if(area&&(area==='inside')!==onCampus(link))return false;
