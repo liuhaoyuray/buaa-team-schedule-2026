@@ -1,4 +1,5 @@
 const detailOperations = {
+  timing:'读取活动岗位名单',daily:'查询岗位逐日时长',formal:'核对正式成员',personal:'读取个人明细',
   roster:'读取正式成员名单',
   details:'读取个人时长明细',
   rosterStatus:'查询正式成员表导出状态',

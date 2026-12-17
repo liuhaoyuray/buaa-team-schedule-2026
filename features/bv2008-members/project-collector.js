@@ -60,6 +60,14 @@ function createProjectCollector(ExcelJS) {
       </div>
       <p data-project="status" role="status"></p>
       <details><summary>补全已有台账</summary><button type="button" data-project="retry">补采缺失日期和详情</button></details>
+      <details><summary>按活动反查时长</summary>
+        <p class="hint">仅核对本机台账内的已结项活动。最多读取两个岗位首页，抽查三人。不会录入、保存或同步明细。</p>
+        <div class="row">
+          <input type="text" inputmode="numeric" data-project="probeId" aria-label="已结项活动 ID" placeholder="已结项活动 ID" maxlength="24">
+          <button type="button" data-project="probe">只读反查</button>
+        </div>
+        <p data-project="probeResult" role="status" class="hint"></p>
+      </details>
     </article><article class="card">
       <h2>保存结果</h2>
       <div class="row">
@@ -92,7 +100,7 @@ function createProjectCollector(ExcelJS) {
   const issuesFor = run=>Object.values(run?.lists || {}).flatMap(list=>list.issues || []);
   function setBusy(value) {
     running = value;
-    for (const key of ['collect','scope','state','mode','resume','retry','export','sync']) get(key).disabled = value;
+    for (const key of ['collect','scope','state','mode','resume','retry','export','sync','probe','probeId']) get(key).disabled = value;
     get('pause').disabled = !value;
   }
   async function selectedRows() {
@@ -357,6 +365,22 @@ function createProjectCollector(ExcelJS) {
     refresh();
   });
   refresh();
+  get('probe').addEventListener('click',()=>run(async()=>{
+    const show=text=>{get('probeResult').textContent=text;};
+    try{
+      const id=projectActivityId(get('probeId').value);
+      if(!id)throw Error('请粘贴完整的数字活动 ID。');
+      await navigator.locks.request('buaa-project-catalog',{ifAvailable:true},async catalogLock=>{
+        if(!catalogLock)throw Error('活动台账正在更新，请稍后反查。');
+        await navigator.locks.request('buaa-volunteer-detail-sync',{ifAvailable:true},async lock=>{
+          if(!lock)throw Error('正在读取个人明细，请稍后反查。');
+          const project=(await storage.load()).find(p=>p.id===id);
+          if(!project)throw Error('本机台账未收录这个活动 ID。');
+          show(await probePostHours(await connect(),project,show));
+        });
+      });
+    }catch(error){ show(stopped?'反查已停止，未修改任何记录。':(error.message||'反查失败。')); }
+  }));
   get('resume').addEventListener('click',()=>run(collect,true));
   get('collect').addEventListener('click',()=>run(collect));
   get('pause').addEventListener('click',()=>{stopped = true;status('正在保存采集进度…');});

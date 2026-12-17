@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         志愿北京 · 批量录入助手
 // @namespace    buaa-volunteer-tools
-// @version      0.28.1
+// @version      0.28.2
 // @description  添加志愿者、录入时长、采集个人明细与活动台账。
 // @match        https://www.bv2008.cn/*
 // @match        https://bv2008.cn/*
@@ -4456,6 +4456,7 @@ function matchDetailTargets(targets,members,officialRows=new Map(),lookups) {
 }
 
 const detailOperations = {
+  timing:'读取活动岗位名单',daily:'查询岗位逐日时长',formal:'核对正式成员',personal:'读取个人明细',
   roster:'读取正式成员名单',
   details:'读取个人时长明细',
   rosterStatus:'查询正式成员表导出状态',
@@ -5928,6 +5929,7 @@ function createVolunteerDetailSync(JSZip) {
 
 
 const catalogMethods = {
+  timing:'getTimingList',daily:'getDurationRecordInfoList',formal:'findFormalMember',personal:'selUserDetailByUid',
   junior:'findSubordinateOrgActivityList', directories:'queryProjectList',
   own:'findListByActivityIdAndName', detail:'findDetailsByIid', content:'findContentByIid', schedule:'getServerTimeByActivityId',
 };
@@ -6176,6 +6178,106 @@ function catalogDetail(row,map,dict) {
     basicAt:new Date().toISOString()};
 }
 
+
+const probeTitle=s=>typeof s==='string'?s.normalize('NFC').trim():'';
+function probeDay(s){
+  const m=typeof s==='string' && /^(\d{4}-\d\d-\d\d)(?:[ T]\d\d:\d\d(?::\d\d)?)?$/.exec(s.trim());
+  if(!m || !Number.isFinite(Date.parse(m[1])) || new Date(m[1]).toISOString().slice(0,10)!==m[1])return '';
+  return m[1];
+}
+const probeHours=v=>typeof v==='number'||(typeof v==='string'&&/^\d+(?:\.\d+)?$/.test(v.trim()))?Number(v):NaN;
+const probeUid=v=>typeof v==='string'?v.trim():Number.isSafeInteger(v)?String(v):'';
+
+// A pilot only. Never assign a link based on title or list totals.
+function comparePostDays(project,history,personal,complete){
+  const counts={positive:0,same:0,ambiguous:0,missing:0,conflict:0,partial:0,invalid:0};
+  const days=[];
+  for(const row of history){
+    const hours=probeHours(row.durationHour);
+    if(row.durationHour==null||row.durationHour===''||hours===0)continue;
+    const day=probeDay(row.time);
+    if(!day || !Number.isFinite(hours)||hours<0){counts.invalid++;continue;}
+    days.push({day,hours});
+  }
+  counts.positive=days.length;
+  const title=probeTitle(project.name);
+  const candidates=personal.filter(row=>probeTitle(row.activity_name)===title);
+  for(const {day,hours} of days){
+    const hits=candidates.filter(r=>probeDay(r.time)===day && probeHours(r.duration_hour)===hours);
+    if(hits.length>1 || days.filter(d=>d.day===day&&d.hours===hours).length>1){counts.ambiguous++;continue;}
+    const evidence=hits.length?detailActivityEvidence(hits[0]):null;
+    if(evidence?.activityIdIssue || (evidence?.activityId && evidence.activityId!==project.id)){counts.conflict++;continue;}
+    if(!complete){counts.partial++;continue;}
+    if(!hits.length){counts.missing++;continue;}
+    counts.same++;
+  }
+  return counts;
+}
+
+function pilotList(data,key='dataList',totalKey='totalCount',size=50){
+  const rows=data?.[key]??[], total=Number(data?.[totalKey]);
+  if(data?.[totalKey]==null||!Number.isSafeInteger(total)||total<0||!Array.isArray(rows)||rows.length!==Math.min(total,size)){
+    throw Error('官网未返回完整的首屏记录，已停止反查。');
+  }
+  return {rows,total};
+}
+
+async function probePostHours(site,project,notify=()=>{}){
+  const id=projectActivityId(project?.id),name=probeTitle(project?.name);
+  if(!id || !name || /[*＊]/.test(name) || project.status!=='已结项' || !['own','junior'].includes(project.scope)){
+    throw Error('请填写本机台账中已结项的活动 ID。');
+  }
+  const own=project.scope==='own';
+  const orgId=own?String(site.orgId):projectActivityId(project.organizationId);
+  if(!orgId || (own && project.organization!==projectCatalogGroup))throw Error('无法核实活动立项单位，已停止反查。');
+  notify('核对活动、立项单位和岗位…');
+  const info=(await site.request('detail',{iid:id}))?.dataMap?.details;
+  if(projectActivityId(info?.iid)!==id || probeTitle(info.activityName)!==name ||
+     (info.orgId!=null && projectActivityId(info.orgId)!==orgId) ||
+     (!own && projectActivityId(info.orgId)!==orgId) ||
+     (info.orgName && probeTitle(info.orgName)!==probeTitle(project.organization)) ||
+     (!info.orgId && !info.orgName))throw Error('官网活动或单位与本机台账不一致，已停止反查。');
+  const posts=[...new Set((info.activityPostList||[]).map(p=>projectActivityId(p.iid)).filter(Boolean))];
+  if(!posts.length)throw Error('该活动没有返回可核实的岗位。');
+  const seen=new Set(), samples=[];
+  let scanned=0,numbered=0,tried=0,checkedPosts=0;
+  for(const postId of posts.slice(0,2)){
+    const common={activityId:id,postId,orgId};
+    notify('读取第 '+(++checkedPosts)+' 个岗位首页…');
+    const {rows}=pilotList(await site.request('timing',{...common,pageNo:1,pageSize:50}));
+    scanned+=rows.length;
+    for(const row of rows.filter(r=>r.activityTime==null || r.activityTime==='' || probeHours(r.activityTime)>0)){
+      const uid=probeUid(row.uid),q=detailTargetQuery({id:row.userNumber});
+      if(!uid||!q||seen.has(uid))continue;
+      seen.add(uid);
+      numbered++;
+      if(tried>=3)continue;
+      notify('核对第 '+(++tried)+' 人的正式成员身份和逐日时长…');
+      const match=pilotList(await site.request('formal',{...q.params,pageNo:1,pageSize:50}));
+      if(match.total!==1 || probeUid(match.rows[0].uid)!==uid || formalNumber(match.rows[0].userNumber)!==q.params.userNumber)continue;
+      const history=await site.request('daily',{...common,uid:row.uid});
+      if(!Array.isArray(history.dataList) || (history.totalCount!=null && Number(history.totalCount)!==history.dataList.length)){
+        throw Error('岗位逐日记录不完整，未作匹配。');
+      }
+      for(const r of history.dataList){
+        if((r.uid!=null&&probeUid(r.uid)!==uid) || (r.activityId!=null&&projectActivityId(r.activityId)!==id) ||
+           (r.postId!=null&&projectActivityId(r.postId)!==postId))throw Error('逐日记录归属不一致，停止反查。');
+      }
+      const personal=pilotList(await site.request('personal',{uid:row.uid,pageNo:1,pageSize:50}),'userActivityList','activityCount');
+      samples.push(comparePostDays(project,history.dataList,personal.rows,personal.total===personal.rows.length));
+    }
+    if(tried>=3)break;
+  }
+  const sum=key=>samples.reduce((n,s)=>n+s[key],0);
+  return [
+    (own?'本级':'二级团体')+'已结项活动 · '+id+' · 已查 '+checkedPosts+' / '+posts.length+' 个岗位首页',
+    '岗位行 '+scanned+' 条，可核编号且时长非零或未列时长 '+numbered+' 人，抽查 '+tried+' 人，正式成员核实 '+samples.length+' 人。',
+    '官网逐日正时长 '+sum('positive')+' 条，个人明细同名、同日、同时长唯一吻合 '+sum('same')+' 条。',
+    '不吻合 '+sum('missing')+'，重复 '+sum('ambiguous')+'，编号冲突 '+sum('conflict')+'，个人明细超一页未判 '+sum('partial')+'，格式异常 '+sum('invalid')+'。',
+    sum('same')?'本次样本可反查。仅作验证，未绑定活动 ID。':'本次没有足够证据确认匹配。'
+  ].join('\n');
+}
+
 function createCatalogStorage() {
   let ready;
   const connect = ()=>ready ||= new Promise((resolve,reject)=>{
@@ -6238,6 +6340,14 @@ function createProjectCollector(ExcelJS) {
       </div>
       <p data-project="status" role="status"></p>
       <details><summary>补全已有台账</summary><button type="button" data-project="retry">补采缺失日期和详情</button></details>
+      <details><summary>按活动反查时长</summary>
+        <p class="hint">仅核对本机台账内的已结项活动。最多读取两个岗位首页，抽查三人。不会录入、保存或同步明细。</p>
+        <div class="row">
+          <input type="text" inputmode="numeric" data-project="probeId" aria-label="已结项活动 ID" placeholder="已结项活动 ID" maxlength="24">
+          <button type="button" data-project="probe">只读反查</button>
+        </div>
+        <p data-project="probeResult" role="status" class="hint"></p>
+      </details>
     </article><article class="card">
       <h2>保存结果</h2>
       <div class="row">
@@ -6270,7 +6380,7 @@ function createProjectCollector(ExcelJS) {
   const issuesFor = run=>Object.values(run?.lists || {}).flatMap(list=>list.issues || []);
   function setBusy(value) {
     running = value;
-    for (const key of ['collect','scope','state','mode','resume','retry','export','sync']) get(key).disabled = value;
+    for (const key of ['collect','scope','state','mode','resume','retry','export','sync','probe','probeId']) get(key).disabled = value;
     get('pause').disabled = !value;
   }
   async function selectedRows() {
@@ -6535,6 +6645,22 @@ function createProjectCollector(ExcelJS) {
     refresh();
   });
   refresh();
+  get('probe').addEventListener('click',()=>run(async()=>{
+    const show=text=>{get('probeResult').textContent=text;};
+    try{
+      const id=projectActivityId(get('probeId').value);
+      if(!id)throw Error('请粘贴完整的数字活动 ID。');
+      await navigator.locks.request('buaa-project-catalog',{ifAvailable:true},async catalogLock=>{
+        if(!catalogLock)throw Error('活动台账正在更新，请稍后反查。');
+        await navigator.locks.request('buaa-volunteer-detail-sync',{ifAvailable:true},async lock=>{
+          if(!lock)throw Error('正在读取个人明细，请稍后反查。');
+          const project=(await storage.load()).find(p=>p.id===id);
+          if(!project)throw Error('本机台账未收录这个活动 ID。');
+          show(await probePostHours(await connect(),project,show));
+        });
+      });
+    }catch(error){ show(stopped?'反查已停止，未修改任何记录。':(error.message||'反查失败。')); }
+  }));
   get('resume').addEventListener('click',()=>run(collect,true));
   get('collect').addEventListener('click',()=>run(collect));
   get('pause').addEventListener('click',()=>{stopped = true;status('正在保存采集进度…');});
@@ -6552,13 +6678,13 @@ function createProjectCollector(ExcelJS) {
 
 (() => {
   if (document.getElementById('buaa-volunteer-batch-panel')) return;
-  const version = "0.28.1";
+  const version = "0.28.2";
   const host = document.createElement('div');
   host.id = 'buaa-volunteer-batch-panel';
   host.style.cssText = 'position:fixed;right:14px;top:68px;z-index:2147483000;max-width:calc(100vw - 28px)';
   const shadow = host.attachShadow({mode: 'open'});
   const style = document.createElement('style');
-  style.textContent = ":host {\n  color-scheme: light;\n  font-family: \"Segoe UI\", \"Microsoft YaHei\", system-ui, sans-serif;\n  color: #17253a;\n  background: #f1f5fa;\n  line-height: 1.55;\n}\n* { box-sizing: border-box; }\n[hidden] { display: none !important; }\nbody { margin: 0; }\nmain { max-width: 1040px; margin: auto; padding: 36px 22px 60px; }\nheader { padding: 0 2px 12px; }\nh1 { margin: 0; font-size: clamp(1.8rem, 4vw, 2.65rem); }\nh2 { margin: 0 0 10px; font-size: 1.18rem; }\np { margin: 8px 0; }\n.eyebrow { color: #075f83; font-size: .91rem; font-weight: 700; }\n.mode-nav { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }\n.mode-nav a { padding: 6px 12px; border: 1px solid #b9c9d8; border-radius: 6px; color: #16436c; text-decoration: none; }\n.mode-nav a[aria-current=\"page\"] { background: #e4f1f7; border-color: #075f83; font-weight: 650; }\n.card { margin: 12px 0; padding: 20px; background: white; border: 1px solid #d8e2ee; border-radius: 12px; }\n.hint { color: #465d74; font-size: .92rem; }\n.actions[hidden] { display: none; }\n.actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0; }\nlabel, button, input, select, textarea, summary { font: inherit; }\nlabel:not(.check) { display: block; margin: 8px 0 4px; }\nbutton, select { border: 1px solid #a6b8cc; border-radius: 6px; background: white; padding: 6px 11px; color: #16436c; }\nbutton:not(:disabled), summary { cursor: pointer; }\nbutton:not(:disabled):hover { border-color: #075f83; background: #eef7fc; }\nbutton.primary { background: #075f83; border-color: #075f83; color: white; font-weight: 650; }\nbutton.primary:not(:disabled):hover { background: #054865; }\nbutton:disabled { opacity: .48; }\n:focus-visible { outline: 2px solid #0877ab; outline-offset: 2px; }\ndetails { margin: 12px 0; }\ntextarea { width: 100%; display: block; margin-bottom: 8px; padding: 8px; border: 1px solid #a6b8cc; border-radius: 6px; }\n.check { display: flex; align-items: baseline; gap: 7px; }\n#target, #counts { font-weight: 650; }\n#notice { color: #704400; }\n.result-filters { justify-content: flex-end; }\n.table-wrap { overflow: auto; max-height: 420px; border: 1px solid #d8e2ee; border-radius: 7px; }\ntable { width: 100%; min-width: 560px; border-collapse: collapse; font-size: .93rem; text-align: left; }\nth, td { padding: 8px 12px; border-bottom: 1px solid #e8edf3; }\nth { position: sticky; top: 0; background: #eaf1f8; }\ntr[data-state=\"added\"] td:nth-child(4), tr[data-state=\"existing\"] td:nth-child(4) { color: #126549; }\ntr[data-state=\"rejected\"] td:nth-child(4), tr[data-state=\"invalid\"] td:nth-child(4) { color: #a02627; }\ntr[data-state=\"unknown\"] td:nth-child(4) { color: #815000; font-weight: 700; }\ndialog { max-width: min(510px, 92vw); border: 1px solid #d8e2ee; border-radius: 12px; padding: 20px; }\ndialog::backdrop { background: #14273a66; }\n.input-error { padding: 10px; border: 1px solid #c33; color: #a02627; background: #fff4f4; }\n#hours-status { color: #704400; }\n#hours-proof-image { display: block; max-width: 100%; max-height: 400px; object-fit: contain; border: 1px solid #d8e2ee; margin: 8px 0; }\n\nth:nth-child(1) { min-width: 80px; }\nth:nth-child(2), td:nth-child(2) { min-width: 80px; }\nth:nth-child(3), td:nth-child(3) { min-width: 140px; }\nth:nth-child(4), td:nth-child(4) { min-width: 90px; }\n\n#result-jump-number { width: 6rem; }\n\n:host {\n  color-scheme: light;\n  font: 14px/1.55 -apple-system,BlinkMacSystemFont,\"SF Pro Text\",\"PingFang SC\",\"Segoe UI Variable\",\"Noto Sans CJK SC\",system-ui,sans-serif;\n  font-variant-numeric: tabular-nums;\n  color:#152842; background:transparent; text-align:left;\n  --blue:#075fcb; --line:#dbe5f2; --muted:#526580;\n}\n#buaa-panel {\n  width:min(730px,calc(100vw - 28px)); max-height:calc(100dvh - 84px);\n  overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; scrollbar-color:#b7c7dd transparent;\n  border:1px solid #ffffffed; border-radius:26px;\n  background:radial-gradient(ellipse at 100% 0,#d5e2ff,transparent 52%),radial-gradient(ellipse at 0 8%,#cff1ff,transparent 55%),#edf2fbf5;\n  box-shadow:0 20px 65px #102e5933,0 3px 16px #102e5917,inset 0 1px 1px white;\n  scroll-padding-top:125px;\n}\n#buaa-launcher,#buaa-title,.workbench-navigation button,.workbench-heading {display:flex;align-items:center;gap:7px}\nsvg {width:18px;height:18px;stroke:currentColor;stroke-width:1.85;stroke-linecap:round;stroke-linejoin:round;fill:none;flex:none}\n#buaa-launcher {padding:10px 17px;border:1px solid #ffffffb5;box-shadow:inset 0 1px 1px #ffffff7a,0 5px 20px #174c9840}\n.workbench-header {\n  position:sticky;top:0;z-index:4;padding:14px 18px 12px;\n  background:linear-gradient(115deg,#ecfaffda,#e2ebffdb);\n  backdrop-filter:blur(20px) saturate(150%);border-bottom:1px solid #fff9;\n}\n#buaa-title {font-size:19px;letter-spacing:.02em;font-weight:700}\n#buaa-title svg {padding:6px;width:34px;height:34px;border-radius:11px;background:linear-gradient(145deg,#2c9fff,#075adc);color:white;box-shadow:inset 0 1px 2px #fff9,0 3px 8px #1a62bb35}\n#buaa-version {color:var(--muted);font-size:12px;margin-left:2px}\n#buaa-close {margin-left:auto;min-height:32px;padding:4px 13px}\n.workbench-navigation {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px;margin-top:13px;padding:4px;background:#6186b71a;border-radius:24px;box-shadow:inset 0 1px 2px #1e477417,0 1px #fff9}\n.workbench-navigation button {justify-content:center;white-space:nowrap;font-size:14px;padding:6px 2px;border:1px solid transparent;background:transparent;box-shadow:none;color:#304d70}\n.workbench-navigation button:hover {background:#ffffff70;border-color:transparent}\n.workbench-navigation button[aria-pressed=true] {background:linear-gradient(145deg,#fff,#f6fbffeb);border-color:white;color:#005abe;box-shadow:0 2px 6px #385a8121,0 1px 2px #385a8115;font-weight:650}\n#buaa-switch-notice,#notice:not(:empty),#hours-status:not(:empty) {padding:8px 12px;border-radius:12px;color:#744307;background:#fff5e1}\nmain {padding:4px 16px 16px;counter-reset:step}\nmain > header,.eyebrow,p:empty,.table-wrap:has(tbody:empty),main:has(#counts:empty) .result-filters,\nmain:has(#counts:empty) #run-title ~ .hint, label:has(> #hours-sheet:empty) {display:none}\n#target {display:inline-block;max-width:100%}\n#target + .actions {display:inline-flex;margin:0 0 0 10px}\n#hours-target + button {margin:4px 0}\n#detail-save button[data-action=export]:enabled {background:#0763d1;color:white;border-color:#0763d1}\n#detail-save button[data-action=export]:enabled:hover {background:#0059bf}\n#detail-repeat {margin:0}\n#detail-repeat[open] {width:100%}\n#detail-probe-number {width:265px}\n#detail-probe-result {white-space:pre-line;overflow-wrap:anywhere;user-select:text}\n#detail-saved-target {color:#145591}\n.card:has(#target):has(#go-site[hidden]) #target-title {margin-bottom:4px}\n.card {margin:10px 0 0;padding:14px 17px;border:1px solid #fff;border-radius:19px;background:#ffffffed;box-shadow:0 2px 6px #314e7409,0 1px 1px #304e7512;overflow-wrap:anywhere}\n.card :is(h2,h3),dialog h2 {margin:0 0 10px;font-size:16px;font-weight:660;line-height:1.5;display:flex;align-items:center;gap:9px}\n.card > :is(h2,h3)::before {counter-increment:step;content:counter(step);font-size:13px;border-radius:50%;background:#e6f2ff;color:var(--blue);width:24px;line-height:24px;text-align:center}\nh4 {margin:14px 0 0}\np {margin:6px 0}\n.hint,#detail-roster-status,#sheet-hint {font-size:13px;color:var(--muted)}\n.actions,.row {display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:9px 0}\n.actions:last-child,.row:last-child,.card > :last-child {margin-bottom:0}\nlabel:not(.check) {margin:6px 0}\n.row label,.actions label {margin:0}\nlabel.check {align-items:center;gap:8px;margin:9px 0}\nselect,button,input,textarea {max-width:100%;min-width:0;accent-color:var(--blue)}\nbutton,select,input:not([type=checkbox],[type=file]),textarea,input::file-selector-button {\n  min-height:36px;padding:6px 13px;border-radius:20px;font:inherit;line-height:1.45;\n  color:#104e94;background:linear-gradient(#ffffff,#f2f7ff);border:1px solid #ccddf2;\n  box-shadow:inset 0 1px 1px #fff,0 1px 2px #314e7411;\n}\n.file-picker {position:relative;display:flex;align-items:center;gap:12px;color:var(--muted);padding:7px 9px;background:#f2f7ff;border:1px dashed #b3cbe7;border-radius:13px}\n.file-picker span:first-child {border-radius:20px;color:var(--blue);background:white;padding:5px 14px;box-shadow:0 1px 4px #16447624;flex:none}\n.file-picker:hover {border-color:var(--blue)}\n.file-picker:focus-within {outline:2px solid #1384ec}\n.file-picker input[type=file]:disabled {cursor:default}\n.file-picker input[type=file] {position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}\ninput[type=file] {width:100%;display:block;color:var(--muted);padding:9px;background:#f3f8ff;border:1px dashed #b3cbe7;border-radius:13px}\ninput::file-selector-button {color:#0a58b2;cursor:pointer;margin-right:12px;padding:5px 13px}\nselect,input:not([type=checkbox],[type=file]),textarea {border-radius:11px;background:white;color:#182d47;padding-inline:10px}\ninput[type=checkbox] {margin:0;width:17px;height:17px;vertical-align:middle;flex:none}\ninput[type=checkbox]:enabled {cursor:pointer}\nbutton:not(:disabled):hover,input::file-selector-button:hover {background:#e5f1ff;border-color:#a0c6f3}\nbutton.primary {background:linear-gradient(170deg,#1277ed,#075cca);box-shadow:0 2px 6px #1657b326,inset 0 1px #ffffff40;border-color:#1170dc;color:white;font-weight:620;padding-inline:19px}\nbutton.primary:not(:disabled):hover {background:#0058c6}\nbutton:disabled,button.primary:disabled {opacity:1;color:#62738b;background:#eef2f8;border-color:#e2e9f3;box-shadow:none}\n:is(#pause,#hours-pause,[data-project=pause]):disabled,main:has(#counts:empty) :is(#download,.result-filters),#hours-export:disabled {display:none}\n:is(#pause,#hours-pause,[data-action=pause],[data-project=pause]) {background:#fff4dc;color:#834900;border-color:#f7daac}\n:is(#clear-history,#history-dialog button:not([value=cancel])) {color:#ae242d}\ndetails {margin:9px 0 0}\nsummary {font-size:13px;font-weight:570;color:#095dbb;padding:5px 0}\ndetails[open] {padding:8px 12px;background:#f3f7fd;border-radius:13px}\ndetails button {margin:4px 3px 4px 0}\nprogress {display:block;accent-color:#0971e7;width:100%;height:12px;margin:12px 0 4px}\n#detail-progress,#counts,#target,#hours-target {font-weight:620;color:#173c66}\n#detail-status:not(:empty),#detail-output-status:not(:empty),[data-project=status]:not(:empty) {background:#edf6ff;padding:9px 12px;border-radius:11px;color:#174b7d}\n.table-wrap {max-height:270px;border-radius:12px;border-color:var(--line)}\nth,td {padding:8px 10px;font-size:13px}\nth {background:#edf4fe;color:#375478}\ntbody tr:hover td {background:#ecf6ff}\ndialog {border-radius:22px;border:1px solid #fff;background:#f9fbfff5;backdrop-filter:blur(16px);box-shadow:0 20px 50px #17335230;color:#152842}\ndialog::backdrop {background:#10244350}\n:focus-visible {outline:3px solid #1384ec;outline-offset:2px}\n@media(max-width:630px) {\n  .workbench-navigation button {flex-direction:column;font-size:12px;gap:3px;border-radius:14px}\n  .workbench-header {padding:10px}\n  .workbench-navigation {border-radius:18px;margin-top:9px;gap:0}\n  main {padding:0 9px 12px}\n  .card {padding:13px}\n  #buaa-title {font-size:16px}\n  button {font-size:13px}\n  .row label {width:100%}\n}\n@media(max-width:369px) {\n  .workbench-navigation button {font-size:11px;letter-spacing:-.04em}\n  #buaa-version {display:none}\n}\n@media(max-height:480px) { .workbench-header {position:static} }\n@media(prefers-reduced-transparency:reduce),(forced-colors:active) {\n  #buaa-panel,.workbench-header,dialog,.card {background:#f6f9fe;backdrop-filter:none}\n}\n";
+  style.textContent = ":host {\n  color-scheme: light;\n  font-family: \"Segoe UI\", \"Microsoft YaHei\", system-ui, sans-serif;\n  color: #17253a;\n  background: #f1f5fa;\n  line-height: 1.55;\n}\n* { box-sizing: border-box; }\n[hidden] { display: none !important; }\nbody { margin: 0; }\nmain { max-width: 1040px; margin: auto; padding: 36px 22px 60px; }\nheader { padding: 0 2px 12px; }\nh1 { margin: 0; font-size: clamp(1.8rem, 4vw, 2.65rem); }\nh2 { margin: 0 0 10px; font-size: 1.18rem; }\np { margin: 8px 0; }\n.eyebrow { color: #075f83; font-size: .91rem; font-weight: 700; }\n.mode-nav { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }\n.mode-nav a { padding: 6px 12px; border: 1px solid #b9c9d8; border-radius: 6px; color: #16436c; text-decoration: none; }\n.mode-nav a[aria-current=\"page\"] { background: #e4f1f7; border-color: #075f83; font-weight: 650; }\n.card { margin: 12px 0; padding: 20px; background: white; border: 1px solid #d8e2ee; border-radius: 12px; }\n.hint { color: #465d74; font-size: .92rem; }\n.actions[hidden] { display: none; }\n.actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0; }\nlabel, button, input, select, textarea, summary { font: inherit; }\nlabel:not(.check) { display: block; margin: 8px 0 4px; }\nbutton, select { border: 1px solid #a6b8cc; border-radius: 6px; background: white; padding: 6px 11px; color: #16436c; }\nbutton:not(:disabled), summary { cursor: pointer; }\nbutton:not(:disabled):hover { border-color: #075f83; background: #eef7fc; }\nbutton.primary { background: #075f83; border-color: #075f83; color: white; font-weight: 650; }\nbutton.primary:not(:disabled):hover { background: #054865; }\nbutton:disabled { opacity: .48; }\n:focus-visible { outline: 2px solid #0877ab; outline-offset: 2px; }\ndetails { margin: 12px 0; }\ntextarea { width: 100%; display: block; margin-bottom: 8px; padding: 8px; border: 1px solid #a6b8cc; border-radius: 6px; }\n.check { display: flex; align-items: baseline; gap: 7px; }\n#target, #counts { font-weight: 650; }\n#notice { color: #704400; }\n.result-filters { justify-content: flex-end; }\n.table-wrap { overflow: auto; max-height: 420px; border: 1px solid #d8e2ee; border-radius: 7px; }\ntable { width: 100%; min-width: 560px; border-collapse: collapse; font-size: .93rem; text-align: left; }\nth, td { padding: 8px 12px; border-bottom: 1px solid #e8edf3; }\nth { position: sticky; top: 0; background: #eaf1f8; }\ntr[data-state=\"added\"] td:nth-child(4), tr[data-state=\"existing\"] td:nth-child(4) { color: #126549; }\ntr[data-state=\"rejected\"] td:nth-child(4), tr[data-state=\"invalid\"] td:nth-child(4) { color: #a02627; }\ntr[data-state=\"unknown\"] td:nth-child(4) { color: #815000; font-weight: 700; }\ndialog { max-width: min(510px, 92vw); border: 1px solid #d8e2ee; border-radius: 12px; padding: 20px; }\ndialog::backdrop { background: #14273a66; }\n.input-error { padding: 10px; border: 1px solid #c33; color: #a02627; background: #fff4f4; }\n#hours-status { color: #704400; }\n#hours-proof-image { display: block; max-width: 100%; max-height: 400px; object-fit: contain; border: 1px solid #d8e2ee; margin: 8px 0; }\n\nth:nth-child(1) { min-width: 80px; }\nth:nth-child(2), td:nth-child(2) { min-width: 80px; }\nth:nth-child(3), td:nth-child(3) { min-width: 140px; }\nth:nth-child(4), td:nth-child(4) { min-width: 90px; }\n\n#result-jump-number { width: 6rem; }\n\n:host {\n  color-scheme: light;\n  font: 14px/1.55 -apple-system,BlinkMacSystemFont,\"SF Pro Text\",\"PingFang SC\",\"Segoe UI Variable\",\"Noto Sans CJK SC\",system-ui,sans-serif;\n  font-variant-numeric: tabular-nums;\n  color:#152842; background:transparent; text-align:left;\n  --blue:#075fcb; --line:#dbe5f2; --muted:#526580;\n}\n#buaa-panel {\n  width:min(730px,calc(100vw - 28px)); max-height:calc(100dvh - 84px);\n  overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; scrollbar-color:#b7c7dd transparent;\n  border:1px solid #ffffffed; border-radius:26px;\n  background:radial-gradient(ellipse at 100% 0,#d5e2ff,transparent 52%),radial-gradient(ellipse at 0 8%,#cff1ff,transparent 55%),#edf2fbf5;\n  box-shadow:0 20px 65px #102e5933,0 3px 16px #102e5917,inset 0 1px 1px white;\n  scroll-padding-top:125px;\n}\n#buaa-launcher,#buaa-title,.workbench-navigation button,.workbench-heading {display:flex;align-items:center;gap:7px}\nsvg {width:18px;height:18px;stroke:currentColor;stroke-width:1.85;stroke-linecap:round;stroke-linejoin:round;fill:none;flex:none}\n#buaa-launcher {padding:10px 17px;border:1px solid #ffffffb5;box-shadow:inset 0 1px 1px #ffffff7a,0 5px 20px #174c9840}\n.workbench-header {\n  position:sticky;top:0;z-index:4;padding:14px 18px 12px;\n  background:linear-gradient(115deg,#ecfaffda,#e2ebffdb);\n  backdrop-filter:blur(20px) saturate(150%);border-bottom:1px solid #fff9;\n}\n#buaa-title {font-size:19px;letter-spacing:.02em;font-weight:700}\n#buaa-title svg {padding:6px;width:34px;height:34px;border-radius:11px;background:linear-gradient(145deg,#2c9fff,#075adc);color:white;box-shadow:inset 0 1px 2px #fff9,0 3px 8px #1a62bb35}\n#buaa-version {color:var(--muted);font-size:12px;margin-left:2px}\n#buaa-close {margin-left:auto;min-height:32px;padding:4px 13px}\n.workbench-navigation {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px;margin-top:13px;padding:4px;background:#6186b71a;border-radius:24px;box-shadow:inset 0 1px 2px #1e477417,0 1px #fff9}\n.workbench-navigation button {justify-content:center;white-space:nowrap;font-size:14px;padding:6px 2px;border:1px solid transparent;background:transparent;box-shadow:none;color:#304d70}\n.workbench-navigation button:hover {background:#ffffff70;border-color:transparent}\n.workbench-navigation button[aria-pressed=true] {background:linear-gradient(145deg,#fff,#f6fbffeb);border-color:white;color:#005abe;box-shadow:0 2px 6px #385a8121,0 1px 2px #385a8115;font-weight:650}\n#buaa-switch-notice,#notice:not(:empty),#hours-status:not(:empty) {padding:8px 12px;border-radius:12px;color:#744307;background:#fff5e1}\nmain {padding:4px 16px 16px;counter-reset:step}\nmain > header,.eyebrow,p:empty,.table-wrap:has(tbody:empty),main:has(#counts:empty) .result-filters,\nmain:has(#counts:empty) #run-title ~ .hint, label:has(> #hours-sheet:empty) {display:none}\n#target {display:inline-block;max-width:100%}\n#target + .actions {display:inline-flex;margin:0 0 0 10px}\n#hours-target + button {margin:4px 0}\n#detail-save button[data-action=export]:enabled {background:#0763d1;color:white;border-color:#0763d1}\n#detail-save button[data-action=export]:enabled:hover {background:#0059bf}\n#detail-repeat {margin:0}\n#detail-repeat[open] {width:100%}\n#detail-probe-number {width:265px}\n#detail-probe-result,[data-project=\"probeResult\"] {white-space:pre-line;overflow-wrap:anywhere;user-select:text}\n#detail-saved-target {color:#145591}\n.card:has(#target):has(#go-site[hidden]) #target-title {margin-bottom:4px}\n.card {margin:10px 0 0;padding:14px 17px;border:1px solid #fff;border-radius:19px;background:#ffffffed;box-shadow:0 2px 6px #314e7409,0 1px 1px #304e7512;overflow-wrap:anywhere}\n.card :is(h2,h3),dialog h2 {margin:0 0 10px;font-size:16px;font-weight:660;line-height:1.5;display:flex;align-items:center;gap:9px}\n.card > :is(h2,h3)::before {counter-increment:step;content:counter(step);font-size:13px;border-radius:50%;background:#e6f2ff;color:var(--blue);width:24px;line-height:24px;text-align:center}\nh4 {margin:14px 0 0}\np {margin:6px 0}\n.hint,#detail-roster-status,#sheet-hint {font-size:13px;color:var(--muted)}\n.actions,.row {display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:9px 0}\n.actions:last-child,.row:last-child,.card > :last-child {margin-bottom:0}\nlabel:not(.check) {margin:6px 0}\n.row label,.actions label {margin:0}\nlabel.check {align-items:center;gap:8px;margin:9px 0}\nselect,button,input,textarea {max-width:100%;min-width:0;accent-color:var(--blue)}\nbutton,select,input:not([type=checkbox],[type=file]),textarea,input::file-selector-button {\n  min-height:36px;padding:6px 13px;border-radius:20px;font:inherit;line-height:1.45;\n  color:#104e94;background:linear-gradient(#ffffff,#f2f7ff);border:1px solid #ccddf2;\n  box-shadow:inset 0 1px 1px #fff,0 1px 2px #314e7411;\n}\n.file-picker {position:relative;display:flex;align-items:center;gap:12px;color:var(--muted);padding:7px 9px;background:#f2f7ff;border:1px dashed #b3cbe7;border-radius:13px}\n.file-picker span:first-child {border-radius:20px;color:var(--blue);background:white;padding:5px 14px;box-shadow:0 1px 4px #16447624;flex:none}\n.file-picker:hover {border-color:var(--blue)}\n.file-picker:focus-within {outline:2px solid #1384ec}\n.file-picker input[type=file]:disabled {cursor:default}\n.file-picker input[type=file] {position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}\ninput[type=file] {width:100%;display:block;color:var(--muted);padding:9px;background:#f3f8ff;border:1px dashed #b3cbe7;border-radius:13px}\ninput::file-selector-button {color:#0a58b2;cursor:pointer;margin-right:12px;padding:5px 13px}\nselect,input:not([type=checkbox],[type=file]),textarea {border-radius:11px;background:white;color:#182d47;padding-inline:10px}\ninput[type=checkbox] {margin:0;width:17px;height:17px;vertical-align:middle;flex:none}\ninput[type=checkbox]:enabled {cursor:pointer}\nbutton:not(:disabled):hover,input::file-selector-button:hover {background:#e5f1ff;border-color:#a0c6f3}\nbutton.primary {background:linear-gradient(170deg,#1277ed,#075cca);box-shadow:0 2px 6px #1657b326,inset 0 1px #ffffff40;border-color:#1170dc;color:white;font-weight:620;padding-inline:19px}\nbutton.primary:not(:disabled):hover {background:#0058c6}\nbutton:disabled,button.primary:disabled {opacity:1;color:#62738b;background:#eef2f8;border-color:#e2e9f3;box-shadow:none}\n:is(#pause,#hours-pause,[data-project=pause]):disabled,main:has(#counts:empty) :is(#download,.result-filters),#hours-export:disabled {display:none}\n:is(#pause,#hours-pause,[data-action=pause],[data-project=pause]) {background:#fff4dc;color:#834900;border-color:#f7daac}\n:is(#clear-history,#history-dialog button:not([value=cancel])) {color:#ae242d}\ndetails {margin:9px 0 0}\nsummary {font-size:13px;font-weight:570;color:#095dbb;padding:5px 0}\ndetails[open] {padding:8px 12px;background:#f3f7fd;border-radius:13px}\ndetails button {margin:4px 3px 4px 0}\nprogress {display:block;accent-color:#0971e7;width:100%;height:12px;margin:12px 0 4px}\n#detail-progress,#counts,#target,#hours-target {font-weight:620;color:#173c66}\n#detail-status:not(:empty),#detail-output-status:not(:empty),[data-project=status]:not(:empty) {background:#edf6ff;padding:9px 12px;border-radius:11px;color:#174b7d}\n.table-wrap {max-height:270px;border-radius:12px;border-color:var(--line)}\nth,td {padding:8px 10px;font-size:13px}\nth {background:#edf4fe;color:#375478}\ntbody tr:hover td {background:#ecf6ff}\ndialog {border-radius:22px;border:1px solid #fff;background:#f9fbfff5;backdrop-filter:blur(16px);box-shadow:0 20px 50px #17335230;color:#152842}\ndialog::backdrop {background:#10244350}\n:focus-visible {outline:3px solid #1384ec;outline-offset:2px}\n@media(max-width:630px) {\n  .workbench-navigation button {flex-direction:column;font-size:12px;gap:3px;border-radius:14px}\n  .workbench-header {padding:10px}\n  .workbench-navigation {border-radius:18px;margin-top:9px;gap:0}\n  main {padding:0 9px 12px}\n  .card {padding:13px}\n  #buaa-title {font-size:16px}\n  button {font-size:13px}\n  .row label {width:100%}\n}\n@media(max-width:369px) {\n  .workbench-navigation button {font-size:11px;letter-spacing:-.04em}\n  #buaa-version {display:none}\n}\n@media(max-height:480px) { .workbench-header {position:static} }\n@media(prefers-reduced-transparency:reduce),(forced-colors:active) {\n  #buaa-panel,.workbench-header,dialog,.card {background:#f6f9fe;backdrop-filter:none}\n}\n";
   const launcher = document.createElement('button');
   launcher.type = 'button';
   launcher.className = 'primary';

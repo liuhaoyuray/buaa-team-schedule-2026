@@ -2,6 +2,7 @@ import {cleanProjectText,projectActivityId,projectCatalogGroup,projectPeriod,pro
 import {detailApiEnvelope,detailApiError} from './detail-response.mjs';
 
 const catalogMethods = {
+  timing:'getTimingList',daily:'getDurationRecordInfoList',formal:'findFormalMember',personal:'selUserDetailByUid',
   junior:'findSubordinateOrgActivityList', directories:'queryProjectList',
   own:'findListByActivityIdAndName', detail:'findDetailsByIid', content:'findContentByIid', schedule:'getServerTimeByActivityId',
 };
