@@ -41,6 +41,7 @@ main:has(#counts:empty) #run-title ~ .hint, label:has(> #hours-sheet:empty) {dis
 #detail-repeat {margin:0}
 #detail-repeat[open] {width:100%}
 #detail-probe-number {width:265px}
+#detail-probe-result {white-space:pre-line;overflow-wrap:anywhere;user-select:text}
 #detail-saved-target {color:#145591}
 .card:has(#target):has(#go-site[hidden]) #target-title {margin-bottom:4px}
 .card {margin:10px 0 0;padding:14px 17px;border:1px solid #fff;border-radius:19px;background:#ffffffed;box-shadow:0 2px 6px #314e7409,0 1px 1px #304e7512;overflow-wrap:anywhere}

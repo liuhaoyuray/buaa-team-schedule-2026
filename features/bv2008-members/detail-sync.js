@@ -606,7 +606,7 @@ function createVolunteerDetailSync(JSZip) {
     const matchRequired = target && (targetFileChanged || draft);
     const hasRun = Boolean(run?.members.length && !matchRequired);
     const complete = hasRun && done===run.members.length;
-    buttons.probe.disabled = active || !pageReady;
+    buttons.sample.disabled = buttons.probe.disabled = active || !pageReady;
     field('probe-number').disabled = active;
     field('supplement').disabled = active;
     field('repeat').hidden = active || !complete;
@@ -1344,6 +1344,42 @@ function createVolunteerDetailSync(JSZip) {
     },false,outputStatus);
   });
 
+  buttons.sample.addEventListener('click',()=>{
+    const show=text=>{field('probe-result').textContent=text;};
+    void locked(async()=>{
+      show('正在选择有时长的成员…');
+      const site=await siteApi();
+      const picked=new Map();
+      const consider=members=>{
+        for(const m of members){
+          if(m.uid && Number(m.groupHours)>0) picked.set(m.uid,m);
+          if(picked.size>=5)break;
+        }
+      };
+      for(const scope of [currentScope(),currentScope()==='target'?'group':'target']){
+        const run=await loadRun(scope);
+        if(run?.groupId===site.groupId)consider(run.members);
+        if(picked.size>=5)break;
+      }
+      if(picked.size<5){
+        const {items}=await formalMemberPage(site,1);
+        consider(items);
+        for(const m of items){
+          if(picked.size>=5)break;
+          if(m.uid)picked.set(m.uid,m);
+        }
+      }
+      if(!picked.size)throw Error('没有可抽查的正式成员。');
+      const pages=[];
+      const catalog=await createCatalogStorage().load().catch(()=>[]);
+      for(const uid of picked.keys()){
+        show('正在抽查第 '+(pages.length+1)+' / '+picked.size+' 人…');
+        const data=await request(site,'details',{uid,pageNo:1,pageSize:rosterSize});
+        pages.push(validatePage(data,'userActivityList','activityCount',1,rosterSize).items);
+      }
+      show(detailProbeReport(pages,catalog));
+    },false,show);
+  });
   buttons.probe.addEventListener('click',()=> {
     const show=text=>{field('probe-result').textContent=text;};
     void locked(async()=>{
@@ -1368,12 +1404,8 @@ function createVolunteerDetailSync(JSZip) {
       const data=await request(site,'details',{uid:member.uid,pageNo:1,pageSize:rosterSize});
       const {items}=validatePage(data,'userActivityList','activityCount',1,rosterSize);
       if(!items.length)return show('这位成员没有可见明细，可换一个编号抽查。');
-      const evidence=items.map(detailActivityEvidence);
-      const ids=evidence.filter(r=>r.activityId);
-      const invalid=evidence.filter(r=>r.activityIdIssue).length;
-      const fields=[...new Set(ids.map(r=>r.activityIdSource))];
-      show('本页 '+items.length+' 条，直接取得活动 ID '+ids.length+' 条，冲突或无效 '+invalid+' 条。'+
-        (fields.length?'来源字段为 '+fields.join('、')+'。':'本页没有可直接采用的活动 ID。'));
+      const catalog=await createCatalogStorage().load().catch(()=>[]);
+      show(detailProbeReport([items],catalog));
     },false,show);
   });
   buttons.review.addEventListener('click',()=>locked(async ()=>captureReview(await siteApi()),true));
