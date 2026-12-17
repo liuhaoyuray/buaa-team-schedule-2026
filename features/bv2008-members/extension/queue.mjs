@@ -144,6 +144,20 @@ export async function runQueue({job, rows, retry, save, submit, stopped, update,
     let result;
     try {
       result = await submit(row);
+      // Both attempts stay under the same inFlight checkpoint. Never retry an ordinary unknown.
+      if (continueUnknown && result?.status==='unknown' && result.retrySpinner && !result.pause) {
+        result = {status:'unknown',reason:result.reason};
+        if (!stopped()) {
+          update(row.row, true);
+          const second = await submit(row,true);
+          if (second?.status==='blocked') {
+            result = {...result, pause:second.reason};
+          } else if (second?.status) {
+            const {retrySpinner,...final} = second;
+            result = {...final,reason:'超时取消后重试一次。'+(final.reason || '请核对官网结果。')};
+          }
+        }
+      }
     } catch {
       const reason = '与官网标签页的连接中断，请先核对结果。';
       result = {status: 'unknown', reason, pause: reason};

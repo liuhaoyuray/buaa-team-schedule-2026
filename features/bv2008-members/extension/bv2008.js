@@ -77,7 +77,7 @@
     inspect();
   });
 
-  const timing = {page: 45000, search: 60000, submit: 90000, stable: 350};
+  const timing = {page: 45000, search: 60000, submit: 90000, stable: 350, memberBusy: 20000, lateResult: 5000};
   const isLoading = scope => [...scope.querySelectorAll(
     '.ant-spin-spinning, .ant-btn-loading, .ant-skeleton, [aria-busy="true"]'
   )].some(visible);
@@ -104,12 +104,21 @@
 
   const isMemberRejection = result => ['not-registered','invalid-identity'].includes(result?.code);
 
-  async function submitAndWait(form, button, changed, recognize, readRejection = () => null) {
+  function memberStop(text) {
+    if (!/操作频繁|请求频繁|过于频繁|验证码|安全验证|登录失效|登录过期|重新登录|请先登录|次数.{0,10}(?:上限|限制|用完)|(?:今日|今天|当日).{0,18}(?:无法|不能|禁止|限制|暂停)|明天再试|明日再试|(?:连续|累计).{0,12}(?:5|五)次/.test(text)) return null;
+    const reason = '官网要求验证、重新登录或已限制操作，请检查官网提示。';
+    return {status:'unknown',reason,pause:reason};
+  }
+
+  async function submitAndWait(form, button, changed, recognize, readRejection = () => null, member = null) {
     const before = new Map(notices().map(({element, text}) => [element, text]));
     let success = null;
     let memberRejection = null;
     let candidate = null;
     let since = 0;
+    let loadingSince = null;
+    let uncertainNotice = false;
+    let lastKnown = null;
     const started = Date.now();
     button.click();
     return wait(() => {
@@ -123,7 +132,11 @@
         const inlineError = form.contains(element) && element.matches('.ant-form-item-explain-error');
         const fresh = text && before.get(element) !== text;
         if (!fresh && !inlineError) continue;
+        const restriction = member && memberStop(text);
+        if (restriction) return restriction;
         const recognized = fresh ? recognize(element, text) : null;
+        if (member && !recognized) uncertainNotice = true;
+        if (recognized) lastKnown = recognized;
         if (isMemberRejection(recognized)) memberRejection = recognized;
         else if (inlineError && text) {
           current = {status: 'rejected', reason: '官网校验姓名或证件号码未通过'};
@@ -136,10 +149,23 @@
       }
       const open = form.isConnected && visible(form);
       if (success && !open) return success;
-      if (success) return null;
       const explicitRejection = readRejection();
-      if (memberRejection || explicitRejection) return memberRejection || explicitRejection.result;
-      if (!current || (open && (isLoading(form) || !enabled(button)))) {
+      if (!success && (memberRejection || explicitRejection)) return memberRejection || explicitRejection.result;
+      const loading = open && (isLoading(form) || !enabled(button));
+      if (member) {
+        if (loading) loadingSince ??= Date.now();
+        else loadingSince = null;
+        if (loadingSince !== null && Date.now()-loadingSince >= timing.memberBusy) {
+          // Only the original member modal may be cancelled. A closed modal is not proof of failure.
+          if (dialog() !== form || !member.unchanged()) {
+            const reason = '添加表单内容已变化，请核对当前成员。';
+            return {status:'unknown',reason,pause:reason};
+          }
+          return {stalled:true,known:success || lastKnown || current,uncertainNotice,before};
+        }
+      }
+      if (success) return null;
+      if (!current || loading) {
         candidate = null;
         since = 0;
         return null;
@@ -280,7 +306,47 @@
     return closeMemberForm(form, result, isMemberRejection(result) ? rejection?.popup : null);
   }
 
-  async function submit({orgId, name, cert}) {
+  // Keep listening while the dialog closes. A server response can arrive after Cancel.
+  async function recoverSpinner(form, state, changed, rejection) {
+    const paused = reason => ({status:'unknown',reason,pause:reason});
+    const changedResult = () => paused('团体、页面或添加表单已变化，已保留进度。');
+    let known = state.known;
+    let uncertain = state.uncertainNotice;
+    const inspect = () => {
+      if (changed()) return changedResult();
+      for (const {element,text} of notices()) {
+        if (!text || state.before.get(element)===text) continue;
+        const stop = memberStop(text);
+        if (stop) return stop;
+        const result = classify(text);
+        if (!result) uncertain = true;
+        else if (result.status==='added' || !known) known = result;
+      }
+      return known || rejection.read()?.result;
+    };
+    const prior = inspect();
+    if (prior?.pause) return prior;
+    if (prior) return settleMemberRejection(form,prior,rejection.read());
+    const cancel = find(form,'button','取消');
+    if (dialog()!==form || !enabled(cancel)) return paused('官网仍在处理且无法取消，请核对当前成员。');
+    cancel.click();
+    const gone = () => !form.isConnected || !visible(form);
+    let closedAt = null;
+    const result = await wait(()=>{
+      const late = inspect();
+      if (late) return late;
+      if (!gone()) return null;
+      closedAt ??= Date.now();
+      if (dialog()) return changedResult();
+      if (Date.now()-closedAt < timing.lateResult) return null;
+      return {status:'unknown',reason:uncertain ? '取消后官网提示无法确认，请核对。' : '官网持续加载，已取消，未收到明确结果。',retrySpinner:!uncertain};
+    }, 5000 + timing.lateResult);
+    if (!result) return paused('点击取消后官网未恢复，请核对当前成员。');
+    if (result.pause || result.status==='unknown') return result;
+    return settleMemberRejection(form,result,rejection.read());
+  }
+
+  async function submit({orgId, name, cert, retrySpinner = false}) {
     const blocked = reason => ({status: 'blocked', reason});
     const unknown = reason => ({status: 'unknown', reason});
     if (busy) return blocked('这个官网标签页已有一批正在处理。');
@@ -291,6 +357,7 @@
     if (dialog() || document.querySelector('[role="dialog"][aria-modal="true"]:not([aria-hidden="true"])')) {
       return blocked('请先处理官网已经打开的弹窗，再继续。');
     }
+    const previous = retrySpinner ? new Map(notices().map(({element,text})=>[element,text])) : null;
     busy = true;
     let clicked = false;
     let rejection;
@@ -343,12 +410,22 @@
       if (!filled) return blocked('官网表单尚未准备好，已暂停并保留进度。');
       if (filled.result) return await settleMemberRejection(form, filled.result, filled);
 
+      if (previous) {
+        // A late result during the reopen still belongs to this same member.
+        for (const {element,text} of notices()) {
+          if (!text || previous.get(element)===text) continue;
+          const stop = memberStop(text);
+          if (stop) return stop;
+          return await settleMemberRejection(form,classify(text) || unknown('重试前出现新的官网提示，请核对。'),rejection.read());
+        }
+      }
       clicked = true;
       const result = await submitAndWait(form, confirm, targetChanged, (element, text) => {
         const recognized = classify(text);
         if (isMemberRejection(recognized)) rejection.capture(element, text, true);
         return recognized;
-      }, rejection.read);
+      }, rejection.read, {unchanged:()=>nameField.value===name && certField.value===cert});
+      if (result?.stalled) return await recoverSpinner(form,result,targetChanged,rejection);
 
       if (!result) {
         const uncertain = unknown('官网未给出可识别的处理结果，请先到成员列表核对。');

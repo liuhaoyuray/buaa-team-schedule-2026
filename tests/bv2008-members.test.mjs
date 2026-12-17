@@ -199,6 +199,33 @@ test('installable archive bundles its reader and preserves known and uncertain s
     assert.equal(continueJob.results[2].status,'unknown');
     assert.equal(continueJob.results[3].status,'unknown');
     assert.equal(continueJob.results[5].status,'added');
+    const timeout = {status:'unknown',reason:'spinner',retrySpinner:true};
+    const stalled = recoverJob();
+    const calls = [];
+    await runQueue({...options,job:stalled,rows:rows.slice(0,3),continueUnknown:true,submit:async (row,again=false)=>{
+      assert.equal(checkpoint.inFlight,row.row);
+      calls.push([row.row,again]);
+      if (row.row===2 && again) return {status:'existing',reason:'已是成员'};
+      return row.row===4 ? {status:'added',reason:'添加成功'} : timeout;
+    }});
+    assert.deepEqual(calls,[[2,false],[2,true],[3,false],[3,true],[4,false]]);
+    assert.equal(stalled.results[2].status,'existing');
+    assert.equal(stalled.results[3].status,'unknown');
+    assert.match(stalled.results[3].reason,/重试一次/);
+    assert.equal(stalled.results[3].retrySpinner,undefined);
+    assert.equal(stalled.results[4].status,'added');
+    assert.equal(checkpoint.inFlight,null);
+
+    let manualPause=false;
+    const stoppedJob=recoverJob();
+    await runQueue({...options,job:stoppedJob,continueUnknown:true,stopped:()=>manualPause,submit:async ()=>{
+      assert.equal(manualPause,false);
+      manualPause=true;
+      return timeout;
+    }});
+    assert.equal(stoppedJob.results[2].status,'unknown');
+    assert.equal(stoppedJob.results[3],undefined);
+
     const paused = recoverJob();
     const statuses = [];
     const pauseReason = await runQueue({...options,job:paused,continueUnknown:true,submit:async row=>{

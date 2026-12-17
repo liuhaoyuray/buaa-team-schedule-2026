@@ -59,3 +59,28 @@ test('a confirmed registration failure resolves even if the member form remains 
   assert.equal(observed.status, 'rejected');
   assert.equal(observed.code, 'not-registered');
 });
+
+test('only a continuously busy unchanged member dialog qualifies for cancellation', async () => {
+  const form = {...visible(),isConnected:true,contains:()=>false,querySelector:()=>({}),querySelectorAll:()=>[visible()]};
+  const {timing,submitAndWait} = helpers({body:{},querySelectorAll:q=>q.includes('.ant-modal') ? [form] : []});
+  timing.memberBusy = 80;
+  timing.submit = 900;
+  let clicks = 0;
+  const attempt = unchanged => submitAndWait(form,{click(){ clicks++; }},()=>false,()=>null,()=>null,{unchanged});
+  assert.equal((await attempt(()=>true)).stalled,true);
+  const changed = await attempt(()=>false);
+  assert.equal(changed.status,'unknown');
+  assert.ok(changed.pause);
+  assert.equal(clicks,2);
+});
+
+test('a site restriction preempts member timeout recovery', async () => {
+  let notices=[];
+  const {submitAndWait} = helpers({body:{},querySelectorAll:()=>notices});
+  const form={...visible(),isConnected:true,contains:()=>false,querySelectorAll:()=>[visible()]};
+  const result = await submitAndWait(form,{click(){
+    notices=[{...visible(),textContent:'今日添加次数已达到上限'}];
+  }},()=>false,()=>null,()=>null,{unchanged:()=>true});
+  assert.ok(result.pause);
+  assert.equal(result.retrySpinner,undefined);
+});

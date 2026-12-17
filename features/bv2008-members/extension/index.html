@@ -54,7 +54,7 @@
         <button id="download" type="button">下载结果清单</button>
         <button id="clear-history" type="button">清除历史</button>
       </div>
-      <p id="queue-hint" class="hint">每次提交最多等 90 秒。单条结果不明会记为「待核对」，然后处理下一人。</p>
+      <p id="queue-hint" class="hint">连续加载 20 秒会尝试取消，等 5 秒仍无结果时重试一次。仍不明确则记为「待核对」，继续下一人。</p>
       <p id="notice" role="status" aria-live="polite"></p>
       <p id="counts"></p>
       <div class="actions result-filters">

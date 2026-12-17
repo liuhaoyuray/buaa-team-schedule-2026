@@ -320,10 +320,16 @@ async function runBatch(retry) {
       retry,
       continueUnknown: !forActivity,
       save: (updated, row) => progress.write(batch.key, updated, row == null ? [] : [row]),
-      submit: row => message({type: mode + '-submit', orgId: target.id, target,
+      submit: (row,retrySpinner = false) => message({type: mode + '-submit', orgId: target.id, target, retrySpinner,
         name: row.name, cert: row.cert, identifier: row.identifier}),
       stopped: () => pause,
-      update: row => { activeRow = row; render(); },
+      update: (row, retrying) => {
+        activeRow = row;
+        if (!forActivity && !pause && row != null) {
+          notice('原表第 '+row+' 行 · '+(retrying ? '官网持续加载，已取消。正在重试一次。' : '正在添加成员…'));
+        }
+        render();
+      },
     });
     notice(result);
   });
