@@ -6,6 +6,14 @@
     </div>
     <button id="confirmedDutyExport">下载值班表</button>
   </div>
-  <label class="day-focus">查看日期<select id="dutyDay" aria-label="按星期查看值班"></select></label>
+  <div class="duty-filters">
+    <label class="day-focus"><select id="dutyDay" aria-label="按星期查看值班"></select></label>
+    <label><select id="dutyPerson" aria-label="按姓名查班次"></select></label>
+  </div>
+  <div id="dutyPersonal" hidden>
+    <div><strong id="dutyPersonalTitle"></strong><button id="dutyPin" type="button">固定到首页</button></div>
+    <p id="dutyPersonalNext" aria-live="polite"></p>
+    <p id="dutyPersonalWeek"></p>
+  </div>
   <div id="confirmedDutyTable" class="table-scroll" role="region" aria-label="周一至周五值班安排" tabindex="0"></div>
 </div>

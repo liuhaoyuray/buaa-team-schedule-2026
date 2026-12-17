@@ -1,3 +1,19 @@
 <dialog id="wsSearchDialog" class="ws-search-dialog" aria-labelledby="wsSearchTitle"><div class="dialog-head"><h2 id="wsSearchTitle">你想找什么？</h2><button data-ws-close="wsSearchDialog" aria-label="关闭搜索">×</button></div><label class="ws-sr-only" for="wsGlobalSearch">搜索姓名、学院、学号或功能</label><input id="wsGlobalSearch" type="search" placeholder="姓名、学院、学号，或要做的事…" autocomplete="off"><div id="wsSearchResults" role="listbox" aria-label="搜索结果"></div><p class="ws-search-hint"><span><kbd>↑</kbd> <kbd>↓</kbd> 选择　<kbd>Enter</kbd> 打开</span><span><kbd>Esc</kbd> 关闭</span></p></dialog>
-<dialog id="wsMoreDialog" class="ws-more-dialog" aria-labelledby="wsMoreTitle"><div class="dialog-head"><h2 id="wsMoreTitle">全部功能</h2><button data-ws-close="wsMoreDialog">关闭</button></div><div class="ws-more-routes"><!--DIALOG-ROUTES--></div><button id="wsMoreSearch" class="ws-wide-button"><!--SEARCH-ICON--> 搜索功能或同学</button></dialog>
+<dialog id="wsMoreDialog" class="ws-more-dialog" aria-labelledby="wsMoreTitle">
+  <div class="dialog-head">
+    <h2 id="wsMoreTitle">全部功能</h2>
+    <button id="wsEditNav" type="button" aria-controls="wsNavEditor" aria-expanded="false">编辑底栏</button>
+    <button data-ws-close="wsMoreDialog" aria-label="关闭全部功能">×</button>
+  </div>
+  <form id="wsNavEditor" hidden>
+    <p>选择中间三个快捷入口，设置只保存在当前浏览器。</p>
+    <div class="ws-slot-list"></div>
+    <div class="ws-edit-actions">
+      <button type="button" id="wsResetNav">恢复默认</button>
+      <button type="submit" class="primary">保存</button>
+    </div>
+  </form>
+  <div class="ws-more-routes"><!--DIALOG-ROUTES--></div>
+  <button id="wsMoreSearch" class="ws-wide-button"><!--SEARCH-ICON--> 搜索功能或同学</button>
+</dialog>
 <div class="ws-mobile-nav" role="navigation" aria-label="快捷导航"><!--MOBILE-ROUTES--></div>

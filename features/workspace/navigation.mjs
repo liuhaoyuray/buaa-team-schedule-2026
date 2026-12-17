@@ -53,6 +53,22 @@ export const groups = [
   {label:'事务与档案', ids:['office','colleges','league','gallery','lottery','settings'], sidebar:['office','colleges','gallery']}
 ];
 
+export const monitorShortcuts=[
+  ['annual','年度看板','年度看板','week','全校志愿服务统计与学院对比'],
+  ['activity','活动异常','活动异常','planner','按项目累计时长筛查'],
+  ['day','单日异常','单日异常','query','按单日累计时长筛查'],
+  ['cup','理纯杯辅助评审','理纯杯','awards','分组查看指标与试算得分']
+].map(([tab,label,short,art,description])=>({
+  id:'monitor-'+tab,label,short,description,icon:icon(art),group:'志愿服务数据中心',
+  aliases:'志愿时长',href:'volunteer-monitor/#'+tab,deep:true
+}));
+export const mobileDefaults=['query','duty','volunteer-monitor'];
+export const mobileLabels={
+  home:'首页',query:'查空闲',week:'周总览',planner:'共同排期',person:'个人课表',duty:'值班表',
+  directory:'部门名录',students:'学生查询','volunteer-monitor':'数据中心',bvtools:'工具箱',office:'报销指南',
+  colleges:'学院名单',awards:'荣誉库','teaching-roster':'研支团',league:'团统数据',gallery:'照片墙',
+  lottery:'抽奖',settings:'校历设置'
+};
 export const common = ['query','duty','office','volunteer-monitor','students','bvtools'];
 export const homeGroups = [
   {label:'课表与排班',ids:['week','planner','person']},

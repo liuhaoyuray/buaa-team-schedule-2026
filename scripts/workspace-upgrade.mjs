@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import {common, groups, homeGroups, icon, routeLink, routes, standaloneRoutes} from '../features/workspace/navigation.mjs';
+import {common, monitorShortcuts, mobileDefaults, mobileLabels, groups, homeGroups, icon, routeLink, routes, standaloneRoutes} from '../features/workspace/navigation.mjs';
 import {writeStudentDirectory} from './student-directory.mjs';
 
 function sections(entries) {
@@ -9,8 +9,7 @@ function sections(entries) {
 }
 
 function mobileNavigation() {
- const items=[['home','首页'],['query','查空闲'],['bvtools','工具箱'],['office','报销']];
- return items.map(([id,label])=>'<button type="button" data-ws-route="'+id+'">'+icon(id)+'<span>'+label+'</span></button>').join('')+
+ return ['home',...mobileDefaults].map(id=>'<button type="button" data-ws-route="'+id+'" aria-label="'+routes[id][0]+'">'+icon(id)+'<span>'+mobileLabels[id]+'</span></button>').join('')+
   '<button type="button" id="wsMoreButton" aria-haspopup="dialog">'+icon('more')+'<span>全部</span></button>';
 }
 
@@ -21,7 +20,7 @@ export async function applyWorkspaceUpgrade(root,template,app){
  const home=homeSource.replace('<!--HOME-COMMON-->',common.map(id=>routeLink(id,true)).join(''))
   .replace('<!--HOME-GROUPS-->',sections(homeGroups));
  const bar=barSource.replace('<!--SEARCH-ICON-->',icon('search')).replace('<!--LIST-ICON-->',icon('directory'));
- const dialogs=dialogSource.replace('<!--DIALOG-ROUTES-->',sections([{label:'首页',ids:['home']},...groups]))
+ const dialogs=dialogSource.replace('<!--DIALOG-ROUTES-->',sections(groups))
   .replace('<!--MOBILE-ROUTES-->',mobileNavigation()).replace('<!--SEARCH-ICON-->',icon('search'));
  template=template.replace(/<!--WS-[A-Z]+-->[\s\S]*?<!--\/WS-[A-Z]+-->/g,'').replace(/<style id="buaa-workspace-style">[\s\S]*?<\/style>\s*/g,'');
  const block=(name,html)=>'<!--WS-'+name+'-->'+html+'<!--/WS-'+name+'-->';
@@ -52,8 +51,8 @@ export async function applyWorkspaceUpgrade(root,template,app){
   .replace('function persistSelectionOriginal(){','function persistSelection(){');
  app=app.replace('visibleBottom=Math.min(innerHeight,rect.bottom)','visibleBottom=Math.min(innerHeight,rect.bottom,document.querySelector(\'.ws-mobile-nav\')?.getBoundingClientRect().top||innerHeight)');
  app=app.replace(/frame\.src='lottery\.html\?v=[^']*'/,"frame.src='lottery.html?v=20261024-workspace3'");
- const navigation=Object.entries(routes).map(([id,[label,description,aliases]])=>({id,label,description,aliases:aliases||'',icon:icon(id),group:groups.find(group=>group.ids.includes(id))?.label||'',href:standaloneRoutes[id]}));
- app+='\n/* WORKSPACE_UPGRADE_START */\n'+js.replace('/*__NAVIGATION__*/[]',()=>JSON.stringify(navigation))+'\nwindow.addEventListener("message",e=>{const f=document.querySelector(".league-frame");if(f&&e.source===f.contentWindow&&e.origin===location.origin&&e.data?.type==="league-height"&&Number.isFinite(e.data.height))f.style.height=Math.min(30000,Math.max(850,e.data.height))+"px"});\n/* WORKSPACE_UPGRADE_END */';
+ const navigation=Object.entries(routes).map(([id,[label,description,aliases]])=>({id,label,short:mobileLabels[id],description,aliases:aliases||'',icon:icon(id),group:groups.find(group=>group.ids.includes(id))?.label||'',href:standaloneRoutes[id]}));
+ app+='\n/* WORKSPACE_UPGRADE_START */\n'+js.replace('/*__NAVIGATION__*/[]',()=>JSON.stringify([...navigation,...monitorShortcuts]))+'\nwindow.addEventListener("message",e=>{const f=document.querySelector(".league-frame");if(f&&e.source===f.contentWindow&&e.origin===location.origin&&e.data?.type==="league-height"&&Number.isFinite(e.data.height))f.style.height=Math.min(30000,Math.max(850,e.data.height))+"px"});\n/* WORKSPACE_UPGRADE_END */';
  await fs.mkdir(path.join(root,'public/league'),{recursive:true});
  for(const name of ['index.html','league.css','league.js','model.mjs','data.json'])await fs.copyFile(path.join(root,'features/league',name),path.join(root,'public/league',name));
  const studentTarget=path.join(root,'public/students');
@@ -88,7 +87,7 @@ export async function applyWorkspaceUpgrade(root,template,app){
 }
 
 export async function applyWorkspaceShell(root,template,app){
- const css=await fs.readFile(path.join(root,'features/workspace/shell.css'),'utf8');
+ const css=(await Promise.all(['shell.css','mobile.css'].map(name=>fs.readFile(path.join(root,'features/workspace',name),'utf8')))).join('\n');
  const sidebar=routeLink('home')+groups.filter(group=>group.sidebar.length).map(group=>
   '<div class="ws-nav-group"><p>'+group.label+'</p>'+group.sidebar.map(id=>routeLink(id)).join('')+'</div>').join('');
  const utility='<button type="button" id="officeMore" class="ws-all-tools" aria-haspopup="dialog">'+icon('more')+'<span>全部功能</span></button>';

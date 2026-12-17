@@ -28,6 +28,14 @@ function runQuery(){runQueryOriginal();if(window.WorkspaceApp)window.WorkspaceAp
   setView(view);
 
  }
+ function markCurrent(view){
+  document.querySelectorAll('nav [data-ws-route], .ws-more-routes [data-ws-route], .ws-mobile-nav [data-ws-route]').forEach(link=>{
+   const current=link.dataset.wsRoute===view;
+   link.classList.toggle('active',current);
+   if(current)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');
+  });
+  $('wsMoreButton').classList.toggle('active',!document.querySelector('.ws-mobile-nav [aria-current="page"]'));
+ }
  function onView(view){
   const {label,description,group}=routeById.get(view);
   document.body.dataset.workspaceView=view;
@@ -35,12 +43,7 @@ function runQuery(){runQueryOriginal();if(window.WorkspaceApp)window.WorkspaceAp
   $('wsArea').textContent=group;
   $('pageTitle').textContent=label;
   $('pageIntro').textContent=description;
-  document.querySelectorAll('nav [data-ws-route], .ws-more-routes [data-ws-route], .ws-mobile-nav [data-ws-route]').forEach(link=>{
-   const current=link.dataset.wsRoute===view;
-   link.classList.toggle('active',current);
-   if(current)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');
-  });
-  $('wsMoreButton').classList.toggle('active',!document.querySelector('.ws-mobile-nav [aria-current="page"]'));
+  markCurrent(view);
   if(location.hash!=='#'+view)history.replaceState(null,'','#'+view);
   if(view==='home')refreshHome();if(view==='query')refreshQuery();
   window.scrollTo({top:0,behavior:'instant'});
@@ -79,7 +82,8 @@ function runQuery(){runQueryOriginal();if(window.WorkspaceApp)window.WorkspaceAp
  }
  function renderSearch(){
   const q=$('wsGlobalSearch').value.trim().toLocaleLowerCase();
-  hits=[...routes.filter(r=>[r.label,r.description,r.group,r.aliases].join(' ').toLocaleLowerCase().includes(q)).map(r=>({type:'route',id:r.id,title:r.label,sub:r.description,icon:r.icon})),...active.filter(p=>q&&[p.name,p.college,p.studentId,getContact(p)].some(v=>String(v||'').toLocaleLowerCase().includes(q))).sort((a,b)=>a.name.localeCompare(b.name,'zh')).map(p=>({type:'person',id:p.id,title:p.name,sub:p.department+' · '+p.campus+' · '+(p.college||''),icon:p.name.slice(-1)}))].slice(0,12);
+  const choices=q?[...routes].sort((a,b)=>Number(b.label.includes(q))-Number(a.label.includes(q))):routes;
+  hits=[...choices.filter(r=>[r.label,r.description,r.group,r.aliases].join(' ').toLocaleLowerCase().includes(q)).map(r=>({type:'route',id:r.id,title:r.label,sub:r.description,icon:r.icon})),...active.filter(p=>q&&[p.name,p.college,p.studentId,getContact(p)].some(v=>String(v||'').toLocaleLowerCase().includes(q))).sort((a,b)=>a.name.localeCompare(b.name,'zh')).map(p=>({type:'person',id:p.id,title:p.name,sub:p.department+' · '+p.campus+' · '+(p.college||''),icon:p.name.slice(-1)}))].slice(0,12);
   hitIndex=Math.min(Math.max(0,hitIndex),Math.max(0,hits.length-1));
   $('wsSearchResults').innerHTML=hits.map((h,i)=>'<button id="wsSearchOption'+i+'" data-ws-hit="'+i+'" role="option" aria-selected="'+(i===hitIndex)+'"><span class="ws-search-icon">'+(h.type==='route'?h.icon:escapeHTML(h.icon))+'</span><span><strong>'+escapeHTML(h.title)+'</strong><small>'+escapeHTML(h.sub)+'</small></span><b>'+(h.type==='person'?'课表 ↗':'↗')+'</b></button>').join('')||'<div class="ws-empty">没有找到结果，试试姓名、学号或功能名。</div>';
   if(hits.length)$('wsGlobalSearch').setAttribute('aria-activedescendant','wsSearchOption'+hitIndex);else $('wsGlobalSearch').removeAttribute('aria-activedescendant');
@@ -108,7 +112,93 @@ function runQuery(){runQueryOriginal();if(window.WorkspaceApp)window.WorkspaceAp
  }
  narrow.addEventListener('change',positionSearch);
  positionSearch();
- $('wsSearchLaunch').onclick=openSearch;$('wsMoreSearch').onclick=openSearch;$('wsMoreButton').onclick=()=>$('wsMoreDialog').showModal();if($('officeMore'))$('officeMore').onclick=()=>$('wsMoreDialog').showModal();
+ const mobileBar=document.querySelector('.ws-mobile-nav');
+ const mobileButtons=[...mobileBar.querySelectorAll('[data-ws-route]')].slice(1);
+ const defaultNav=mobileButtons.map(b=>b.dataset.wsRoute);
+ const navKey='buaa-workspace-mobile-v1';
+ function validatedNav(value){
+  return Array.isArray(value)&&value.length===defaultNav.length&&new Set(value).size===value.length&&
+    value.every(id=>id!=='home'&&routeById.has(id))?value:[...defaultNav];
+ }
+ let shortcuts=validatedNav(read(navKey,null));
+ const homeGrid=$('wsHomeQuick'), desktopQuick=[...homeGrid.children];
+ const availableLinks=new Map([...document.querySelectorAll('.ws-more-routes [data-ws-route]')].map(a=>[a.dataset.wsRoute,a]));
+ function renderQuick(){
+  for(const [id,a] of availableLinks){
+   const r=routeById.get(id);
+   a.setAttribute('aria-label',r.label);
+   a.querySelector('strong').textContent=narrow.matches&&r.label.length>6?r.short:r.label;
+  }
+  if(!narrow.matches){homeGrid.replaceChildren(...desktopQuick);return;}
+  const priority=['students','colleges','planner','gallery','directory','person','query','duty','volunteer-monitor','week','bvtools','office'];
+  const picks=priority.filter(id=>!shortcuts.includes(id)).slice(0,6);
+  homeGrid.replaceChildren(...picks.map(id=>availableLinks.get(id).cloneNode(true)));
+  for(const a of homeGrid.children){a.classList.remove('active');a.removeAttribute('aria-current');}
+ }
+ const editor=$('wsNavEditor'), editButton=$('wsEditNav'), more=$('wsMoreDialog');
+ const slotFields=mobileButtons.map((_,index)=>{
+  const label=document.createElement('label'),icon=document.createElement('span'),select=document.createElement('select');
+  select.setAttribute('aria-label','快捷入口 '+(index+1));
+  const monitor=document.createElement('optgroup');
+  monitor.label='直达数据中心';
+  for(const r of routes)if(r.id!=='home')(r.deep?monitor:select).append(new Option(r.label,r.id));
+  select.append(monitor);
+  select.onchange=()=>{
+   const previous=select.dataset.current;
+   const other=slotFields.find(s=>s!==select&&s.value===select.value);
+   if(other)other.value=previous;
+   syncPreview();
+  };
+  label.append(icon,select);editor.querySelector('.ws-slot-list').append(label);
+  return select;
+ });
+ function syncPreview(){
+  for(const select of slotFields){
+   select.dataset.current=select.value;
+   select.previousElementSibling.innerHTML=routeById.get(select.value).icon;
+  }
+ }
+ function setDraft(value){slotFields.forEach((s,i)=>s.value=value[i]);syncPreview();}
+ function editNav(open){
+  editor.hidden=!open;
+  more.classList.toggle('editing-nav',open);
+  editButton.textContent=open?'取消':'编辑底栏';
+  editButton.setAttribute('aria-expanded',String(open));
+  $('wsMoreTitle').textContent=open?'编辑底栏':'全部功能';
+  if(open)setDraft(shortcuts);
+  more.scrollTop=0;
+ }
+ function applyBar(){
+  mobileButtons.forEach((button,i)=>{
+   const r=routeById.get(shortcuts[i]);
+   button.dataset.wsRoute=r.id;button.setAttribute('aria-label',r.label);
+   button.innerHTML=r.icon+'<span>'+r.short+'</span>';
+  });
+  renderQuick();markCurrent(state.view);
+ }
+ function openMore(){
+  editNav(false);more.showModal();more.scrollTop=0;
+ }
+ editButton.onclick=()=>editNav(editor.hidden);
+ $('wsResetNav').onclick=()=>setDraft(defaultNav);
+ editor.onsubmit=event=>{
+  event.preventDefault();
+  const updated=validatedNav(slotFields.map(s=>s.value));
+  shortcuts=updated;
+  applyBar();more.close();
+  try{localStorage.setItem(navKey,JSON.stringify(updated));toast('底栏已更新');}
+  catch{toast('浏览器未允许保存，底栏仅在本次打开时生效');}
+ };
+ window.addEventListener('storage',event=>{
+  if(event.key===navKey||event.key===null){shortcuts=validatedNav(read(navKey,null));applyBar();}
+ });
+ narrow.addEventListener('change',()=>{editNav(false);renderQuick();});
+ applyBar();
+ $('wsHomeMore').onclick=()=>{openMore();editNav(true);};
+ $('wsMoreButton').onclick=openMore;
+ if($('officeMore'))$('officeMore').onclick=openMore;
+ $('wsSearchLaunch').onclick=openSearch;
+ $('wsMoreSearch').onclick=openSearch;
  $('wsGlobalSearch').oninput=()=>{hitIndex=0;renderSearch();};
  $('wsGlobalSearch').onkeydown=e=>{if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();hitIndex=(hitIndex+(e.key==='ArrowDown'?1:-1)+Math.max(hits.length,1))%Math.max(hits.length,1);renderSearch();$('wsSearchOption'+hitIndex)?.scrollIntoView({block:'nearest'});}if(e.key==='Enter'){e.preventDefault();chooseHit(hitIndex);}};
  document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();openSearch();}else if(e.key==='/'&&!e.target.closest('input,textarea,select,[contenteditable=true]')&&!document.querySelector('dialog[open]')){e.preventDefault();openSearch();}});
