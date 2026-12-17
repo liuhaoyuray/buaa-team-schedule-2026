@@ -366,7 +366,10 @@ function createProjectCollector(ExcelJS) {
   });
   refresh();
   get('probe').addEventListener('click',()=>run(async()=>{
+    let step='核对本机活动台账';
     const show=text=>{get('probeResult').textContent=text;};
+    const notify=text=>{step=text.replace(/…$/,'');show(text);};
+    show(step+'…');
     try{
       const id=projectActivityId(get('probeId').value);
       if(!id)throw Error('请粘贴完整的数字活动 ID。');
@@ -376,10 +379,11 @@ function createProjectCollector(ExcelJS) {
           if(!lock)throw Error('正在读取个人明细，请稍后反查。');
           const project=(await storage.load()).find(p=>p.id===id);
           if(!project)throw Error('本机台账未收录这个活动 ID。');
-          show(await probePostHours(await connect(),project,show));
+          notify('连接当前团体…');
+          show(await probePostHours(await connect(),project,notify));
         });
       });
-    }catch(error){ show(stopped?'反查已停止，未修改任何记录。':(error.message||'反查失败。')); }
+    }catch(error){ show(stopped?'反查已停止，未修改任何记录。':step+'未完成。'+(error.message||'反查失败。')); }
   }));
   get('resume').addEventListener('click',()=>run(collect,true));
   get('collect').addEventListener('click',()=>run(collect));

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         志愿北京 · 批量录入助手
 // @namespace    buaa-volunteer-tools
-// @version      0.28.2
+// @version      0.28.3
 // @description  添加志愿者、录入时长、采集个人明细与活动台账。
 // @match        https://www.bv2008.cn/*
 // @match        https://bv2008.cn/*
@@ -4456,7 +4456,7 @@ function matchDetailTargets(targets,members,officialRows=new Map(),lookups) {
 }
 
 const detailOperations = {
-  timing:'读取活动岗位名单',daily:'查询岗位逐日时长',formal:'核对正式成员',personal:'读取个人明细',
+  zoneRecords:'读取下级团体时长记录',timing:'读取活动岗位名单',daily:'查询岗位逐日时长',formal:'核对正式成员',personal:'读取个人明细',
   roster:'读取正式成员名单',
   details:'读取个人时长明细',
   rosterStatus:'查询正式成员表导出状态',
@@ -5929,7 +5929,7 @@ function createVolunteerDetailSync(JSZip) {
 
 
 const catalogMethods = {
-  timing:'getTimingList',daily:'getDurationRecordInfoList',formal:'findFormalMember',personal:'selUserDetailByUid',
+  zoneRecords:'getDurationRecordListToZone',timing:'getTimingList',daily:'getDurationRecordInfoList',formal:'findFormalMember',personal:'selUserDetailByUid',
   junior:'findSubordinateOrgActivityList', directories:'queryProjectList',
   own:'findListByActivityIdAndName', detail:'findDetailsByIid', content:'findContentByIid', schedule:'getServerTimeByActivityId',
 };
@@ -6240,42 +6240,68 @@ async function probePostHours(site,project,notify=()=>{}){
   const posts=[...new Set((info.activityPostList||[]).map(p=>projectActivityId(p.iid)).filter(Boolean))];
   if(!posts.length)throw Error('该活动没有返回可核实的岗位。');
   const seen=new Set(), samples=[];
-  let scanned=0,numbered=0,tried=0,checkedPosts=0;
+  let scanned=0,numbered=0,tried=0,checkedPosts=0,unreadable=0,limited=false;
   for(const postId of posts.slice(0,2)){
     const common={activityId:id,postId,orgId};
-    notify('读取第 '+(++checkedPosts)+' 个岗位首页…');
-    const {rows}=pilotList(await site.request('timing',{...common,pageNo:1,pageSize:50}));
+    notify('读取第 '+(++checkedPosts)+' 个岗位'+(own?'时长名单':'下级团体时长记录')+'…');
+    // The subordinate view only exposes the read-only record list. Do not use the
+    // owner-only per-person calendar for a subordinate activity.
+    const {rows,total}=pilotList(await site.request(own?'timing':'zoneRecords',{...common,pageNo:1,pageSize:50}));
+    if(!own && total>rows.length)limited=true;
     scanned+=rows.length;
-    for(const row of rows.filter(r=>r.activityTime==null || r.activityTime==='' || probeHours(r.activityTime)>0)){
-      const uid=probeUid(row.uid),q=detailTargetQuery({id:row.userNumber});
-      if(!uid||!q||seen.has(uid))continue;
-      seen.add(uid);
+    const groups=new Map();
+    for(const row of rows){
+      if((row.activityId!=null&&projectActivityId(row.activityId)!==id) ||
+         (row.postId!=null&&projectActivityId(row.postId)!==postId))throw Error('官网返回的活动或岗位不一致，已停止。');
+      if(probeHours(row.activityTime)===0)continue;
+      const q=detailTargetQuery({id:row.userNumber});
+      if(!q||(row.uid!=null&&!probeUid(row.uid))){unreadable++;continue;}
+      const number=q.params.userNumber;
+      if(!groups.has(number))groups.set(number,[]);
+      groups.get(number).push(row);
+    }
+    for(const [number,entries] of groups){
+      if(seen.has(number))continue;
+      seen.add(number);
       numbered++;
       if(tried>=3)continue;
-      notify('核对第 '+(++tried)+' 人的正式成员身份和逐日时长…');
-      const match=pilotList(await site.request('formal',{...q.params,pageNo:1,pageSize:50}));
-      if(match.total!==1 || probeUid(match.rows[0].uid)!==uid || formalNumber(match.rows[0].userNumber)!==q.params.userNumber)continue;
-      const history=await site.request('daily',{...common,uid:row.uid});
-      if(!Array.isArray(history.dataList) || (history.totalCount!=null && Number(history.totalCount)!==history.dataList.length)){
-        throw Error('岗位逐日记录不完整，未作匹配。');
+      notify('核对第 '+(++tried)+' 人的正式成员身份…');
+      const match=pilotList(await site.request('formal',{userNumber:number,pageNo:1,pageSize:50}));
+      if(match.total!==1||formalNumber(match.rows[0].userNumber)!==number)continue;
+      const uid=probeUid(match.rows[0].uid);
+      if(!uid || entries.some(r=>r.uid!=null&&probeUid(r.uid)!==uid))continue;
+      let daily;
+      if(own){
+        notify('读取第 '+tried+' 人的岗位逐日时长…');
+        const history=await site.request('daily',{...common,uid:match.rows[0].uid});
+        if(!Array.isArray(history.dataList) || (history.totalCount!=null && Number(history.totalCount)!==history.dataList.length)){
+          throw Error('岗位逐日记录不完整，未作匹配。');
+        }
+        for(const r of history.dataList){
+          if((r.uid!=null&&probeUid(r.uid)!==uid) || (r.activityId!=null&&projectActivityId(r.activityId)!==id) ||
+             (r.postId!=null&&projectActivityId(r.postId)!==postId))throw Error('逐日记录归属不一致，停止反查。');
+        }
+        daily=history.dataList;
+      }else{
+        // "申请时间" is a comparison candidate only, never a confirmed service day.
+        daily=entries.map(r=>({time:r.time,durationHour:r.activityTime}));
       }
-      for(const r of history.dataList){
-        if((r.uid!=null&&probeUid(r.uid)!==uid) || (r.activityId!=null&&projectActivityId(r.activityId)!==id) ||
-           (r.postId!=null&&projectActivityId(r.postId)!==postId))throw Error('逐日记录归属不一致，停止反查。');
-      }
-      const personal=pilotList(await site.request('personal',{uid:row.uid,pageNo:1,pageSize:50}),'userActivityList','activityCount');
-      samples.push(comparePostDays(project,history.dataList,personal.rows,personal.total===personal.rows.length));
+      notify('核对第 '+tried+' 人的个人明细…');
+      const personal=pilotList(await site.request('personal',{uid:match.rows[0].uid,pageNo:1,pageSize:50}),'userActivityList','activityCount');
+      samples.push(comparePostDays(project,daily,personal.rows,personal.total===personal.rows.length));
     }
     if(tried>=3)break;
   }
   const sum=key=>samples.reduce((n,s)=>n+s[key],0);
   return [
     (own?'本级':'二级团体')+'已结项活动 · '+id+' · 已查 '+checkedPosts+' / '+posts.length+' 个岗位首页',
-    '岗位行 '+scanned+' 条，可核编号且时长非零或未列时长 '+numbered+' 人，抽查 '+tried+' 人，正式成员核实 '+samples.length+' 人。',
-    '官网逐日正时长 '+sum('positive')+' 条，个人明细同名、同日、同时长唯一吻合 '+sum('same')+' 条。',
+    '岗位首页 '+scanned+' 条，可核编号 '+numbered+' 人，编号不可用 '+unreadable+' 条。抽查 '+tried+' 人，正式成员核实 '+samples.length+' 人。',
+    (own?'官网逐日正时长 ':'下级时长记录（用申请时间对照）')+sum('positive')+' 条，个人明细同名、同日、同时长唯一吻合 '+sum('same')+' 条。',
     '不吻合 '+sum('missing')+'，重复 '+sum('ambiguous')+'，编号冲突 '+sum('conflict')+'，个人明细超一页未判 '+sum('partial')+'，格式异常 '+sum('invalid')+'。',
-    sum('same')?'本次样本可反查。仅作验证，未绑定活动 ID。':'本次没有足够证据确认匹配。'
-  ].join('\n');
+    limited?'仅对照岗位首页，跨页重复未核实。':'',
+    !scanned?'官网岗位首页没有记录。':!numbered?'首页没有可读编号或有时长的成员。':!samples.length?'未能唯一对应本团体正式成员。':
+    sum('same')?(own?'本次样本可反查。仅作验证，未绑定活动 ID。':'样本日期吻合，申请时间仍需核实，未绑定活动 ID。'):'本次没有足够证据确认匹配。'
+  ].filter(Boolean).join('\n');
 }
 
 function createCatalogStorage() {
@@ -6646,7 +6672,10 @@ function createProjectCollector(ExcelJS) {
   });
   refresh();
   get('probe').addEventListener('click',()=>run(async()=>{
+    let step='核对本机活动台账';
     const show=text=>{get('probeResult').textContent=text;};
+    const notify=text=>{step=text.replace(/…$/,'');show(text);};
+    show(step+'…');
     try{
       const id=projectActivityId(get('probeId').value);
       if(!id)throw Error('请粘贴完整的数字活动 ID。');
@@ -6656,10 +6685,11 @@ function createProjectCollector(ExcelJS) {
           if(!lock)throw Error('正在读取个人明细，请稍后反查。');
           const project=(await storage.load()).find(p=>p.id===id);
           if(!project)throw Error('本机台账未收录这个活动 ID。');
-          show(await probePostHours(await connect(),project,show));
+          notify('连接当前团体…');
+          show(await probePostHours(await connect(),project,notify));
         });
       });
-    }catch(error){ show(stopped?'反查已停止，未修改任何记录。':(error.message||'反查失败。')); }
+    }catch(error){ show(stopped?'反查已停止，未修改任何记录。':step+'未完成。'+(error.message||'反查失败。')); }
   }));
   get('resume').addEventListener('click',()=>run(collect,true));
   get('collect').addEventListener('click',()=>run(collect));
@@ -6678,7 +6708,7 @@ function createProjectCollector(ExcelJS) {
 
 (() => {
   if (document.getElementById('buaa-volunteer-batch-panel')) return;
-  const version = "0.28.2";
+  const version = "0.28.3";
   const host = document.createElement('div');
   host.id = 'buaa-volunteer-batch-panel';
   host.style.cssText = 'position:fixed;right:14px;top:68px;z-index:2147483000;max-width:calc(100vw - 28px)';

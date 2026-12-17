@@ -48,3 +48,30 @@ test('stops when org differs, no cross-user lookups on failed membership, no con
   api.request=async(k,q)=>k==='timing'?Promise.reject(Error('无权限')):read.call(api,k,q);
   await assert.rejects(probePostHours(api,p),/无权限/);
 });
+test('subordinate reports compare only authorized record-list dates and never use the owner calendar',async()=>{
+  const site=mock(),base=site.request;
+  const project={...p,scope:'junior',organizationId:'3474089',organization:'测试团体'};
+  site.request=async(k,q)=>{
+    if(k==='detail')return {dataMap:{details:{iid:id,activityName:name,orgId:project.organizationId,activityPostList:[{iid:postId}]}}};
+    if(k==='zoneRecords'){
+      assert.equal(q.orgId,project.organizationId);
+      return {dataList:[{time:day.time+' 08:10:00',activityTime:7.5,userNumber:users[0].userNumber}],totalCount:1};
+    }
+    assert.ok(['personal','formal'].includes(k));
+    return base.call(site,k,q);
+  };
+  const report=await probePostHours(site,project);
+  assert.match(report,/唯一吻合 1 条/);
+  assert.match(report,/申请时间仍需核实/);
+  assert.doesNotMatch(report,/007002|intern/);
+});
+test('subordinate access denial never falls back to own-group timing',async()=>{
+  const site=mock(),calls=[];
+  site.request=async(k,q)=>{
+    calls.push(k);
+    if(k==='detail')return {dataMap:{details:{iid:id,activityName:name,orgId:'3474089',activityPostList:[{iid:postId}]}}};
+    throw Error('无权查看下级时长记录');
+  };
+  await assert.rejects(probePostHours(site,{...p,scope:'junior',organizationId:'3474089'}),/无权/);
+  assert.deepEqual(calls,['detail','zoneRecords']);
+});
