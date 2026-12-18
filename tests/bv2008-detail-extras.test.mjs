@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {detailProbeReport,detailActivityEvidence,detailAnnual,detailServiceFields,reviewWithAnnual,linkedActivityRows} from '../features/bv2008-members/detail-extras.mjs';
+import {detailActivityEvidence,detailAnnual,detailServiceFields,reviewWithAnnual,linkedActivityRows} from '../features/bv2008-members/detail-extras.mjs';
 
 test('collect only readable service fields, preserving zeros and text IDs',()=>{
   assert.deepEqual(detailServiceFields({record_id:'00001234567890123456',orgName:'团体',post_name:'岗*',trainDuration:0,phone:'unused'}),
@@ -40,17 +40,4 @@ test('only explicit activity IDs or official activity URLs are usable',()=>{
     assert.equal(detailActivityEvidence(row).activityId,'');
   }
   assert.match(detailActivityEvidence({activity_id:123456,activityUrl:url}).activityIdIssue,/冲突/);
-});
-
-test('diagnostic separates source, ambiguous identifiers and catalog hits without exposing row contents',()=>{
-  const p={id:'123456',name:'测试活动'};
-  const report=detailProbeReport([[{activity_id:p.id,activity_name:p.name,uid:'456789',notes:'不应展示'}],
-    [{iid:p.id,activity_name:p.name},{activity_id:'456789',activity_name:'其他活动'}],[]],[p]);
-  assert.match(report,/抽查 3 人，其中 2 人有明细，共 3 条/);
-  assert.match(report,/直接取得活动 ID 2 条/);
-  assert.match(report,/按 ID 命中 1 条，其中名称一致 1 条/);
-  assert.match(report,/iid  1 \/ 1 \/ 1/);
-  assert.doesNotMatch(report,/123456|456789|测试活动|其他活动|不应展示/);
-  assert.match(detailProbeReport([[]],[]),/不能判断/);
-  assert.match(detailProbeReport([[{record_id:'123456',postId:'123456'}]],[p]),/直接取得活动 ID 0 条/);
 });

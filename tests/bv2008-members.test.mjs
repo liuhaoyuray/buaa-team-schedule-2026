@@ -22,6 +22,14 @@ test('installable archive bundles its reader and preserves known and uncertain s
     const bytes = await fs.readFile(archive);
     await writeMemberImport(path.resolve(import.meta.dirname, '..'), output);
     assert.deepEqual(await fs.readFile(archive), bytes, 'repeated synchronization should preserve the archive');
+    const script = await fs.readFile(path.join(output, 'bv2008-batch-helper.user.js'), 'utf8');
+    const instructions = await fs.readFile(guide, 'utf8');
+    for (const content of [script, instructions]) {
+      assert.doesNotMatch(content, /反查时长|只读反查|活动 ID 抽查|抽查一页明细|自动抽查|detailProbeReport|probePostHours|getDurationRecordListToZone/);
+    }
+    for (const marker of ['detailActivityEvidence', '按活动 ID 关联', '同步到监控平台', '单独补采资料', '开始增量更新']) {
+      assert.ok(script.includes(marker), marker);
+    }
     const zip = await Zip.loadAsync(bytes);
     const manifest = JSON.parse(await zip.file('manifest.json').async('string'));
     assert.deepEqual(manifest.permissions, ['activeTab', 'scripting', 'storage']);
