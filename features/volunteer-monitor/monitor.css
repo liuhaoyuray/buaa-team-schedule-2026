@@ -375,7 +375,7 @@
  #vm-pair-cards h3{min-height:0;margin:8px 0}
  #volunteer-monitorView[data-view="duplicate"] #vm-table :is(table,tbody){display:block;min-width:0;width:100%}
  #volunteer-monitorView[data-view="duplicate"] #vm-table thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
- #volunteer-monitorView[data-view="duplicate"] #vm-table tr{display:grid;grid-template-columns:auto 1fr auto;gap:6px 10px;align-items:center;padding:14px;border-bottom:1px solid var(--campus-line)}
+ #volunteer-monitorView[data-view="duplicate"] #vm-table tr{display:grid;grid-template-columns:max-content minmax(0,1fr) 108px;gap:7px 8px;align-items:center;padding:12px;border-bottom:1px solid var(--campus-line)}
  #volunteer-monitorView[data-view="duplicate"] #vm-table tr td{position:static;display:block;min-width:0;max-width:none;padding:0;border:0;white-space:normal;width:auto;text-align:left;overflow-wrap:anywhere}
  #volunteer-monitorView[data-view="duplicate"] #vm-table td:nth-child(3){grid-column:1/3;grid-row:2}
  #volunteer-monitorView[data-view="duplicate"] #vm-table td:nth-child(4){grid-column:1/3;grid-row:3}
@@ -383,4 +383,7 @@
  #volunteer-monitorView[data-view="duplicate"] #vm-table td:nth-child(6){grid-column:3;grid-row:3;font-weight:600}
  #volunteer-monitorView[data-view="duplicate"] #vm-table td:nth-child(6)::before{content:'每笔 '}
  #volunteer-monitorView[data-view="duplicate"] #vm-table td:nth-child(7){grid-column:3;grid-row:1/3}
+ #volunteer-monitorView[data-view="duplicate"] #vm-table .vm-review-link{width:100%;padding:6px 4px}
+ #volunteer-monitorView[data-view="duplicate"] #vm-table .vm-pair-reason{margin-top:5px}
+ #volunteer-monitorView[data-view="duplicate"] #vm-table .campus-name-link{max-width:6em}
 }
