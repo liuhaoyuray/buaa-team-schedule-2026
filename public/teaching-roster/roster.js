@@ -12,7 +12,7 @@ const prev = document.querySelector('#prev');
 const next = document.querySelector('#next');
 const reset = document.querySelector('#reset');
 const pageSize = 20;
-const mobileLabels = ['', '', '学院', '服务地', '服务单位', '服务时间'];
+const mobileLabels = ['', '', '志愿者编号', '学院', '服务地', '服务单位', '服务时间'];
 let roster = [];
 let page = 1;
 let exporting = false;
@@ -31,7 +31,7 @@ function filteredRoster() {
     (!cohort.value || member.cohort === Number(cohort.value)) &&
     (!province.value || member.province === province.value) &&
     (!locality.value || member.locality === locality.value) &&
-    (!query || [member.name, member.college, member.province, member.locality, member.organization]
+    (!query || [member.name, member.volunteerId, member.college, member.province, member.locality, member.organization]
       .some(value => normalize(value).includes(query)))
   );
 }
@@ -48,6 +48,7 @@ function render() {
     const cells = [
       `第${member.cohort}届 / ${dispatchYearLabel(member)}`,
       member.name,
+      member.volunteerId,
       member.college,
       [member.province, member.locality].filter(Boolean).join(' '),
       member.organization,
@@ -108,6 +109,7 @@ async function exportRoster() {
       {header: '届次', key: 'cohort', width: 11},
       {header: '派出年份', key: 'year', width: 13},
       {header: '姓名', key: 'name', width: 22},
+      {header: '志愿者编号', key: 'volunteerId', width: 22, style: {numFmt: '@'}},
       {header: '学院', key: 'college', width: 38},
       {header: '服务省区', key: 'province', width: 14},
       {header: '服务地', key: 'locality', width: 21},
@@ -118,7 +120,7 @@ async function exportRoster() {
       member.planned ? {...member, year: dispatchYearLabel(member)} : member
     ));
     sheet.views = [{state: 'frozen', ySplit: 1}];
-    sheet.autoFilter = 'A1:H' + sheet.rowCount;
+    sheet.autoFilter = 'A1:I' + sheet.rowCount;
     sheet.getRow(1).eachCell(cell => {
       cell.font = {bold: true, color: {argb: 'FFFFFFFF'}};
       cell.fill = {type: 'pattern', pattern: 'solid', fgColor: {argb: 'FF25455F'}};

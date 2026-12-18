@@ -15,7 +15,7 @@
     <section class="roster" aria-label="成员名单">
       <div class="filters">
         <label for="search">搜索名单
-          <input id="search" type="search" placeholder="姓名、学院或服务单位">
+          <input id="search" type="search" placeholder="姓名、编号、学院或服务单位">
         </label>
         <label for="cohort">届次
           <select id="cohort"><option value="">全部届次</option></select>
@@ -38,6 +38,7 @@
           <thead role="rowgroup"><tr role="row">
             <th scope="col">届次 / 派出年份</th>
             <th scope="col">姓名</th>
+            <th scope="col">志愿者编号</th>
             <th scope="col">学院</th>
             <th scope="col">服务地</th>
             <th scope="col">服务单位</th>
@@ -55,6 +56,7 @@
     <details>
       <summary>数据说明</summary>
       <p>第5至22届来自北航研支团历届成员名册，第23至28届来自校内派出汇总。服务单位沿用各届资料中的名称，横线表示原资料缺项。2023至2025年部分服务单位按分团接续服务情况补录。</p>
+      <p>第24至29届的志愿者编号来自研支团成员名册。其余届次暂未补录编号，导出时该列留空。</p>
       <p>第29届为2026年选拔、计划2027年派出的成员，服务地、服务单位和服务时间待确认。</p>
     </details>
   </main>
