@@ -123,6 +123,9 @@ export function linkReason(link){
     case 'C':case 'D':return '台账中只有一个同名项目，参与日期与服务期相差 '+link.gap+' 天';
     case 'E':return '同名项目的服务期相差 '+link.gap+' 天，单位仅供参考';
     case 'F':return '多个同名项目的日期均不吻合，最近相差 '+link.gap+' 天';
+    case 'review-A':return '活动名称、参与人员或日期与校内台账相符，仅推定立项单位。';
+    case 'review-B':return '仅部分人员或活动信息吻合，所列单位为候选，具体项目待核实。';
+    case 'review-C':return '原活动名称明确提及北航，按本次复核计入校内，立项单位暂缺。';
     case 'range-unit':return '台账仅列起止两日，参与日期在活动期内，同名同期候选与历史立项单位一致。仅推定单位，未确认具体活动。';
     case 'H':return '经复核，参与日期吻合，原活动名称与台账名称相差一个字';
     case 'G':return '同名同期项目涉及多个立项单位，无法确定具体单位';

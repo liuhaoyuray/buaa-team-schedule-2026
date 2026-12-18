@@ -1,6 +1,6 @@
-import {reviewMatch,resolveFinding} from './review-model.mjs?v=4';
-import {activityResolver,onCampus,linkReason,linkGrade} from './activity-scope.mjs?v=4';
-import {dashboardClient} from './server-client.mjs?v=6';
+import {reviewMatch,resolveFinding} from './review-model.mjs?v=5';
+import {activityResolver,onCampus,linkReason,linkGrade} from './activity-scope.mjs?v=5';
+import {dashboardClient} from './server-client.mjs?v=7';
 import {studentSiteMatches,siteLabel} from '../students/site-scope.mjs?v=1';
 import {chinaDate, dayKey, sharedRecord, recordRange, defaultMonitorLimits, ageFromSchoolBirthDate} from './shared-model.mjs?v=4';
 import {decryptMonitorData, monitorDataBytes, monitorDataKey, readMonitorData} from './access.mjs?v=2';
@@ -18,6 +18,8 @@ if (root) init(root);
 function init(root) {
   const get = name => root.querySelector('#vm-' + name);
   const service=document.documentElement.dataset.vmApi==='1'?dashboardClient(get):null;
+  const pairTab=root.querySelector('[data-vm-tab="duplicate"]');
+  if(service)pairTab.hidden=false;
   let privateOpen=false;
   function progress(stage,text) {
     get('loader').hidden=false;
@@ -73,6 +75,9 @@ function init(root) {
     get('end').value = year + '-12-31';
   }
   function linkLabel(link){
+    if(link?.rule==='review-C')return '单位待定';
+    if(link?.rule==='review-B')return '候选单位';
+    if(link?.rule==='review-A')return '单位推定';
     const grade=linkGrade(link);
     if(grade==='uncertain')return link.rule==='G'?'不确定':'存疑';
     return grade==='inferred'?'推定':'';
@@ -88,6 +93,27 @@ function init(root) {
     button.onclick=()=>inspect(item);
     return button;
   }
+  const pairReason={id:'活动编号相同',alias:'活动别名与台账对应',title:'活动名称相同'};
+  function comparePair({member,records,reason,label}){
+    const dialog=get('pair-dialog');
+    get('pair-student').textContent=[member.name,member.student.id,member.student.college].filter(Boolean).join('　');
+    get('pair-basis').textContent=label+'　'+pairReason[reason]+'，两笔时长相同。';
+    get('pair-cards').replaceChildren(...records.map((record,i)=>{
+      const card=node('article'),link=record.project;
+      const title=node('h3');
+      title.append(activityTitle(record)||'未提供活动名称');
+      const top=node('div',null,'vm-pair-top');
+      top.append(node('b','记录'+(i?'二':'一')),node('span',onCampus(link)?'校内':'校外',onCampus(link)?'vm-inside':'vm-outside'));
+      card.append(top,title,node('strong',format.format(record.hours)+' 小时'),node('p','参与日期　'+record.date));
+      const unit=unitText(link);
+      card.append(node('p',(link?.candidates?.length?'候选单位':'立项单位')+'　'+(unit||'未提供')));
+      if(link?.id)card.append(node('p','台账编号　'+link.id));
+      card.append(node('small',linkReason(link)));
+      return card;
+    }));
+    dialog.showModal();get('pair-close').focus();
+  }
+  get('pair-close').onclick=()=>get('pair-dialog').close();
   async function inspect({member,records,label,hours}){
     const sequence=++inspection;
     const activity=view==='activity', limit=limits[view];
@@ -484,7 +510,7 @@ function init(root) {
       exporting=true;
       enableDownloads();
       status.textContent='正在读取全部 '+format.format(total)+' 条异常…';
-      job=new Worker(new URL('review-worker.mjs?v=4',import.meta.url),{type:'module'});
+      job=new Worker(new URL('review-worker.mjs?v=5',import.meta.url),{type:'module'});
       job.onerror=()=>end('导出组件加载失败，请刷新后重试。');
       job.onmessage=({data})=>{
         if(data.error)return end(data.error);
@@ -582,7 +608,8 @@ function init(root) {
     if(service && !result)service.cancel();
     reviewSet=null;enableDownloads();
     if(!exporting)get('export-status').textContent='';
-    const findings=view==='activity'||view==='day';
+    const duplicate=view==='duplicate';
+    const findings=view==='activity'||view==='day'||duplicate;
     get('finding-filters').hidden=get('downloads').hidden=!findings;
     if(findings){
       if(result?.orgChoices)showUnits(result.orgChoices);
@@ -615,12 +642,13 @@ function init(root) {
     for (const item of root.querySelectorAll('[data-vm-period]')) item.hidden = directory;
     for (const item of root.querySelectorAll('[data-vm-directory]')) item.hidden = !directory;
     get('search').placeholder = directory ? '姓名、学号、志愿者编号或专业' : '姓名、学号或活动';
-    const rule = view==='activity' ? '所选日期内，同一活动累计超过 '+limitFormat.format(limits.activity)+' 小时。' :
+    const rule = duplicate ? '同一学生在同一天有两笔等时长记录，且活动编号、名称或已核对的别名相符。每笔只配对一次，原始时长全部保留。' :
+      view==='activity' ? '所选日期内，同一活动累计超过 '+limitFormat.format(limits.activity)+' 小时。' :
       view==='day' ? '按参与日期累计，单日超过 '+limitFormat.format(limits.day)+' 小时。' :
       '';
     const scope=activeScope();
     const focused=findings&&!!(scope.area||scope.org);
-    get('rule').textContent = rule+(focused?' 只列出含符合条件明细的异常，累计时长和导出明细保留完整核查依据。':'');
+    get('rule').textContent = rule+(focused&&!duplicate?' 只列出含符合条件明细的异常，累计时长和导出明细保留完整核查依据。':'');
     get('rule').hidden = !rule;
     const filter = readFilter(directory);
     const range = {start:get('start').value,end:get('end').value};
@@ -645,9 +673,9 @@ function init(root) {
         enableDownloads();
       }
       if(!service&&catalogError)get('export-status').textContent='台账未加载，归属筛选和导出暂不可用。点击清除归属筛选重试。';
-      const labels=filtered?[(college||(get('search').value.trim()?'搜索结果':siteLabel(get('site').value)))+' · 涉及学生',view==='activity'?'活动异常记录':'单日异常记录','合计超出（小时）']:
+      const labels=duplicate?['涉及学生','疑似重复组数','其中活动别名对应'] : filtered?[(college||(get('search').value.trim()?'搜索结果':siteLabel(get('site').value)))+' · 涉及学生',view==='activity'?'活动异常记录':'单日异常记录','合计超出（小时）']:
         ['全校 · 有记录人数','活动超阈值记录','单日超阈值记录'];
-      const values=!period?[]:filtered?[
+      const values=!period?[]:duplicate?[result.paired.people,result.total,result.paired.aliases]:filtered?[
         result?.filtered?.people??new Set(items.map(r=>r.uid)).size,result?.total??items.length,
         result?.filtered?.excess??items.reduce((s,r)=>s+r.hours-limits[view],0)
       ]:[period.observed,period.counts?.activity??period.activity.length,period.counts?.day??period.day.length];
@@ -657,12 +685,13 @@ function init(root) {
       });
     }
     const columns = directory ? ['姓名','学号','系号','学院／书院','培养层次','入学年级','志愿者编号','明细条数','累计时长（小时）'] :
+      duplicate?['姓名','学号','学院','参与日期','两条活动明细','每笔时长','核查'] :
       ['姓名','学号','学院',view==='activity'?'活动':'参与日期','累计时长','明细'];
     const empty = !directoryData ? '正在加载数据。' : !directory && !valid ? '请选择有效的日期区间。' :
       directory ? '没有符合条件的在校生。' : !period ?
         findingError || (catalogError?'台账读取失败。':'正在计算异常…') : '没有符合条件的记录。';
     const count = !directory && valid && !period && !findingError ?
-      '正在读取…' : '共 ' + format.format(result?.total ?? items.length) + (directory?' 人':' 条');
+      '正在读取…' : '共 ' + format.format(result?.total ?? items.length) + (directory?' 人':duplicate?' 组':' 条');
     let lastUnit;
     renderTable(columns,items,item=>{
       const row = node('tr');
@@ -677,6 +706,16 @@ function init(root) {
         td(row,member.volunteerLabel,'').className = 'campus-numeric';
         td(row,member.count==null ? '' : format.format(member.count),'').className = 'campus-numeric';
         td(row,member.hours==null ? '' : format.format(member.hours),'').className = 'campus-numeric';
+      } else if(duplicate){
+        td(row,member.student.college);td(row,item.label);
+        const titles=node('div',null,'vm-pair-names');
+        for(const [i,r] of item.records.entries())titles.append(node('span',(i?'二　':'一　')+(r.name||'未提供活动名称')));
+        td(row,titles);
+        td(row,format.format(item.records[0].hours)+' 小时');
+        const compare=node('button','对比明细','vm-review-link');
+        compare.type='button';compare.setAttribute('aria-haspopup','dialog');
+        compare.onclick=()=>comparePair(item);
+        td(row,compare).append(node('small',pairReason[item.reason],'vm-pair-reason'));
       } else {
         td(row,member.student.college);
         const title=td(row,item.label);
@@ -837,7 +876,8 @@ function init(root) {
     }));
     render(result);
     const route=location.hash.slice(1);
-    if(['annual','cup','day','activity'].includes(route))root.querySelector('[data-vm-tab="'+route+'"]').click();
+    if(service&&route==='duplicate')pairTab.click();
+    else if(['annual','cup','day','activity'].includes(route))root.querySelector('[data-vm-tab="'+route+'"]').click();
   }
 
   get('site').addEventListener('change',()=>{

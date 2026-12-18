@@ -1,4 +1,4 @@
-import {onCampus,linkGrade,linkReason} from './activity-scope.mjs?v=4';
+import {onCampus,linkGrade,linkReason} from './activity-scope.mjs?v=5';
 
 export function reviewMatch(link,{area,org}){
   if(area&&(area==='inside')!==onCampus(link))return false;
@@ -45,6 +45,11 @@ export function reviewRows(item,query,serial){
       included?'是':'否',p?.candidates?.join('、')||'',String(p?.id||r.activityId||''),linkReason(p)];
   });
   if(!hits||!Number.isFinite(hours)||Math.abs(hours-item.hours)>0.00001)throw Error('异常时长与明细不一致，请刷新后重新导出。');
+  if(query.view==='duplicate'){
+    if(records.length!==2||records[0].date!==records[1].date||records[0].hours!==records[1].hours)throw Error('配对明细不一致，请刷新后重试。');
+    return {summary:[...common,item.label,records[0].hours,details[0][5],details[1][5],
+      ({id:'同编号',title:'同名',alias:'活动别名'})[item.reason],''],details};
+  }
   const summary=[...common,item.label,item.hours,limit,round(item.hours-limit),records.length,
     round(matched),unique(details.filter(r=>r[10]==='是').map(r=>r[7])),
     unique(details.filter(r=>r[10]==='是').map(r=>r[8])),'',''];

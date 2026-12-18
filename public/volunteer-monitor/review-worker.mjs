@@ -1,6 +1,6 @@
 // Load the platform's local ZIP library only on an explicit export.
 import '../vendor/jszip-3.10.1.min.js';
-import {reviewRows} from './review-model.mjs?v=4';
+import {reviewRows} from './review-model.mjs?v=5';
 
 const head='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
 const ns='http://schemas.openxmlformats.org/spreadsheetml/2006/main';
@@ -73,9 +73,10 @@ function sheet(columns){
 
 async function workbook(items,q,group){
   const book=new self.JSZip();
-  const activity=q.view==='activity',focused=q.area||q.org;
+  const activity=q.view==='activity',duplicate=q.view==='duplicate',focused=q.area||q.org;
   const common=[['序号',8,0,4],['姓名',11,2,3],['学号',15,1,4],!group&&['学院（书院）',21,3,3]];
-  const roster=sheet([...common,[activity?'活动名称':'参与日期',activity?31:16,4,activity?3:7],
+  const roster=duplicate?sheet([...common,['参与日期',16,4,7],['每笔时长\n（小时）',12,5,4],
+    ['记录一',28,6,3],['记录二',28,7,3],['匹配依据',14,8,3],['学院核查意见',24,9,5]]):sheet([...common,[activity?'活动名称':'参与日期',activity?31:16,4,activity?3:7],
     ['累计时长\n（小时）',12,5,4],['超出时长\n（小时）',12,7,4],['明细\n条数',9,8,4],
     focused&&['所选时长\n（小时）',12,9,4],['学院核查意见',activity?28:40,12,5]]);
   const detail=sheet([['名单序号',11,0,4],...common.slice(1),['参与日期',16,4,7],['活动名称',30,5,3],
@@ -96,9 +97,9 @@ async function workbook(items,q,group){
     count+=details.length;
   }
   const period=q.start.slice(0,4)===q.end.slice(0,4)&&q.start.endsWith('-01-01')&&q.end.endsWith('-12-31')?q.start.slice(0,4)+'年度':'';
-  const title=(group||'北京航空航天大学')+period+'学生志愿服务'+(activity?'单项活动':'单日')+'时长';
+  const title=(group||'北京航空航天大学')+period+'学生志愿服务'+(duplicate?'疑似重复记时':(activity?'单项活动':'单日')+'时长');
   const conditions=[q.area==='inside'?'校内':q.area==='outside'?'校外':'',q.org==='__uncertain'?'单位存疑或不确定':q.org,q.q?'检索词“'+q.q+'”':''].filter(Boolean);
-  const notes=['注：统计期为'+q.start+'至'+q.end+'，'+(activity?'同一活动累计':'单日累计')+'超过'+q.limits[q.view]+'小时的记录列入核查范围。'+
+  const notes=['注：统计期为'+q.start+'至'+q.end+'，'+(duplicate?'同一学生同日两笔等时长记录按活动编号、名称或已复核别名配对。两笔均保留，未扣减时长。':(activity?'同一活动累计':'单日累计')+'超过'+q.limits[q.view]+'小时的记录列入核查范围。')+
     (conditions.length?'本表筛选范围为'+conditions.join('、')+'。':'')];
   book.file('xl/worksheets/sheet1.xml',roster.finish(title+'核查表',[...notes,
     '共涉及'+people.size+'名学生、'+items.length+'条核查事项。请按序号查阅时长明细，核实实际服务时间。如有出入，请在学院核查意见栏注明。']));
@@ -121,7 +122,7 @@ self.onmessage=async({data})=>{
     if(data.items){for(const item of data.items)received.push(item);return;}
     const {query:q,split,total}=data;
     if(received.length!==total||!total)throw Error('记录数变化，请刷新后重新导出。');
-    const title=(q.view==='activity'?'活动':'单日')+'志愿服务时长核查表_'+q.start+'至'+q.end+(q.area==='inside'?'_校内':q.area==='outside'?'_校外':'')+(q.org?'_'+safe(q.org==='__uncertain'?'单位待定':q.org):'');
+    const title=(q.view==='duplicate'?'疑似重复记时核查表_':(q.view==='activity'?'活动':'单日')+'志愿服务时长核查表_')+q.start+'至'+q.end+(q.area==='inside'?'_校内':q.area==='outside'?'_校外':'')+(q.org?'_'+safe(q.org==='__uncertain'?'单位待定':q.org):'');
     let content,file;
     if(split){
       const groups=new Map(),archive=new self.JSZip();

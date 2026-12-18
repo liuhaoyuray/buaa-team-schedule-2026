@@ -50,14 +50,14 @@ export function dashboardClient(get) {
     const data={site:get('site').value,q:get('search').value,view,limits,page,size:Number(get('page-size').value),
       college:get('college').value,stage:get('stage').value,grade:get('grade').value,
       start:get('start').value,end:get('end').value};
-    if(view==='activity'||view==='day'){
+    if(view==='activity'||view==='day'||view==='duplicate'){
       data.area=get('finding-area').value;
       data.org=get('finding-org').value;
       data.units=get('finding-org').options.length<3;
     }
     const begin=async()=>{
       controller=new AbortController();
-      label.textContent=({activity:'正在统计活动时长…',day:'正在统计单日时长…',catalog:'正在查询活动台账…',changes:'正在读取最近变化…'})[view]||'正在查询学生…';
+      label.textContent=({duplicate:'正在核对两条记时明细…',activity:'正在统计活动时长…',day:'正在统计单日时长…',catalog:'正在查询活动台账…',changes:'正在读取最近变化…'})[view]||'正在查询学生…';
       busy.hidden=false;
       retry.hidden=true;
       busy.querySelector('progress').hidden=false;

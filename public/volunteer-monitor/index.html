@@ -8,8 +8,8 @@
   <title>北航志愿服务数据中心</title>
   <link rel="stylesheet" href="../students/directory-ui.css">
   <link rel="icon" href="brand-buaa.png" type="image/png">
-  <link rel="stylesheet" href="monitor.css?v=23">
-  <script type="module" src="app.mjs?v=29"></script>
+  <link rel="stylesheet" href="monitor.css?v=24">
+  <script type="module" src="app.mjs?v=30"></script>
 <!--GLASS-START--><link rel="stylesheet" href="../theme/fonts/workspace-fonts-v2.css"><link rel="stylesheet" href="../theme/workspace-glass.css?v=6"><!--GLASS-END--></head>
 <body class="monitor-page">
   <main>
@@ -50,6 +50,7 @@
       <button type="button" data-vm-tab="annual" aria-controls="vm-annual" aria-pressed="false">年度看板</button>
       <button type="button" data-vm-tab="activity" aria-pressed="false">活动异常</button>
       <button type="button" data-vm-tab="day" aria-pressed="false">单日异常</button>
+      <button type="button" data-vm-tab="duplicate" aria-pressed="false" hidden>疑似重复记时</button>
       <button type="button" data-vm-tab="cup" aria-controls="vm-annual" aria-pressed="false">理纯杯辅助评审</button>
     </div>
     <div class="vm-summary" id="vm-stats" aria-label="本期核查概况">
@@ -200,6 +201,13 @@
       <p id="vm-inspect-status" role="status"></p>
     </div>
     <ol id="vm-inspect-list" tabindex="0" aria-label="按记录查看时长"></ol>
+  </dialog>
+  <dialog id="vm-pair-dialog" class="vm-student" aria-labelledby="vm-pair-title">
+    <div class="vm-review-cap"><span id="vm-pair-student"></span><button type="button" id="vm-pair-close">关闭</button></div>
+    <h2 id="vm-pair-title">疑似重复记时</h2>
+    <p id="vm-pair-basis"></p>
+    <div id="vm-pair-cards"></div>
+    <p class="vm-pair-note">两条记录均已保留。请结合排班和原始记时表核实是否分岗或重复录入。</p>
   </dialog>
   <dialog id="vm-project-dialog" class="vm-student" aria-labelledby="vm-project-title">
     <section id="vm-project-detail" class="vm-project-detail" aria-labelledby="vm-project-title" hidden>
