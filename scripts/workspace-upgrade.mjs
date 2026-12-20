@@ -80,7 +80,7 @@ export async function applyWorkspaceUpgrade(root,template,app){
  await fs.writeFile(path.join(monitorTarget,'index.html'),monitorPage.replace('<!--MONITOR-PANEL-->',()=>monitorPanel.trim()));
  const rosterTarget=path.join(root,'public/teaching-roster');
  await fs.mkdir(rosterTarget,{recursive:true});
- for(const name of ['index.html','roster.css','roster.js','data.json']){
+ for(const name of ['index.html','roster.css','roster.js','data.json','service-hours.json']){
   await fs.copyFile(path.join(root,'features/teaching-roster',name),path.join(rosterTarget,name));
  }
  return {template,app};

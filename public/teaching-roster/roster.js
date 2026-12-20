@@ -12,7 +12,7 @@ const prev = document.querySelector('#prev');
 const next = document.querySelector('#next');
 const reset = document.querySelector('#reset');
 const pageSize = 20;
-const mobileLabels = ['', '', '志愿者编号', '学院', '服务地', '服务单位', '服务时间'];
+const mobileLabels = ['', '', '志愿者编号', '累计时长', '学院', '服务地', '服务单位', '服务时间'];
 let roster = [];
 let page = 1;
 let exporting = false;
@@ -36,7 +36,122 @@ function filteredRoster() {
   );
 }
 
+const fmt = new Intl.NumberFormat('zh-CN', {maximumFractionDigits: 2});
+const serviceTemplate = document.querySelector('#service-template');
+let serviceData;
+let expanded;
+
+function loadServices() {
+  if (!serviceData) {
+    serviceData = fetch(new URL('service-hours.json?v=20261220', import.meta.url))
+      .then(response => {
+        if (!response.ok) throw new Error('时长明细加载失败');
+        return response.json();
+      }).catch(error => {
+        serviceData = null;
+        throw error;
+      });
+  }
+  return serviceData;
+}
+
+function collapseService(restoreFocus = true) {
+  if (!expanded) return;
+  const {button, row} = expanded;
+  expanded = null;
+  button.setAttribute('aria-expanded', 'false');
+  button.removeAttribute('aria-controls');
+  row.remove();
+  if (restoreFocus) button.focus();
+}
+
+function totalHours(records) {
+  return records.reduce((sum, record) => sum + record[2], 0);
+}
+
+function activityItem([date, title, hours, unit]) {
+  const item = document.createElement('li');
+  const time = document.createElement('time');
+  time.dateTime = date;
+  time.textContent = date;
+  const activity = document.createElement('div');
+  activity.textContent = title || '原表未列活动名称';
+  if (unit) {
+    const org = document.createElement('small');
+    org.textContent = '立项单位（推定）　' + unit;
+    activity.append(org);
+  }
+  const amount = document.createElement('strong');
+  amount.textContent = fmt.format(hours) + ' 小时';
+  item.append(time, activity, amount);
+  return item;
+}
+
+async function toggleService(member, button) {
+  if (expanded?.button === button) return collapseService();
+  collapseService(false);
+  const row = serviceTemplate.content.firstElementChild.cloneNode(true);
+  expanded = {button, row};
+  button.setAttribute('aria-expanded', 'true');
+  button.setAttribute('aria-controls', 'service-panel');
+  button.closest('tr').after(row);
+  const get = selector => row.querySelector(selector);
+  const title = get('h2');
+  title.textContent = member.name + '的志愿服务明细';
+  const summary = get('.service-summary');
+  summary.textContent = '正在加载时长明细…';
+  get('.close-service').addEventListener('click', () => collapseService());
+  row.addEventListener('keydown', event => {
+    if (event.key === 'Escape') collapseService();
+  });
+  title.focus({preventScroll:true});
+  button.closest('tr').scrollIntoView({block:'start', inline:'nearest'});
+  try {
+    const entries = await loadServices();
+    if (expanded?.row !== row) return;
+    const {asOf, records} = entries[member.volunteerId];
+    const hours = totalHours(records);
+    summary.textContent = '志愿北京累计 ' + fmt.format(member.serviceHours) + ' 小时（' + member.serviceCount +
+      ' 条）　已收录 ' + fmt.format(hours) + ' 小时（' + records.length + ' 条）';
+    const missing = member.serviceCount - records.length;
+    const difference = member.serviceHours - hours;
+    if (missing || difference) {
+      const gap = get('.service-gap');
+      gap.hidden = false;
+      gap.textContent = '平台汇总比本页明细多 ' + missing + ' 条，共 ' + fmt.format(difference) +
+        ' 小时。明细和汇总采集日期不同，以下仅列出已采集的活动。';
+    }
+    const year = get('select');
+    const query = get('input');
+    const list = get('.service-list');
+    const stats = get('.service-stats');
+    for (const value of new Set(records.map(r => r[0].slice(0, 4)))) {
+      year.add(new Option(value + '年', value));
+    }
+    function showActivities() {
+      const term = normalize(query.value);
+      const filtered = records.filter(([date, name, , unit]) =>
+        date.startsWith(year.value) && (!term || [name, unit].some(value => normalize(value).includes(term)))
+      );
+      stats.textContent = filtered.length ? filtered.length + ' 条，合计 ' +
+        fmt.format(totalHours(filtered)) + ' 小时' : '没有匹配的活动';
+      list.hidden = !filtered.length;
+      get('ol').replaceChildren(...filtered.map(activityItem));
+      list.scrollTop = 0;
+    }
+    get('.service-filters').hidden = false;
+    year.addEventListener('change', showActivities);
+    query.addEventListener('input', showActivities);
+    get('.service-source').textContent = '明细采集于 ' + asOf + '　平台汇总采集于 ' + member.serviceAsOf;
+    showActivities();
+  } catch (error) {
+    console.error(error);
+    summary.textContent = '时长明细暂时无法加载，请收起后重新打开。';
+  }
+}
+
 function render() {
+  collapseService(false);
   const matches = filteredRoster();
   exportButton.disabled = exporting || !matches.length;
   const pageCount = Math.max(1, Math.ceil(matches.length / pageSize));
@@ -49,6 +164,7 @@ function render() {
       `第${member.cohort}届 / ${dispatchYearLabel(member)}`,
       member.name,
       member.volunteerId,
+      member.serviceHours == null ? null : fmt.format(member.serviceHours) + ' 小时',
       member.college,
       [member.province, member.locality].filter(Boolean).join(' '),
       member.organization,
@@ -59,7 +175,19 @@ function render() {
       const cell = row.insertCell();
       cell.setAttribute('role', 'cell');
       if (mobileLabels[index]) cell.dataset.label = mobileLabels[index];
-      cell.textContent = value || '—';
+      if (index === 1 && member.serviceHours != null) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'service-name';
+        button.textContent = member.name;
+        button.title = '查看志愿服务明细';
+        button.setAttribute('aria-expanded', 'false');
+        button.addEventListener('click', () => toggleService(member, button));
+        cell.append(button);
+      } else {
+        if (index === 3 && value) cell.className = 'hour-column';
+        cell.textContent = value || '—';
+      }
     }
     return row;
   });
@@ -115,12 +243,14 @@ async function exportRoster() {
       {header: '服务地', key: 'locality', width: 21},
       {header: '服务单位', key: 'organization', width: 37},
       {header: '服务时间', key: 'period', width: 22},
+      {header: '志愿北京累计时长（小时）', key: 'serviceHours', width: 29, style: {numFmt: '#,##0.0'}},
+      {header: '平台汇总采集日', key: 'serviceAsOf', width: 20},
     ];
     sheet.addRows(rows.map(member =>
       member.planned ? {...member, year: dispatchYearLabel(member)} : member
     ));
     sheet.views = [{state: 'frozen', ySplit: 1}];
-    sheet.autoFilter = 'A1:I' + sheet.rowCount;
+    sheet.autoFilter = 'A1:K' + sheet.rowCount;
     sheet.getRow(1).eachCell(cell => {
       cell.font = {bold: true, color: {argb: 'FFFFFFFF'}};
       cell.fill = {type: 'pattern', pattern: 'solid', fgColor: {argb: 'FF25455F'}};
@@ -148,7 +278,7 @@ async function exportRoster() {
 
 async function load() {
   try {
-    const response = await fetch(new URL('data.json', import.meta.url));
+    const response = await fetch(new URL('data.json?v=20261220', import.meta.url));
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     roster = await response.json();
     const cohorts = [...new Map(roster.map(member => [member.cohort, member])).values()];
