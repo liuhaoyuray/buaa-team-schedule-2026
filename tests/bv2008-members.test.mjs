@@ -25,6 +25,7 @@ test('installable archive bundles its reader and preserves known and uncertain s
     const script = await fs.readFile(path.join(output, 'bv2008-batch-helper.user.js'), 'utf8');
     const instructions = await fs.readFile(guide, 'utf8');
     for (const content of [script, instructions]) {
+      assert.match(content, /共青团北京航空航天大学委员会志愿者工作部/);
       assert.doesNotMatch(content, /反查时长|只读反查|活动 ID 抽查|抽查一页明细|自动抽查|detailProbeReport|probePostHours|getDurationRecordListToZone/);
     }
     for (const marker of ['detailActivityEvidence', '按活动 ID 关联', '同步到监控平台', '单独补采资料', '更新台账', '继续更新', '全量重查', 'catalogDetailPlan']) {
@@ -32,6 +33,14 @@ test('installable archive bundles its reader and preserves known and uncertain s
     }
     assert.doesNotMatch(script,/补采缺失日期和详情|开始增量更新|data-project="retry"/);
     assert.match(script,/projects\.refresh\(\);\s*return;/);
+    assert.match(script, /^\/\/ @icon\s+data:image\/png;base64,/m);
+    for (const mark of ['buaa', 'volunteers', 'youth-league']) {
+      const png = await fs.readFile(new URL('../features/volunteer-monitor/brand-' + mark + '.png', import.meta.url));
+      assert.ok(script.includes(png.toString('base64')), mark);
+    }
+    for (const hook of ['environment.workbench?.members(', 'environment.workbench?.hours(', 'detail-metrics', 'result-chip', 'workbench-credit']) {
+      assert.ok(script.includes(hook), hook);
+    }
     const zip = await Zip.loadAsync(bytes);
     const manifest = JSON.parse(await zip.file('manifest.json').async('string'));
     assert.deepEqual(manifest.permissions, ['activeTab', 'scripting', 'storage']);

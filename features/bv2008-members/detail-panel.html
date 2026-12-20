@@ -1,24 +1,31 @@
-<main class="detail-workspace">
-  <section class="card">
-    <h3>选择采集范围</h3>
-    <div class="actions">
-      <label for="detail-mode">范围</label>
-      <select id="detail-mode"><option value="target">按志愿者编号</option><option value="group">全团正式成员</option></select>
-      <button type="button" data-action="go">前往正式成员页</button>
+<main class="ledger detail-workspace">
+  <section class="card tool-card">
+    <div class="ledger-heading">
+      <strong>采集服务明细</strong>
+      <select id="detail-mode" aria-label="采集范围"><option value="target">按志愿者编号</option><option value="group">全团正式成员</option></select>
     </div>
-    <div data-target-only>
+    <button type="button" data-action="go" hidden>前往正式成员页</button>
+    <div class="tool-input" data-target-only>
       <input aria-label="志愿者编号名单" id="detail-file" type="file" accept=".xlsx">
       <label id="detail-sheet-label" hidden>工作表 <select id="detail-sheet"></select></label>
-      <p class="hint">只读取 Excel 的「志愿者编号」列。请将编号保存为文本。</p>
+      <p class="hint" id="detail-file-hint">只读「志愿者编号」列，编号请存为文本。</p>
       <p id="detail-saved-target" class="hint" hidden></p>
     </div>
-    <details id="detail-options">
-      <summary>采集选项</summary>
-      <label class="check"><input id="detail-supplement" type="checkbox"> 明细完成后补采个人资料与服务汇总</label>
-      <p class="hint">每人通常多查两次，仅保存在本机。已有明细也可单独补采。</p>
+    <p id="detail-group-hint" class="hint" hidden>将读取当前团体全部正式成员及其服务明细。</p>
+    <div id="detail-metrics" class="ledger-metrics" hidden>
+      <div>本批人数<strong id="detail-total">0</strong></div>
+      <div>已采集<strong id="detail-done">0</strong></div>
+      <div>待采集<strong id="detail-left">0</strong></div>
+    </div>
+    <progress id="detail-meter" aria-label="明细采集进度" hidden></progress>
+    <p id="detail-progress" class="assistive"></p>
+    <details id="detail-options" class="tool-fold">
+      <summary>采集设置<span class="tool-caption" id="detail-option-state">仅采集明细</span></summary>
+      <label class="check"><input id="detail-supplement" type="checkbox"> 同时补采个人资料与服务汇总</label>
+      <p class="hint">每人通常多查两次。补充资料仅保存在本机。</p>
       <button type="button" data-action="review">单独补采资料</button>
       <h4>补充完整姓名</h4>
-      <p class="hint">如姓名被遮挡，可载入官网已生成的正式成员表。</p>
+      <p class="hint">姓名被遮挡时，可载入官网导出的正式成员表。</p>
       <div class="actions">
         <button type="button" data-action="download-roster">下载官网成员表</button>
         <button type="button" data-action="import-roster">载入成员表</button>
@@ -26,41 +33,35 @@
       </div>
     </details>
     <p id="detail-roster-status" class="hint" role="status"></p>
-  </section>
-  <section class="card">
-    <h3>采集明细</h3>
     <label class="check" id="detail-auto-label" data-target-only><input id="detail-auto-publish" type="checkbox"> 采集完成后自动同步</label>
-    <progress id="detail-meter" aria-label="明细采集进度" hidden></progress>
-    <p id="detail-progress" class="detail-progress"></p>
-    <p id="detail-status" role="status" aria-live="polite"></p>
-    <div class="actions">
-      <button type="button" class="primary" data-action="match">按编号采集</button>
-      <button type="button" class="primary" data-action="start">开始或继续采集</button>
-      <button type="button" data-action="pause">暂停</button>
-      <details id="detail-repeat" hidden><summary>重新采集</summary>
-        <p class="hint">重新查询编号会复用已保存的明细。重新采集会再读本批所有人的时长，请先下载本轮结果。</p>
-        <button type="button" data-action="recheck">重新查询原表编号</button>
-        <button type="button" data-action="new">重新采集这份名单</button>
-      </details>
+    <div class="row tool-run">
+      <button type="button" class="primary" data-action="match" disabled>按编号采集</button>
+      <button type="button" class="primary" data-action="start" hidden>继续采集</button>
+      <button type="button" data-action="pause" hidden>暂停</button>
     </div>
+    <p id="detail-status" role="status" aria-live="polite"></p>
     <details id="detail-failed" hidden>
       <summary id="detail-failed-count"></summary>
-      <p class="hint">继续采集会补读失败及尚未采集的人员。下载文件包含完整失败记录。</p>
+      <p class="hint">继续采集会补读失败和未采集的人员。导出文件包含完整失败记录。</p>
       <ul id="detail-failed-rows"></ul>
     </details>
-  </section>
-  <section class="card" id="detail-save" hidden>
-    <h3>保存结果</h3>
-    <div class="actions">
-      <button type="button" data-action="export">下载明细文件</button>
-      <button type="button" data-action="publish" disabled>同步到监控平台</button>
+    <div id="detail-save" hidden>
+      <div class="ledger-footer">
+        <button type="button" data-action="publish" disabled>同步到监控平台</button>
+        <button type="button" data-action="export">导出明细</button>
+      </div>
+      <p id="detail-output-status" role="status" aria-live="polite"></p>
+      <p id="detail-publish-next" hidden><a target="_blank" rel="noopener noreferrer">打开监控发布页</a></p>
     </div>
-    <p id="detail-output-status" role="status" aria-live="polite"></p>
-    <p id="detail-publish-next" hidden><a target="_blank" rel="noopener noreferrer">打开监控发布页</a></p>
-  </section>
-  <section class="card" id="detail-unmatched" hidden>
-    <h3>未采集的编号</h3>
-    <p class="hint" id="detail-unmatched-note"></p>
-    <div class="table-wrap"><table><thead><tr><th>原表行号</th><th>志愿者编号</th><th>原因</th></tr></thead><tbody id="detail-unmatched-rows"></tbody></table></div>
+    <details id="detail-repeat" class="tool-fold" hidden>
+      <summary>重新采集</summary>
+      <p class="hint">重新查询编号会保留已采明细。重采整批前请先导出本轮结果。</p>
+      <button type="button" data-action="recheck">重新查询原表编号</button>
+      <button type="button" data-action="new">重新采集这份名单</button>
+    </details>
+    <details id="detail-unmatched" class="tool-fold" hidden>
+      <summary>未采集的编号<span class="tool-caption" id="detail-unmatched-note"></span></summary>
+      <div class="table-wrap"><table><thead><tr><th>原表行号</th><th>志愿者编号</th><th>原因</th></tr></thead><tbody id="detail-unmatched-rows"></tbody></table></div>
+    </details>
   </section>
 </main>

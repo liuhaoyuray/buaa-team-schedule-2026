@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 
 export async function writeUserscript(root, output) {
-  const version = '0.29.0';
+  const version = '0.30.0';
   const feature = path.join(root, 'features/bv2008-members');
   const extension = path.join(feature, 'extension');
   const read = async (dir, file) => (await fs.readFile(path.join(dir, file), 'utf8')).replaceAll('\r\n', '\n');
@@ -35,10 +35,16 @@ load(connect);`);
     .replace("/*__DETAIL_HTML__*/''", () => JSON.stringify(detailHtml));
   const projectCollector = moduleBody(await read(feature,'project-api.mjs')) + '\n' + await read(feature,'project-collector.js');
   const monitor = path.join(root, 'features/volunteer-monitor');
+  const marks = {};
+  for (const name of ['buaa','youth-league','volunteers']) {
+    const bytes = await fs.readFile(path.join(monitor,'brand-'+name+'.png'));
+    marks[name]='data:image/png;base64,'+bytes.toString('base64');
+  }
   const monitorModel = moduleBody(await read(monitor, 'access.mjs'))+
     '\n'+moduleBody(await read(monitor,'project-catalog.mjs'));
   const monitorBridge = await read(monitor, 'bridge.js');
   const shell = (await read(feature, 'userscript-shell.js'))
+    .replace('/*__WORKBENCH_MARKS__*/{}', () => JSON.stringify(marks))
     .replace("/*__PANEL_HTML__*/''", () => JSON.stringify(html))
     .replace("/*__PANEL_CSS__*/''", () => JSON.stringify(css))
     .replace('/*__PANEL_APP__*/', () => app)
@@ -46,6 +52,7 @@ load(connect);`);
     .replace('/*__HOURS_APP__*/', () => hoursApp)
     .replace('/*__DETAIL_SYNC__*/', () => detailSync)
     .replace('/*__PROJECT_COLLECTOR__*/', () => projectCollector)
+    .replace('/*__WORKBENCH_UI__*/', await read(feature, 'workbench-ui.js'))
     .replace("/*__SCRIPT_VERSION__*/''", () => JSON.stringify(version));
   const license = (await Promise.all(['exceljs-LICENSE.txt','jszip-LICENSE.txt'].map(file=>read(path.join(hours,'vendor'),file)))).join('\n').split('\n').map(line => '// ' + line).join('\n');
   const header = `// ==UserScript==
@@ -68,6 +75,7 @@ load(connect);`);
 // @grant        GM.deleteValue
 // @grant        GM.listValues
 // @grant        GM_registerMenuCommand
+// @icon         ${marks.volunteers}
 // ==/UserScript==
 ${license}
 `;

@@ -600,12 +600,19 @@ function createVolunteerDetailSync(JSZip) {
   function status(text) { message.textContent = text; }
   function rosterStatus(text) { field('roster-status').textContent = text; }
   function outputStatus(text) { field('output-status').textContent = text; }
+  function describeOptions() {
+    field('option-state').textContent=field('supplement').checked?'含个人资料和汇总':'仅采集明细';
+  }
+  field('supplement').addEventListener('change',describeOptions);
   function controls(run, done, draft, savedSource) {
+    describeOptions();
     const pageReady = onRoster();
     const target = currentScope() === 'target';
     const matchRequired = target && (targetFileChanged || draft);
     const hasRun = Boolean(run?.members.length && !matchRequired);
     const complete = hasRun && done===run.members.length;
+    field('group-hint').hidden=target || hasRun;
+    field('file-hint').hidden=hasRun || Boolean(selectedFile);
     field('supplement').disabled = active;
     field('repeat').hidden = active || !complete;
     if (!complete) field('repeat').open = false;
@@ -624,6 +631,7 @@ function createVolunteerDetailSync(JSZip) {
       (run != null && done === run.members.length);
     buttons.export.disabled = active || !run || matchRequired;
     buttons.publish.disabled = active || !done || matchRequired;
+    buttons.review.hidden = !run?.members.length || Boolean(matchRequired);
     buttons.review.disabled = active || !pageReady || !run?.members.length || matchRequired;
     buttons.new.disabled = active || !pageReady || !run?.members.length || matchRequired || done !== run.members.length;
     field('file').disabled = field('sheet').disabled = field('mode').disabled = active;
@@ -636,6 +644,10 @@ function createVolunteerDetailSync(JSZip) {
   }
   function updateMeter(done,total) {
     const meter = field('meter');
+    field('metrics').hidden=!total;
+    field('total').textContent=(total || 0).toLocaleString('zh-CN');
+    field('done').textContent=(total ? done : 0).toLocaleString('zh-CN');
+    field('left').textContent=Math.max(0,(total || 0)-done).toLocaleString('zh-CN');
     meter.hidden = !total;
     meter.max = total || 1;
     meter.value = done;

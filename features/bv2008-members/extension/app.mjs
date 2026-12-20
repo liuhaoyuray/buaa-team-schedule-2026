@@ -189,6 +189,7 @@ function render() {
     rendered.push(tr);
   }
   get('results').replaceChildren(...rendered);
+  environment.workbench?.members({counts,total:rows.length,running,pause,loading,reviewBlocks,visible:visibleRows.length});
 }
 
 const readTarget = () => environment.readTarget(mode);
@@ -211,6 +212,7 @@ async function connect() {
 async function loadBatch() {
   batch = null;
   selectedReview.clear();
+  get('filter').value = 'all';
   resultPage = 0;
   get('confirm').checked = false;
   if (!source) return;
@@ -278,6 +280,7 @@ get('read-paste').addEventListener('click', () => load(async () => {
   source = {rows, bytes: new TextEncoder().encode(text.replace(/\r\n/g, '\n'))};
   get('paste').value = '';
   await loadBatch();
+  get('paste').closest('details').open = false;
 }, {clearOnError: true}));
 
 async function run(retry) {

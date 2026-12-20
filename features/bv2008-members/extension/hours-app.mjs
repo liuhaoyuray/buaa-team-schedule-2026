@@ -332,20 +332,31 @@ function completed(person) {
 }
 function render() {
   environment.setBusy?.(running);
+  // Aggregate the saved days once per render, even for large project rosters.
+  const progressByRow = new Map();
+  for (const day of Object.values(job.days)) {
+    if (day.status !== "added" && day.status !== "submitted") continue;
+    const sums = progressByRow.get(day.row) || {added: 0, submitted: 0};
+    sums[day.status] += day.hours;
+    progressByRow.set(day.row, sums);
+  }
+  let planned = 0, remaining = 0, issues = 0;
   const rows = people.map((person) => {
-    const done = completed(person);
+    const {added, submitted} = progressByRow.get(person.row) || {added: 0, submitted: 0};
+    const done = added + submitted;
+    if (person.issue || !Number.isFinite(person.total)) issues++;
+    else {
+      planned += person.total;
+      remaining += Math.max(0, person.total - done);
+    }
     const tr = document.createElement("tr");
     for (const text of [
       person.row,
       person.name,
       person.rawHours ?? "",
       person.total ?? "—",
-      Object.values(job.days)
-        .filter((day) => day.row === person.row && day.status === "added")
-        .reduce((sum, day) => sum + day.hours, 0),
-      Object.values(job.days)
-        .filter((day) => day.row === person.row && day.status === "submitted")
-        .reduce((sum, day) => sum + day.hours, 0),
+      added,
+      submitted,
       person.total === null ? "需修正" : Math.max(0, person.total - done),
       [
         person.issue ||
@@ -436,6 +447,11 @@ function render() {
     !target ||
     !people.some((person) => !(person.sourceIssue ?? person.issue));
   el("hours-export").disabled = running || !people.length;
+  environment.workbench?.hours({
+    total: people.length, planned, remaining, issues, posts: target?.posts?.length || 0,
+    selected: selectedPosts().length, project: projectMode(), hasProof: !!proofFile,
+    hasProgress: progressByRow.size > 0, running, uncertain: uncertain.length, loaded: !!sheets.length,
+  });
   el("hours-unknown").replaceChildren(
     ...uncertain.map(([key, day]) => {
       const item = document.createElement("p");
@@ -530,10 +546,8 @@ async function connect() {
     invalidateProof();
     el("hours-context-hint").textContent =
       target.activityName && target.dates?.length
-        ? "已自动读取活动名称与 " +
-          target.dates.length +
-          " 个官网服务日期，可直接使用或按实际服务情况调整。" +
-          (!contextChoice.dates ? (defaultHourRange(target.dates).hasElapsedDates ? '默认结束日期不晚于今天，时长默认从晚到早分配。' : '该项目尚无今天及以前的服务日期，当前暂无可录日期。') : '') +
+        ? "官网服务日期共 " + target.dates.length + " 天。" +
+          (!contextChoice.dates && !defaultHourRange(target.dates).hasElapsedDates ? '当前暂无可录日期。' : '') +
           (contextChoice.activity || contextChoice.dates
             ? "已保留手动调整。"
             : "")
