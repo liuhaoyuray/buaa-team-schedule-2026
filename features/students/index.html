@@ -3,14 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self' https://buaavolunteer.cpolar.top; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <title>学生信息查询</title>
   <link id="directory-data" rel="preload" as="fetch" href="directory-start.json" crossorigin>
   <link rel="modulepreload" href="directory-model.mjs?v=8">
-  <link rel="modulepreload" href="private-directory.mjs?v=2">
   <link rel="stylesheet" href="directory-ui.css">
-  <link rel="stylesheet" href="styles.css?v=8">
+  <link rel="stylesheet" href="styles.css?v=9">
 </head>
 <body class="campus-workspace">
   <main class="directory">
@@ -28,13 +27,18 @@
 
     <section id="query-panel" class="directory-panel campus-surface" aria-label="筛选与浏览学生" hidden>
       <div class="filters">
-        <label class="search-field" for="query">姓名、学号、志愿者编号或专业代码
-          <input id="query" type="search" placeholder="输入姓名或编号" autocomplete="off" maxlength="80">
+        <label class="search-field" for="query">搜索学生
+          <input id="query" type="search" placeholder="姓名、学号、志愿者编号或专业代码" autocomplete="off" maxlength="80">
         </label>
         <label>校区<select id="site"><option value="">全部校区</option><option value="bj">北京（不含杭州）</option><option value="hz">杭州</option></select></label>
         <label>学院／系号<select id="unit"></select></label>
         <label>培养层次<select id="stage"></select></label>
         <label>入学年级<select id="year"></select></label>
+        <button id="reset" type="button">重置筛选</button>
+      </div>
+      <details class="advanced">
+        <summary>更多筛选<span id="more-count"></span></summary>
+        <div class="filters">
         <label class="major-field">专业<select id="major"></select></label>
         <label>性别<select id="sex"></select></label>
         <label>学习方式<select id="mode"></select></label>
@@ -47,21 +51,9 @@
         <label>培养方式<select id="training"></select></label>
         <label>学制<select id="programYears"></select></label>
         <label>入学年月<select id="admissionMonth"></select></label>
-      </div>
-      <div class="access-row">
-        <form id="access-form" class="access-form">
-          <label for="password">敏感资料访问密码</label>
-          <input id="password" type="password" placeholder="输入密码" autocomplete="current-password" required>
-          <button id="unlock" type="submit" class="primary">解锁</button>
-        </form>
-        <button id="lock" type="button" hidden>锁定敏感资料</button>
-        <p id="access-status" role="status">解锁后可查看完整身份证号、出生日期和联系电话。</p>
-        <button type="button" id="reset">重置筛选</button>
-      </div>
-      <div id="private-filters" class="private-filters" hidden>
-        <label>身份证号或联系电话<input id="private-query" type="search" placeholder="支持部分号码" autocomplete="off" maxlength="40"></label>
         <label>出生年月<input id="birth-month" type="month"></label>
       </div>
+      </details>
 
       <div class="table-heading">
         <p id="notice" role="status" aria-live="polite"></p>
@@ -77,12 +69,10 @@
             <tr>
               <th scope="col" class="campus-name-column">姓名</th><th scope="col">学号</th><th scope="col">系号</th>
               <th scope="col">学院／书院</th><th scope="col">培养层次</th><th scope="col">入学年级</th>
-              <th scope="col">志愿者编号</th><th scope="col">专业</th><th scope="col">性别</th><th scope="col">学习方式</th>
+              <th scope="col">志愿者编号</th><th scope="col">专业</th><th scope="col">性别</th><th scope="col">出生日期</th><th scope="col">学习方式</th>
               <th scope="col">专业代码</th><th scope="col">学科门类</th><th scope="col">学制</th>
               <th scope="col">入学年月</th><th scope="col">学位类型</th><th scope="col">培养方式</th>
               <th scope="col" data-source hidden>名录来源</th>
-              <th scope="col" data-protected hidden>身份证号</th><th scope="col" data-protected hidden>出生日期</th>
-              <th scope="col" data-protected hidden>联系电话</th>
             </tr>
           </thead>
           <tbody id="rows"></tbody>
@@ -109,14 +99,8 @@
     </header>
     <div class="detail-body">
       <dl id="detail-fields" class="detail-grid"></dl>
-      <div class="detail-private">
-        <h3>敏感资料</h3>
-        <p id="detail-private-status" role="status"></p>
-        <dl id="detail-private-fields" class="detail-grid" hidden></dl>
-        <button id="detail-unlock" type="button" class="primary" hidden>输入密码解锁</button>
-      </div>
     </div>
   </dialog>
-  <script src="app.mjs?v=10" type="module"></script>
+  <script src="app.mjs?v=11" type="module"></script>
 </body>
 </html>

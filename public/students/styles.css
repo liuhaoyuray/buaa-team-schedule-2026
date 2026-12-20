@@ -104,3 +104,11 @@ dialog::backdrop { background: #050e19c7; }
   .table-wrap { max-height: min(530px, 62vh); }
   .sort-order { flex-basis: 100%; }
 }
+
+.directory .advanced {border-block:1px solid var(--line)}
+.directory .advanced summary {padding:11px 16px;color:var(--campus-accent);font-size:14px;font-weight:600;cursor:pointer}
+.directory .advanced #more-count{font-variant-numeric:tabular-nums}
+.directory .filters {align-items:end}
+.directory .birth-date {font-variant-numeric:tabular-nums;white-space:nowrap}
+@media(min-width:1001px){.directory-panel>.filters {grid-template-columns:1.8fr 1fr 1.6fr 1fr 1fr auto}.directory .advanced .filters:first-of-type{grid-template-columns:repeat(4,minmax(0,1fr))}.directory .graduate-filters{grid-template-columns:repeat(6,minmax(0,1fr))}}
+@media(max-width:680px){.directory-panel>.filters .search-field {grid-column:1/-1}.directory-panel>.filters #reset{grid-column:1/-1}.directory .advanced summary{padding:10px}}

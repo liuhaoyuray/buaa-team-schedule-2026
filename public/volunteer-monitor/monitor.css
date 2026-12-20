@@ -466,3 +466,64 @@
   .monitor-heading .monitor-emblem { width:clamp(42px,12vw,58px); }
   .vm-center-name { padding:0; border:0; }
 }
+
+/* Keep navigation above the active work area. */
+#volunteer-monitorView .vm-controls { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; column-gap:16px; padding:16px 20px }
+#volunteer-monitorView .vm-controls>* { grid-column:1/-1; min-width:0 }
+#volunteer-monitorView .vm-controls nav.vm-tabs { grid-column:1; grid-row:1; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); width:min(100%,580px); margin:0; gap:4px; border-radius:17px; padding:4px; background:#eaf2fb }
+#volunteer-monitorView .vm-controls nav.vm-tabs button { padding:10px 6px; font-size:15px; font-weight:600; border:0; border-radius:13px; min-width:0; white-space:nowrap; color:#415f7d }
+#volunteer-monitorView .vm-controls nav.vm-tabs button[aria-pressed=true] { background:linear-gradient(145deg,#2376d8,#0755ad); box-shadow:inset 0 1px 1px #ffffff56,0 3px 8px #1458a42b; color:white }
+#volunteer-monitorView .vm-controls .vm-site-bar { grid-column:2;grid-row:1;margin:0;justify-content:flex-end }
+#volunteer-monitorView .vm-site-bar span:empty {display:none}
+#volunteer-monitorView #vm-brief { margin-top:17px }
+#volunteer-monitorView #vm-check-type {display:flex;align-items:center;gap:14px;margin-top:18px;padding-top:16px;border-top:1px solid var(--campus-line);color:var(--campus-muted)}
+#vm-check-type>div {display:flex;padding:3px;border-radius:13px;gap:3px;background:#e9f1f9}
+#volunteer-monitorView #vm-check-type button {padding:7px 17px;border-radius:10px;color:#49627b;box-shadow:none;background:none;border:0}
+#volunteer-monitorView #vm-check-type button[aria-pressed=true] {background:#fff;box-shadow:0 2px 6px #29456118;color:#065cae;font-weight:600}
+#volunteer-monitorView #vm-limits {grid-template-columns:minmax(110px,240px) auto}
+#volunteer-monitorView #vm-annual-data>.vm-annual-switch {margin:10px 0}
+#volunteer-monitorView #vm-annual-project-filter {grid-template-columns:minmax(120px,1.5fr) minmax(120px,1.5fr) minmax(100px,.8fr) auto;align-items:end}
+#volunteer-monitorView .vm-org-heading, #volunteer-monitorView .vm-annual-heading {display:flex;align-items:center;flex-wrap:wrap;gap:10px;justify-content:space-between}
+#volunteer-monitorView .vm-org-heading {margin:20px 0 10px}
+#volunteer-monitorView .vm-annual-heading label {display:flex;align-items:center;gap:8px;font-size:14px;color:var(--campus-muted)}
+#volunteer-monitorView .vm-annual-heading h3 {margin:0}
+#volunteer-monitorView .vm-host-table {max-height:min(56vh,650px)}
+#volunteer-monitorView .vm-host-table table {width:100%;min-width:700px}
+#volunteer-monitorView .vm-host-table :is(td,th):first-child {width:66px;text-align:center}
+#volunteer-monitorView .vm-host-table :is(td,th):nth-child(n+3){text-align:right}
+#volunteer-monitorView .vm-host-table .campus-name-link {text-align:left;white-space:normal;line-height:1.45}
+#volunteer-monitorView .vm-host-table tr:nth-child(even) td{background-color:#f5f9fd}
+#volunteer-monitorView .vm-host-table tr:hover td{background-color:#e8f3ff}
+#volunteer-monitorView .vm-catalog-table td:nth-child(3){white-space:normal;min-width:160px;max-width:235px}
+#volunteer-monitorView #vm-annual-hoststats>div {border-radius:15px;background:linear-gradient(135deg,#f6fbff,#eef6ff);min-height:94px}
+#volunteer-monitorView #vm-annual-hoststats>div:last-child {background:linear-gradient(135deg,#ecfaf9,#e1f6f3)}
+#volunteer-monitorView #vm-annual-hoststats>div:last-child dd{color:#006b65}
+#volunteer-monitorView #vm-annual-hoststats:has(>div:nth-child(2):last-child){grid-template-columns:1fr 1fr}
+#volunteer-monitorView #vm-student-split:not(:empty){border-radius:10px;background:#edf6ff;color:#215985;font-weight:600;padding:10px 12px}
+@media(max-width:920px) {
+ #volunteer-monitorView .vm-controls {grid-template-columns:minmax(0,1fr);padding:12px}
+ #volunteer-monitorView .vm-controls nav.vm-tabs {width:100%;box-sizing:border-box}
+ #volunteer-monitorView .vm-controls .vm-site-bar {grid-row:2;grid-column:1;justify-content:start;margin-top:12px}
+ #volunteer-monitorView #vm-annual-project-filter {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:580px) {
+ #volunteer-monitorView .vm-controls nav.vm-tabs {grid-template-columns:1.22fr 1fr 1fr .87fr;gap:1px;padding:3px}
+ #volunteer-monitorView .vm-controls nav.vm-tabs button {font-size:clamp(11px,3.35vw,14px);padding:9px 0;min-height:38px}
+ #volunteer-monitorView #vm-check-type {gap:7px;font-size:13px}
+ #volunteer-monitorView #vm-check-type button {font-size:13px;padding:8px 12px}
+ #volunteer-monitorView #vm-annual-hoststats dd{font-size:19px}
+ #volunteer-monitorView .vm-annual-heading label {font-size:13px}
+ #volunteer-monitorView #vm-annual-hoststats>div {padding:11px;min-height:80px}
+ #volunteer-monitorView .vm-host-table table {min-width:575px}
+ #volunteer-monitorView .vm-host-table td:nth-child(2){max-width:200px}
+ #volunteer-monitorView .vm-host-table :is(td,th):first-child{width:45px}
+}
+
+/* The campus selector applies to directory data, the school brief is campus-wide. */
+#volunteer-monitorView[data-view=students] .vm-controls .vm-site-bar{grid-row:auto;grid-column:1/-1;justify-content:flex-start;margin:6px 0 10px}
+#volunteer-monitorView[data-view=students] .vm-controls nav.vm-tabs {grid-column:1/-1}
+#volunteer-monitorView .vm-host-table button.campus-name-link{text-decoration:none;line-height:1.5}
+#volunteer-monitorView .vm-host-table button.campus-name-link:hover{text-decoration:underline}
+#volunteer-monitorView .vm-controls .vm-site-bar select{min-height:36px}
+#volunteer-monitorView #vm-annual-date{font-variant-numeric:tabular-nums}
+@media(max-width:580px){#volunteer-monitorView #vm-annual-date{margin:0;font-size:12px;line-height:1.5}#volunteer-monitorView .vm-annual-heading{gap:6px}#volunteer-monitorView .vm-annual-heading h2{font-size:19px}}

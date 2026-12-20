@@ -89,22 +89,20 @@ async function workbook(items,q,group){
     people.add(summary[1]);
     roster.add(summary);
     for(const r of details){
-      if(r[11])r[8]='候选单位（'+r[9]+'）\n'+r[11];
-      else if(r[8]&&r[9]==='推定')r[8]+='（推定）';
-      else if(!r[8])r[8]='—';
+      if(r[11]||!r[8])r[8]='—';
       detail.add(r);
     }
     count+=details.length;
   }
   const period=q.start.slice(0,4)===q.end.slice(0,4)&&q.start.endsWith('-01-01')&&q.end.endsWith('-12-31')?q.start.slice(0,4)+'年度':'';
   const title=(group||'北京航空航天大学')+period+'学生志愿服务'+(duplicate?'疑似重复记时':(activity?'单项活动':'单日')+'时长');
-  const conditions=[q.area==='inside'?'校内':q.area==='outside'?'校外':'',q.org==='__uncertain'?'单位存疑或不确定':q.org,q.q?'检索词“'+q.q+'”':''].filter(Boolean);
+  const conditions=[q.area==='inside'?'校内':q.area==='outside'?'校外':'',q.org,q.q?'检索词“'+q.q+'”':''].filter(Boolean);
   const notes=['注：统计期为'+q.start+'至'+q.end+'，'+(duplicate?'同一学生同日两笔等时长记录按活动编号、名称或已复核别名配对。两笔均保留，未扣减时长。':(activity?'同一活动累计':'单日累计')+'超过'+q.limits[q.view]+'小时的记录列入核查范围。')+
     (conditions.length?'本表筛选范围为'+conditions.join('、')+'。':'')];
   book.file('xl/worksheets/sheet1.xml',roster.finish(title+'核查表',[...notes,
     '共涉及'+people.size+'名学生、'+items.length+'条核查事项。请按序号查阅时长明细，核实实际服务时间。如有出入，请在学院核查意见栏注明。']));
   book.file('xl/worksheets/sheet2.xml',detail.finish(title+'明细表',[...notes,
-    '本表共'+count+'条明细，名单序号与核查表序号对应。'+(focused?'累计时长包括同一事项的全部明细，符合筛选的明细计入所选时长。':'')+'立项单位标为候选或推定的，仅供核对。']));
+    '本表共'+count+'条明细，名单序号与核查表序号对应。'+(focused?'累计时长包括同一事项的全部明细，符合筛选的明细计入所选时长。':'')]));
   book.file('xl/styles.xml',styles);
   book.file('xl/workbook.xml',head+'<workbook xmlns="'+ns+'" xmlns:r="'+rel+'"><sheets><sheet name="异常名单" sheetId="1" r:id="rId1"/><sheet name="时长明细" sheetId="2" r:id="rId2"/></sheets>'+
     '<definedNames>'+['异常名单','时长明细'].map((name,i)=>'<definedName name="_xlnm.Print_Titles" localSheetId="'+i+'">'+name+'!$1:$2</definedName>').join('')+'</definedNames></workbook>');

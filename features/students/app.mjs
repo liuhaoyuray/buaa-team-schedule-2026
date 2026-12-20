@@ -1,11 +1,17 @@
-import {compareDirectoryStudents, departmentText, matchesStudentPrivate, queryStudentIndex, studentSourceLabels, unpackDirectoryStudents, volunteerNumberLabel} from './directory-model.mjs?v=8';
-import {createPrivateDirectory,privateStudentFields,privateStudentLabels} from './private-directory.mjs?v=2';
-
+import {compareDirectoryStudents, departmentText, queryStudentIndex, studentSourceLabels, unpackDirectoryStudents, volunteerNumberLabel} from './directory-model.mjs?v=8';
 const $ = id => document.getElementById(id);
 import {studentSiteMatches} from './site-scope.mjs?v=1';
 const selectorIds = ['query','site','unit','stage','year','major','sex','mode','source','discipline','degreeType','training','programYears','admissionMonth'];
 const numberFormat = new Intl.NumberFormat('zh-CN');
-const privateDirectory = createPrivateDirectory(import.meta.url);
+const birthdays = new Map();
+async function birthRequest(body) {
+  const path='/vm-api/birthdays';
+  const url=location.hostname==='liuhaoyuray.github.io'?'https://buaavolunteer.cpolar.top'+path:path;
+  const response=await fetch(url,{method:'POST',credentials:'omit',cache:'no-store',
+    body:JSON.stringify(body),signal:AbortSignal.timeout(12000)});
+  if(!response.ok)throw Error('出生日期暂不可用');
+  return response.json();
+}
 const graduateLabels = [
   ['专业代码','majorCode'],['学科门类','discipline'],['学制','programYears'],
   ['入学年月','admissionMonth'],['学位类型','degreeType'],['培养方式','training'],
@@ -25,19 +31,12 @@ let matches = [];
 let page = 1;
 let queryRevision = 0;
 let pageRevision = 0;
-let detailRevision = 0;
 let searchTimer;
 let activeStudent;
-let returnToStudent;
 
 function currentPageSize() { return Number($('page-size').value); }
 function matchCount() { return initialCount ?? matches.length; }
 function pageCount() { return Math.max(1,Math.ceil(matchCount()/currentPageSize())); }
-function accessStatus(text, error = false) {
-  $('access-status').textContent = text;
-  $('access-status').toggleAttribute('data-error',error);
-}
-
 function cell(row,value,className = '',missingLabel = '未提供') {
   const element = row.insertCell();
   element.textContent = value || missingLabel;
@@ -46,13 +45,17 @@ function cell(row,value,className = '',missingLabel = '未提供') {
   return element;
 }
 
-function updateProtectedUi() {
-  const unlocked = privateDirectory.unlocked;
-  $('access-form').hidden = unlocked;
-  $('lock').hidden = !unlocked;
-  $('private-filters').hidden = !unlocked;
-  main.toggleAttribute('data-unlocked',unlocked);
-  for (const head of table.querySelectorAll('[data-protected]')) head.hidden = !unlocked;
+async function showBirthdays(cells,revision) {
+  const ids=[...cells.keys()].filter(id=>!birthdays.has(id));
+  if(!ids.length)return;
+  try {
+    const values=await birthRequest({ids});
+    if(!Array.isArray(values)||values.length!==ids.length)throw Error();
+    ids.forEach((id,i)=>birthdays.set(id,/^\d{4}-\d{2}-\d{2}$/.test(values[i])?values[i]:'—'));
+  }catch{}
+  if(revision!==pageRevision)return;
+  for(const [id,cell] of cells)cell.textContent=birthdays.get(id)??'暂不可用';
+  if(activeStudent&&modal.open&&cells.has(activeStudent.id))fillDetail(activeStudent);
 }
 
 function renderPage({resetScroll=false} = {}) {
@@ -76,7 +79,7 @@ function renderPage({resetScroll=false} = {}) {
   for (const head of table.querySelectorAll('[data-source]')) head.hidden = !includeSource;
 
   const list = document.createDocumentFragment();
-  const privateCells = new Map();
+  const birthCells = new Map();
   let lastUnit;
   for (const student of rows) {
     const row = document.createElement('tr');
@@ -99,32 +102,17 @@ function renderPage({resetScroll=false} = {}) {
     cell(row,volunteerNumberLabel(student),'volunteer-number','—');
     cell(row,student.major);
     cell(row,student.sex);
+    const current=student.source==='current';
+    const dateCell=cell(row,current?(birthdays.get(student.id)??'…'):'—','birth-date');
+    if(current)birthCells.set(student.id,dateCell);
     cell(row,student.mode);
     for (const [,key] of graduateLabels) cell(row,graduateValue(student,key) || '—');
     if (includeSource) cell(row,studentSourceLabels[student.source]);
-    if (privateDirectory.unlocked) {
-      const sensitive = student.source==='current'?'读取中…':'未提供';
-      const cells = privateStudentLabels.map(()=>cell(row,sensitive,'secret-number'));
-      if (student.source==='current') privateCells.set(student.id,cells);
-    }
     list.append(row);
   }
   $('rows').replaceChildren(list);
   if (resetScroll) table.scrollTop = 0;
-  if (!privateCells.size) return;
-  void privateDirectory.forStudents([...privateCells.keys()]).then(({fields,failed})=>{
-    if (currentRender!==pageRevision || !privateDirectory.unlocked) return;
-    for (const [id,cells] of privateCells) {
-      const values = fields.get(id);
-      for (const [i,element] of cells.entries()) {
-        element.textContent = failed.has(id) ? '暂不可用' : values?.[i] || '未提供';
-        element.classList.toggle('missing',!values?.[i]);
-      }
-    }
-  }).catch(()=>{
-    if (currentRender!==pageRevision || !privateDirectory.unlocked) return;
-    for (const cells of privateCells.values()) cells.forEach(element=>{element.textContent = '暂不可用';});
-  });
+  void showBirthdays(birthCells,currentRender);
 }
 
 function readScope(source) {
@@ -146,6 +134,9 @@ function readScope(source) {
 
 async function refreshQuery(targetPage = 1) {
   const revision = ++queryRevision;
+  const extra=[...document.querySelectorAll('.advanced select,.advanced input')].filter(input=>
+    input.id==='source'?input.value!=='current':!!input.value).length;
+  $('more-count').textContent=extra?' · '+extra+' 项':'';
   const filters = Object.fromEntries(selectorIds.map(id=>[id,$(id).value]));
   $('reload').hidden = true;
   table.setAttribute('aria-busy','true');
@@ -162,29 +153,20 @@ async function refreshQuery(targetPage = 1) {
     $('reload').hidden = false;
     return;
   }
-  const privateQuery = $('private-query').value.trim();
-  const birthMonth = $('birth-month').value;
-  if (privateDirectory.unlocked && (privateQuery || birthMonth) && candidates.length) {
-    table.setAttribute('aria-busy','true');
-    $('notice').textContent = '正在检索敏感资料…';
-    try {
-      const {fields,failed} = candidates.length<=100
-        ? await privateDirectory.forStudents(candidates.filter(row=>row.source==='current').map(row=>row.id))
-        : await privateDirectory.all();
-      if (revision!==queryRevision) return;
-      if (failed?.size) throw Error('部分资料暂不可用。');
-      matches = candidates.filter(row=>matchesStudentPrivate(fields.get(row.id),privateQuery,birthMonth));
-    } catch {
-      if (revision!==queryRevision) return;
-      matches = [];
-      initialCount = undefined;
-      page = 1;
-      renderPage();
-      $('notice').textContent = '暂时无法检索敏感资料，请重试。';
+  matches=candidates;
+  const month=$('birth-month').value;
+  if(month && candidates.length){
+    try{
+      const ids=new Set(await birthRequest({month}));
+      if(revision!==queryRevision)return;
+      matches=candidates.filter(row=>row.source==='current' && ids.has(row.id));
+    }catch{
+      if(revision!==queryRevision)return;
+      table.removeAttribute('aria-busy');
+      $('notice').textContent='出生年月筛选暂不可用，请重试。';
+      $('reload').hidden=false;
       return;
     }
-  } else {
-    matches = candidates;
   }
   if (revision!==queryRevision) return;
   initialCount = undefined;
@@ -202,7 +184,7 @@ function clearFilters() {
   for (const id of selectorIds) $(id).value = '';
   $('source').value = 'current';
   updateSiteUnits();
-  $('private-query').value = $('birth-month').value = '';
+  $('birth-month').value = '';
 }
 
 function details(list,entries) {
@@ -217,38 +199,7 @@ function details(list,entries) {
   }));
 }
 
-async function showDetailPrivate(student) {
-  const revision = ++detailRevision;
-  const status = $('detail-private-status');
-  $('detail-private-fields').replaceChildren();
-  $('detail-private-fields').hidden = true;
-  $('detail-unlock').hidden = privateDirectory.unlocked || student.source!=='current';
-  if (student.source!=='current') {
-    status.textContent = '历史名录未提供敏感资料。';
-    return;
-  }
-  if (!privateDirectory.unlocked) {
-    status.textContent = '解锁后可查看完整身份证号、出生日期和联系电话。';
-    return;
-  }
-  status.textContent = '正在读取敏感资料…';
-  try {
-    const values = await privateDirectory.forStudent(student.id);
-    if (revision!==detailRevision || !modal.open) return;
-    if (!values) {
-      status.textContent = '在校名录暂未找到该学号的敏感资料。';
-      return;
-    }
-    details($('detail-private-fields'),privateStudentFields(values));
-    $('detail-private-fields').hidden = false;
-    status.textContent = '';
-  } catch {
-    if (revision===detailRevision && modal.open) status.textContent = '暂时无法读取敏感资料。';
-  }
-}
-
-function openDetail(student) {
-  activeStudent = student;
+function fillDetail(student) {
   $('detail-name').textContent = student.name;
   $('detail-id').textContent = '学号 '+student.id;
   const volunteerNumber = volunteerNumberLabel(student);
@@ -256,11 +207,15 @@ function openDetail(student) {
     ...(volunteerNumber ? [['志愿者编号',volunteerNumber]] : []),
     ['系号', departmentText(student.code)],['学院／书院',student.college],
     ['培养层次',student.stage],['入学年级',student.year+'级'],['专业',student.major],
-    ['性别',student.sex],['学习方式',student.mode],['名录来源',studentSourceLabels[student.source]],
+    ['性别',student.sex],['出生日期',student.source==='current'?(birthdays.get(student.id)??'—'):'—'],['学习方式',student.mode],['名录来源',studentSourceLabels[student.source]],
     ...(student.stage==='本科生' ? [] : graduateLabels.map(([label,key])=>[label,graduateValue(student,key)])),
   ]);
+}
+
+function openDetail(student) {
+  activeStudent=student;
+  fillDetail(student);
   modal.showModal();
-  void showDetailPrivate(student);
 }
 
 $('rows').addEventListener('click',event=>{
@@ -268,56 +223,13 @@ $('rows').addEventListener('click',event=>{
   if (studentsById.has(id)) openDetail(studentsById.get(id));
 });
 $('close-detail').addEventListener('click',()=>modal.close());
-modal.addEventListener('close',()=>{
-  detailRevision++;
-  activeStudent = undefined;
-  $('detail-private-fields').replaceChildren();
-});
-$('detail-unlock').addEventListener('click',()=>{
-  returnToStudent = activeStudent;
-  modal.close();
-  $('password').focus();
-});
-
-$('access-form').addEventListener('submit',async event=>{
-  event.preventDefault();
-  if (!firstCurrentId || $('unlock').disabled) return;
-  $('unlock').disabled = true;
-  $('password').disabled = true;
-  accessStatus('正在验证密码…');
-  try {
-    if (!await privateDirectory.unlock(firstCurrentId,$('password').value)) return;
-    $('password').value = '';
-    updateProtectedUi();
-    accessStatus('已解锁，可查看和筛选敏感资料。');
-    renderPage();
-    if (returnToStudent) openDetail(returnToStudent);
-    returnToStudent = undefined;
-  } catch (error) {
-    accessStatus(error.name==='OperationError'?'密码不正确，请重试。':'暂时无法读取敏感资料，请重试。',true);
-  } finally {
-    $('unlock').disabled = false;
-    $('password').disabled = false;
-    if (!privateDirectory.unlocked) { $('password').focus(); $('password').select(); }
-  }
-});
-
-$('lock').addEventListener('click',()=>{
-  queryRevision++;
-  pageRevision++;
-  privateDirectory.close();
-  $('private-query').value = $('birth-month').value = '';
-  updateProtectedUi();
-  accessStatus('解锁后可查看完整身份证号、出生日期和联系电话。');
-  void refreshQuery();
-  $('password').focus();
-});
+modal.addEventListener('close',()=>{activeStudent=undefined;});
 function queueQuery() {
   clearTimeout(searchTimer);
   queryRevision++;
   searchTimer = setTimeout(()=>void refreshQuery(),130);
 }
-for (const id of ['query','private-query']) $(id).addEventListener('input',queueQuery);
+$('query').addEventListener('input',queueQuery);
 for (const id of [...selectorIds.slice(1),'birth-month']) $(id).addEventListener('change',()=>{
   if(id==='site')updateSiteUnits();
   clearTimeout(searchTimer);
