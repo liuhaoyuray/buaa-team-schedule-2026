@@ -8,8 +8,8 @@
   <title>北航志愿服务数据中心</title>
   <link rel="stylesheet" href="../students/directory-ui.css">
   <link rel="icon" href="brand-buaa.png" type="image/png">
-  <link rel="stylesheet" href="monitor.css?v=24">
-  <script type="module" src="app.mjs?v=30"></script>
+  <link rel="stylesheet" href="monitor.css?v=25">
+  <script type="module" src="app.mjs?v=31"></script>
 <!--GLASS-START--><link rel="stylesheet" href="../theme/fonts/workspace-fonts-v2.css"><link rel="stylesheet" href="../theme/workspace-glass.css?v=6"><!--GLASS-END--></head>
 <body class="monitor-page">
   <main>
@@ -34,7 +34,29 @@
   <div id="vm-content" hidden>
   <div class="vm-loading vm-query" id="vm-busy" role="status" hidden><span id="vm-busy-label"></span><progress aria-label="读取结果"></progress><button type="button" id="vm-retry" hidden>重试</button></div>
   <section class="card campus-surface vm-controls" aria-label="统计条件">
+    <section id="vm-brief" aria-labelledby="vm-brief-title" hidden>
+      <header class="brief-head">
+        <div><h2 id="vm-brief-title"></h2><p id="vm-brief-dates"></p></div>
+        <div class="brief-actions">
+          <button type="button" id="vm-brief-copy" class="primary">复制摘要</button>
+          <button type="button" id="vm-brief-toggle" aria-controls="vm-brief-body" aria-expanded="true">收起速览</button>
+        </div>
+      </header>
+      <div id="vm-brief-body">
+        <div class="brief-tiles" id="vm-brief-tiles"></div>
+        <div class="brief-rates" id="vm-brief-rates"></div>
+        <div class="brief-links" id="vm-brief-links"></div>
+        <details id="vm-brief-method"><summary id="vm-brief-basis"></summary><div id="vm-brief-notes"></div></details>
+      </div>
+      <p role="status" id="vm-brief-feedback"></p>
+      <dialog id="vm-brief-dialog" class="vm-student" aria-labelledby="vm-copy-title">
+        <h2 id="vm-copy-title">年度数据摘要</h2>
+        <textarea aria-label="数据摘要" id="vm-brief-text" rows="8" readonly></textarea>
+        <form method="dialog"><button type="submit">关闭</button></form>
+      </dialog>
+    </section>
     <div class="vm-site-bar"><label>学生校区 <select class="campus-field" id="vm-site"><option value="bj">北京（不含杭州）</option><option value="hz">杭州</option><option value="all">全部校区</option></select></label><span class="muted" id="vm-site-hint"></span></div>
+    <details id="vm-archive"><summary>名录检索进度与历年累计时长</summary>
     <div id="vm-source" class="vm-source workspace-lens-host"><div><h2 id="vm-site-heading">志愿时长总览</h2><p id="vm-status" class="muted" role="status">正在读取已发布数据…</p></div></div>
     <dl id="vm-overview" class="vm-summary vm-overview" aria-label="所选校区在校生累计统计">
       <div><dt>在校学生总数</dt><dd id="vm-total-students">—</dd></div>
@@ -42,15 +64,15 @@
       <div><dt>已确认注册志愿者</dt><dd id="vm-registered-students">—</dd></div>
       <div><dt>已确认未注册</dt><dd id="vm-unregistered-students">—</dd></div>
       <div><dt>累计志愿时长</dt><dd><span id="vm-total-hours">—</span><small>小时</small></dd></div>
-      <div><dt>人均志愿时长</dt><dd><span id="vm-average-hours">—</span><small>小时</small></dd>
+      <div><dt>已采集明细人数</dt><dd><span id="vm-average-hours">—</span><small>人</small></dd>
         <p id="vm-average-basis">按已采集明细人数计算</p></div>
     </dl>
+    </details>
     <div class="quick vm-tabs" aria-label="结果类型">
-      <button type="button" data-vm-tab="students" aria-pressed="true">学生名录</button>
+      <button type="button" data-vm-tab="students" aria-pressed="true">总览与名录</button>
       <button type="button" data-vm-tab="annual" aria-controls="vm-annual" aria-pressed="false">年度看板</button>
       <button type="button" data-vm-tab="activity" aria-pressed="false">活动异常</button>
       <button type="button" data-vm-tab="day" aria-pressed="false">单日异常</button>
-      <button type="button" data-vm-tab="duplicate" aria-pressed="false" hidden>疑似重复记时</button>
       <button type="button" data-vm-tab="cup" aria-controls="vm-annual" aria-pressed="false">理纯杯辅助评审</button>
     </div>
     <div class="vm-summary" id="vm-stats" aria-label="本期核查概况">
@@ -166,7 +188,7 @@
       </div>
       <p class="muted vm-annual-note" id="vm-annual-benchmark"></p>
       <div class="vm-table campus-table" tabindex="0" aria-label="学院和书院统计">
-        <table><thead><tr><th scope="col" class="campus-name-column">单位</th><th>参与率</th><th>与所选范围参与率之差</th><th>参与人数</th><th>在校生</th><th>总时长</th><th>全体生均</th><th>参与者人均</th><th>持续参与比例</th><th>立项活动</th><th>已注册</th><th>明细覆盖率</th></tr></thead>
+        <table><thead><tr><th scope="col" class="campus-name-column">单位</th><th>参与率</th><th>与所选范围参与率之差</th><th>参与人数</th><th>服务人次</th><th>在校生</th><th>总时长</th><th>全体生均</th><th>参与者人均</th><th>持续参与比例</th><th>立项活动</th><th>已注册</th><th>明细覆盖率</th></tr></thead>
           <tbody id="vm-annual-rows"></tbody></table>
       </div>
     </section>
@@ -176,11 +198,10 @@
         <label>搜索活动<input id="vm-annual-query" type="search" placeholder="活动名称、ID 或立项单位"></label>
         <label>立项单位<select id="vm-annual-team"></select></label>
         <label>范围<select id="vm-annual-scope"><option value="">全部团体</option><option value="own">本级</option><option value="junior">二级团体</option><option value="other">其他团体</option></select></label>
-        <label>活动状态<select id="vm-annual-state"><option value="">全部状态</option><option>已结项</option><option>运行中</option><option>待审批</option></select></label>
         <label>排序<select id="vm-annual-sort"><option value="start">开始时间</option><option value="hours">关联时长</option><option value="people">关联人数</option></select></label>
       </div>
       <p id="vm-annual-project-count" role="status"></p>
-      <div class="vm-table campus-table vm-catalog-table"><table><thead><tr><th>活动名称</th><th>立项单位</th><th>开始时间</th><th>结束时间</th><th>关联人数</th><th>关联时长</th><th>状态</th><th>范围</th><th>活动 ID</th></tr></thead><tbody id="vm-annual-project-rows"></tbody></table></div>
+      <div class="vm-table campus-table vm-catalog-table"><table><thead><tr><th>活动名称</th><th>立项单位</th><th>开始时间</th><th>结束时间</th><th>关联人数</th><th>关联时长</th><th>范围</th><th>活动 ID</th></tr></thead><tbody id="vm-annual-project-rows"></tbody></table></div>
       <div class="vm-pager" id="vm-annual-pager"><button id="vm-annual-prev" type="button">上一页</button>
       <form id="vm-annual-jump"><label>第 <input type="number" min="1" id="vm-annual-page" required> 页</label><button>跳转</button></form><button id="vm-annual-next" type="button">下一页</button></div>
     </section>
@@ -201,13 +222,6 @@
       <p id="vm-inspect-status" role="status"></p>
     </div>
     <ol id="vm-inspect-list" tabindex="0" aria-label="按记录查看时长"></ol>
-  </dialog>
-  <dialog id="vm-pair-dialog" class="vm-student" aria-labelledby="vm-pair-title">
-    <div class="vm-review-cap"><span id="vm-pair-student"></span><button type="button" id="vm-pair-close">关闭</button></div>
-    <h2 id="vm-pair-title">疑似重复记时</h2>
-    <p id="vm-pair-basis"></p>
-    <div id="vm-pair-cards"></div>
-    <p class="vm-pair-note">两条记录均已保留。请结合排班和原始记时表核实是否分岗或重复录入。</p>
   </dialog>
   <dialog id="vm-project-dialog" class="vm-student" aria-labelledby="vm-project-title">
     <section id="vm-project-detail" class="vm-project-detail" aria-labelledby="vm-project-title" hidden>

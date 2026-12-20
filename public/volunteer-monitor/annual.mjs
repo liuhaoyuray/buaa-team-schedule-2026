@@ -1,10 +1,11 @@
+import {inReport} from './brief.mjs?v=1';
 import {studentSiteMatches,siteLabel} from '../students/site-scope.mjs?v=1';
 import {setupCup} from './cup.mjs?v=2';
 import {readMonitorData} from './access.mjs?v=2';
 import {annualEvents,annualFile,emptyAnnualActivity,projectUnit,hasYearRoster} from './annual-model.mjs?v=4';
 
 const countFormat = new Intl.NumberFormat('zh-CN',{maximumFractionDigits:2});
-const percentFormat = new Intl.NumberFormat('zh-CN',{style:'percent',maximumFractionDigits:1});
+const percentFormat = new Intl.NumberFormat('zh-CN',{style:'percent',minimumFractionDigits:2,maximumFractionDigits:2});
 const fmt = value=>countFormat.format(value);
 const ratio = (value,total)=>total ? value/total : 0;
 const pc = (value,total)=>total ? percentFormat.format(value/total) : '—';
@@ -105,11 +106,14 @@ export function setupAnnualDashboard(panel,key,defaultYear,readProjects,openProj
   const pt=n=>sign(n)+fmt(n*100)+' 个百分点';
   function comparison(rows,total,school){
     const sort=sorts[order.value];
-    if(sort)rows.sort((a,b)=>sort(b)-sort(a));
+    if(sort)rows.sort((a,b)=>['hours','projects'].includes(order.value)?sort(b)-sort(a):
+      Number(inReport(b))-Number(inReport(a))||sort(b)-sort(a));
     const mean=ratio(school.people,school.count);
     const share=ratio(total.people,total.count);
-    const rank=rows.filter(r=>ratio(r.people,r.count)>share).length+1;
-    get('benchmark').textContent=siteName()+'参与率 '+pc(school.people,school.count)+(unit.value?'　与'+siteName()+'相差 '+pt(share-mean)+'　参与率排名 '+rank+' / '+rows.length:'　点击单位名称查看该单位数据。');
+    const ranked=rows.filter(inReport);
+    const rank=ranked.filter(r=>ratio(r.people,r.count)>share).length+1;
+    get('benchmark').textContent=school.count?siteName()+'参与率 '+pc(school.people,school.count)+
+      (unit.value&&total.count?'　与'+siteName()+'相差 '+pt(share-mean)+'　参与率排名 '+rank+' / '+ranked.length:'　北京学院和杭州校区仅列总量。'):'所选范围不计算参与率及人均。';
     get('rows').replaceChildren(...rows.map(row=>{
       const tr=element('tr');
       if(row.id===unit.value)tr.setAttribute('aria-current','true');
@@ -117,14 +121,16 @@ export function setupAnnualDashboard(panel,key,defaultYear,readProjects,openProj
       button.type='button';button.onclick=()=>select(row.id);
       const heading=element('td',null,'campus-name-column');
       heading.append(button);
-      const rate=element('td',pc(row.people,row.count),'campus-numeric vm-rate');
+      const eligible=inReport(row);
+      const rate=element('td',eligible?pc(row.people,row.count):'—','campus-numeric vm-rate');
       const line=element('span');
-      line.style.width=ratio(row.people,row.count)*100+'%';
+      line.style.width=(eligible?ratio(row.people,row.count)*100:0)+'%';
       rate.append(line);
       tr.append(heading,rate,...[
-        pt(ratio(row.people,row.count)-mean),fmt(row.people),fmt(row.count),fmt(row.hours),fmt(ratio(row.hours,row.count)),
-        row.people?fmt(row.hours/row.people):'—',pc(row.regular||0,row.people),fmt(row.projects),
-        payload.hasRegistration?fmt(row.registered)+' · '+pc(row.registered,row.count):'—',pc(row.collected,row.count)
+        eligible?pt(ratio(row.people,row.count)-mean):'—',fmt(row.people),row.visits==null?(row.people?'—':'0'):fmt(row.visits),fmt(row.count),fmt(row.hours),
+        eligible&&row.count?fmt(row.hours/row.count):'—',eligible&&row.people?fmt(row.hours/row.people):'—',
+        eligible?pc(row.regular||0,row.people):'—',fmt(row.projects),
+        payload.hasRegistration?fmt(row.registered)+(eligible?' · '+pc(row.registered,row.count):''):'—',eligible?pc(row.collected,row.count):'—'
       ].map(v=>element('td',v,'campus-numeric')));
       return tr;
     }));
@@ -139,7 +145,7 @@ export function setupAnnualDashboard(panel,key,defaultYear,readProjects,openProj
       button.type='button';button.onclick=()=>openProject({activityId:p.id,name:p.name},button);
       const td=element('td');td.append(button);
       row.append(td,...[p.organization,p.start,p.end,allTime||!p.people?'—':fmt(p.people),
-        allTime||!p.hours?'—':fmt(p.hours),p.status,p.scope==='own'?'本级':'二级团体',p.id].map(t=>element('td',t)));
+        allTime||!p.hours?'—':fmt(p.hours),p.scope==='own'?'本级':'二级团体',p.id].map(t=>element('td',t)));
       if(allTime){row.cells[4].hidden=true;row.cells[5].hidden=true;}
       return row;
     }));
@@ -150,8 +156,8 @@ export function setupAnnualDashboard(panel,key,defaultYear,readProjects,openProj
   }
   function filterProjects(){
     const q=get('query').value.normalize('NFKC').trim().toLowerCase();
-    const team=get('team').value,state=get('state').value,scope=get('scope').value,sort=get('sort').value;
-    filtered=projects.filter(p=>(!q||p.search.includes(q))&&(!team||p.organization===team)&&(!state||state===p.status)&&
+    const team=get('team').value,scope=get('scope').value,sort=get('sort').value;
+    filtered=projects.filter(p=>(!q||p.search.includes(q))&&(!team||p.organization===team)&&
       (!scope||(scope==='other'?p.unit==='other':scope===p.scope)));
     filtered.sort((a,b)=>(sort==='start'?0:(b[sort]||0)-(a[sort]||0))||b.start.localeCompare(a.start)||collator.compare(a.name,b.name));
     projectPage=0;drawPage();
@@ -172,8 +178,8 @@ export function setupAnnualDashboard(panel,key,defaultYear,readProjects,openProj
       const rows=await cache.get(y);
       if(version!==projectVersion)return;
       const oldTeam=get('team').value;
-      projects=rows.map(([id,name,organization,scope,status,start='',end='',hostId,people,hours])=>({
-        id,name,organization,scope,status,start,end,people,hours,
+      projects=rows.map(([id,name,organization,scope,,start='',end='',hostId,people,hours])=>({
+        id,name,organization,scope,start,end,people,hours,
         unit:hostId||projectUnit({organization,scope},payload.units),
         search:[id,name,organization].join(' ').normalize('NFKC').toLowerCase(),
       })).filter(p=>hostAllowed(p.unit));
@@ -195,12 +201,12 @@ export function setupAnnualDashboard(panel,key,defaultYear,readProjects,openProj
     const people=campus.reduce((s,g)=>s+g.people,0);
     get('hoststats').replaceChildren(
       stat('年度服务项目',fmt(sum('count')),'按服务期与当年相交','项'),
-      stat('关联参与人次',fmt(sum('people')),'每人每个项目计一次'),
+      stat('按项目去重人数之和',fmt(sum('people')),'每人每个项目计一次'),
       stat('关联服务时长',fmt(sum('hours')),'按立项单位汇总','小时'),
       ...current?[stat('跨院参与人次',fmt(cross),'占院级活动人次 '+pc(cross,people))]:[]);
     get('hostnote').textContent='按立项单位统计，存疑和单位不确定的记录不分配给任何单位。官网 ID 确认 '+fmt(sum('verified'))+' 小时，按台账关联 '+fmt(sum('hours')-sum('verified'))+' 小时。仅归到单位的 '+fmt(sum('hostOnly'))+' 小时不计项目人次。';
     const table=element('table'),head=element('thead'),tr=element('tr'),body=element('tbody');
-    tr.append(...['立项归属','项目数','关联人次','关联时长','其中仅归到单位',...(current?['跨院人次','跨院占比']:[])].map(t=>element('th',t)));
+    tr.append(...['立项归属','项目数','各项目人数之和','关联时长','其中仅归到单位',...(current?['跨院人次','跨院占比']:[])].map(t=>element('th',t)));
     head.append(tr);table.append(head,body);
     for(const r of hosts){
       const row=element('tr'),cell=element('td',null,'campus-name-column');
@@ -281,18 +287,24 @@ export function setupAnnualDashboard(panel,key,defaultYear,readProjects,openProj
     if(host)return renderHosts(current);
     const total=combine(scope);
     const sum=k=>scope.reduce((s,r)=>s+(r[k]||0),0);
-    if(current)get('stats').replaceChildren(
-      stat('年度总时长',fmt(total.hours),'按参与日期汇总','小时'),
-      stat('年度参与人数',fmt(total.people),'按年度参与者去重','人'),
-      stat('学生参与率',pc(total.people,total.count),'在校生 '+fmt(total.count)+' 人'),
-      stat('参与者人均',total.people?fmt(total.hours/total.people):'—','总时长 ÷ 参与人数','小时'),
-      stat('全体生均',total.count?fmt(total.hours/total.count):'—','总时长 ÷ 在校生人数','小时'),
-      stat('已确认注册率',payload.hasRegistration?pc(total.registered,total.count):'—',fmt(total.registered)+' 人已注册'));
-    else get('stats').replaceChildren(
-      stat('已记录时长',fmt(total.hours),'按参与日期汇总','小时'),
-      stat('有记录学生',fmt(total.people),'按正时长学生去重','人'),
-      stat('有记录者人均',total.people?fmt(total.hours/total.people):'—','已记录时长 ÷ 有记录学生','小时'));
-    get('basis').textContent=current?'按在校名录中的现归属统计，参与人数按正时长学生去重。已采集 '+fmt(total.collected)+' 人，明细覆盖率 '+pc(total.collected,total.count)+'。':'';
+    const included=scope.filter(inReport);
+    const base=combine(included);
+    const eligibleSum=k=>included.reduce((n,u)=>n+(u[k]||0),0);
+    const hasVisits=Object.values(yearData).some(r=>r.visits!=null);
+    const cards=[
+      stat(current?'年度总时长':'已记录时长',fmt(total.hours),'按服务日期汇总','小时'),
+      stat(current?'年度参与人数':'有记录学生',fmt(total.people),'正时长学生去重','人')
+    ];
+    if(hasVisits)cards.push(stat('年度服务人次',fmt(sum('visits')),'同人同日同名计一次','人次'));
+    if(current&&base.count){
+      cards.push(stat('学生参与率',pc(base.people,base.count),'在校生 '+fmt(base.count)+' 人'),
+        stat('参与人均时长',base.people?fmt(base.hours/base.people):'—','参与 '+fmt(base.people)+' 人','小时'));
+      if(hasVisits)cards.push(stat('参与人均次数',base.people?fmt(eligibleSum('visits')/base.people):'—','按参与人数计算','次'));
+      if(!hasVisits)cards.push(stat('注册率',payload.hasRegistration?pc(base.registered,base.count):'—','按在校生人数计算'));
+    }
+    get('stats').replaceChildren(...cards);
+    get('basis').textContent=(current?(base.count?'比例与人均剔除北京学院和杭州校区。注册率 '+pc(base.registered,base.count)+'，在校生生均 '+fmt(base.hours/base.count)+' 小时。':'所选单位仅展示总量，未纳入比例与人均统计。'):'')+
+      (hasVisits?'缺少名称的 '+fmt(sum('unnamed'))+' 条明细保留人数和时长，不计人次。':'');
     const split=get('split');
     split.hidden=!payload.activityScope;
     if(!split.hidden){
@@ -300,14 +312,14 @@ export function setupAnnualDashboard(panel,key,defaultYear,readProjects,openProj
       for(const [key,label] of [['inside','校内'],['outside','校外']]){
         const item=element('div');
         item.append(element('strong',label+' '+fmt(sum(key))+' 小时','vm-'+key),
-          element('span',pc(sum(key),total.hours)+' · '+fmt(sum(key+'Count'))+' 条'));
+          element('span',(base.hours?'统计范围占比 '+pc(eligibleSum(key),base.hours)+' · ':'')+fmt(sum(key+'Count'))+' 条'));
         line.append(item);
       }
       const bar=element('div',null,'vm-split-bar');
       const fill=element('div');
-      fill.style.width=ratio(sum('inside'),total.hours)*100+'%';
+      fill.style.width=ratio(eligibleSum('inside'),base.hours)*100+'%';
       bar.append(fill);
-      bar.hidden=!total.hours;
+      bar.hidden=!base.hours;
       split.replaceChildren(line,bar,element('p','按联合会本级、二级团体台账划分。校内含 '+fmt(sum('uncertain'))+' 小时存疑或单位不确定的记录，未匹配的计入校外。','vm-scope-hint'));
     }
     months=total.months;
@@ -315,19 +327,20 @@ export function setupAnnualDashboard(panel,key,defaultYear,readProjects,openProj
     const bands=['不足 10 小时','10 至不足 20','20 至不足 50','50 至不足 100','100 小时及以上'];
     get('bands').replaceChildren(...bands.map((text,i)=>{
       const n=scope.reduce((s,r)=>s+(r.bands?.[i]||0),0);
+      const eligible=included.reduce((s,r)=>s+(r.bands?.[i]||0),0);
       const line=element('div',null,'vm-band');
       const bar=element('span'),inner=element('i');
-      inner.style.width=ratio(n,total.people)*100+'%';bar.append(inner);
-      line.append(element('span',text),bar,element('strong',fmt(n)+' 人'),element('span',pc(n,total.people)));
+      inner.style.width=ratio(eligible,base.people)*100+'%';bar.append(inner);
+      line.append(element('span',text),bar,element('strong',fmt(n)+' 人'),element('span',pc(eligible,base.people)));
       return line;
     }));
-    get('regular').textContent='至少 3 个月有服务记录的学生 '+fmt(sum('regular'))+' 人，占参与者 '+pc(sum('regular'),total.people)+'。';
+    get('regular').textContent='至少 3 个月有服务记录的学生 '+fmt(sum('regular'))+' 人。'+(base.people?'统计范围内占比 '+pc(eligibleSum('regular'),base.people)+'。':'');
     if(!current){
       get('rows').replaceChildren();
       get('benchmark').textContent='';
       return;
     }
-    comparison(rows,total,combine(all));
+    comparison(rows,base,combine(all.filter(inReport)));
     const events=annualEvents(y);
     if(events.length){
       get('events-total').textContent='至少参加一项的学生共 '+fmt(total.eventPeople)+' 人';
@@ -335,6 +348,15 @@ export function setupAnnualDashboard(panel,key,defaultYear,readProjects,openProj
     }
   }
 
+  let requested;
+  function applyShortcut(){
+    if(!requested||!payload)return;
+    host=requested.host;kind.value='';unit.value='';
+    if(payload.years[requested.year])year.value=requested.year;
+    selectedMonth=undefined;allTime=false;requested=null;
+    for(const field of ['team','query','scope'])get(field).value='';
+    updateUnits();
+  }
   function refresh() {
     if (!interval || document.hidden || request) return;
     if (!payload) status.textContent = '正在读取年度汇总…';
@@ -354,6 +376,7 @@ export function setupAnnualDashboard(panel,key,defaultYear,readProjects,openProj
       payload.units.sort((a,b)=>(a.code ?? 9999)-(b.code ?? 9999) || collator.compare(a.name,b.name));
       year.replaceChildren(...years.map(value=>new Option(value+' 年',value)));
       year.value = years.includes(previousYear) ? previousYear : years[0];
+      applyShortcut();
       updateUnits();
       get('date').textContent = '时长截至 '+value.asOf+' · 在校名录 '+value.schoolDate+(value.catalogDate?' · 台账 '+value.catalogDate:'');
       get('data').hidden = get('comparison').hidden = false;
@@ -366,7 +389,7 @@ export function setupAnnualDashboard(panel,key,defaultYear,readProjects,openProj
   }
   for (const input of [year,kind,unit,order]) input.addEventListener('change',()=>{
     if (input===kind) updateUnits();
-    if (input!==order){selectedMonth=undefined;allTime=false;get('team').value='';get('query').value='';get('scope').value='';get('state').value='';}
+    if (input!==order){selectedMonth=undefined;allTime=false;get('team').value='';get('query').value='';get('scope').value='';}
     render();
   });
   get('measure').onchange=()=>{selectedMonth=undefined;draw();};
@@ -385,10 +408,11 @@ export function setupAnnualDashboard(panel,key,defaultYear,readProjects,openProj
       updateUnits();
       if(interval)render();
     },
-    open(asCup=false) {
+    open(asCup=false,shortcut) {
       const changed=cup!==asCup;
       cup=asCup;
-      if(changed){projectVersion++;render();}
+      requested=shortcut;applyShortcut();
+      if(changed||shortcut){projectVersion++;render();}
       if (interval) return;
       interval = setInterval(refresh,90000);
       document.addEventListener('visibilitychange',refresh);
