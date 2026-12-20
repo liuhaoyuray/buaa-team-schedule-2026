@@ -132,7 +132,7 @@ export function recoverJob(saved) {
   return job;
 }
 
-export async function runQueue({job, rows, retry, save, submit, stopped, update, continueUnknown = false}) {
+export async function runQueue({job, rows, retry, save, submit, stopped, update, afterAdded, continueUnknown = false}) {
   if (!continueUnknown && rows.some(row => rowState(job, row).status === 'unknown')) return '请先核对「待核对」的记录。';
   const expected = retry ? 'rejected' : 'pending';
   for (const row of rows) {
@@ -168,6 +168,19 @@ export async function runQueue({job, rows, retry, save, submit, stopped, update,
     if (result.status !== 'blocked') job.results[row.row] = result;
     job.inFlight = null;
     await save(job, row.row);
+    // Commit the successful addition before optional, read-only enrichment.
+    if (result.status==='added' && !result.pause && afterAdded) {
+      let info;
+      try { info=await afterAdded(row); } catch { info=null; }
+      const id=info?.volunteerNumber;
+      const unique=typeof id==='string' && /^\d{10,20}$/.test(id) &&
+        !Object.values(job.results).some(saved=>saved.volunteerNumber===id);
+      result={...result,...(unique ? {volunteerNumber:id,numberSource:info.numberSource} : {}),
+        ...(info?.pause ? {pause:info.pause} : {}),
+        reason:unique ? result.reason : result.reason+'。未能确认编号。'};
+      job.results[row.row]=result;
+      await save(job,row.row);
+    }
     update(null);
     if (result.pause) return result.pause;
     if (result.status === 'blocked' || (result.status === 'unknown' && !continueUnknown)) return result.reason;
@@ -179,8 +192,11 @@ export async function runQueue({job, rows, retry, save, submit, stopped, update,
 
 export function resultCsv(job, rows, labels = statusLabels) {
   const cell = value => '"' + String(value).replaceAll('"', '""') + '"';
-  return '\uFEFF' + [['原表行号', '处理结果', '原因'], ...rows.map(row => {
-    const {status, reason} = rowState(job, row);
-    return [row.row, labels[status], reason];
+  const includeNumbers = rows.some(row=>rowState(job,row).volunteerNumber);
+  const heading=['原表行号', '处理结果', '原因'];
+  if(includeNumbers) heading.push('志愿者编号');
+  return '\uFEFF' + [heading, ...rows.map(row => {
+    const {status, reason, volunteerNumber} = rowState(job, row);
+    return [row.row, labels[status], reason, ...(includeNumbers?[volunteerNumber || '']:[])];
   })].map(row => row.map(cell).join(',')).join('\r\n');
 }

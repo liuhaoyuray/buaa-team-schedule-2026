@@ -218,6 +218,22 @@ test('installable archive bundles its reader and preserves known and uncertain s
     assert.equal(continueJob.results[2].status,'unknown');
     assert.equal(continueJob.results[3].status,'unknown');
     assert.equal(continueJob.results[5].status,'added');
+    const enriched = recoverJob(), seen=[];
+    await runQueue({...options,job:enriched,rows:rows.slice(0,3),continueUnknown:true,
+      submit:async row=>({status:row.row===4?'existing':'added',reason:'mock'}),
+      afterAdded:async row=>{
+        assert.equal(checkpoint.inFlight,null);
+        assert.equal(checkpoint.results[row.row].status,'added');
+        seen.push(row.row);
+        if(row.row===3)throw Error('roster timeout');
+        return {volunteerNumber:'1580000000000000019'};
+      }});
+    assert.deepEqual(seen,[2,3]);
+    assert.equal(enriched.results[2].volunteerNumber,'1580000000000000019');
+    assert.equal(enriched.results[3].status,'added');
+    assert.equal(enriched.results[3].volunteerNumber,undefined);
+    assert.match(resultCsv(enriched,rows),/志愿者编号[\s\S]+1580000000000000019/);
+    assert.doesNotMatch(resultCsv(enriched,rows), /DEMO|模拟甲/);
     const timeout = {status:'unknown',reason:'spinner',retrySpinner:true};
     const stalled = recoverJob();
     const calls = [];

@@ -93,8 +93,10 @@ function render() {
   environment.setBusy?.(running);
   const rows = batch?.rows || [];
   const counts = {};
+  let numbered=0;
   for (const row of rows) {
-    const status = rowState(batch.job, row).status;
+    const {status,volunteerNumber} = rowState(batch.job, row);
+    if(volunteerNumber) numbered++;
     counts[status] = (counts[status] || 0) + 1;
   }
   const locked = running || loading;
@@ -104,6 +106,13 @@ function render() {
   get('retry').disabled = locked || !confirmed || !counts.rejected || reviewBlocks;
   get('pause').disabled = !running || pause;
   get('download').disabled = locked || !rows.length;
+  const exportNumbers=get('download-numbers');
+  if(exportNumbers){
+    exportNumbers.hidden=!counts.added;
+    exportNumbers.disabled=locked || !numbered;
+    exportNumbers.textContent='导出编号 '+numbered+'/'+(counts.added||0);
+    exportNumbers.title='仅导出这次新增且已核实编号的学生，编号按文本保存';
+  }
   get('clear-history').disabled = locked;
   for (const id of ['workbook', 'sheet', 'paste', 'read-paste', 'confirm', 'connect']) get(id).disabled = locked;
   get('counts').textContent = rows.length
@@ -150,7 +159,7 @@ function render() {
   get('unselect-review').disabled = locked || !selectedReview.size;
   get('review-selected').disabled = locked || !target || !selectedReview.size;
   for (const row of pageRows) {
-    const {status, reason} = rowState(batch.job, row);
+    const {status, reason, volunteerNumber} = rowState(batch.job, row);
     const tr = document.createElement('tr');
     tr.dataset.state = status;
     if (awaiting.size) {
@@ -172,7 +181,7 @@ function render() {
     const idDisplay = forActivity && row.cert
       ? (row.identifier === 'number' ? '编号 ' : '证件 ') + mask(row.cert)
       : mask(row.cert);
-    for (const value of [row.row, row.name || '—', idDisplay, activeRow === row.row ? '正在处理' : labels[status], reason || '—']) {
+    for (const value of [row.row, row.name || '—', idDisplay, activeRow === row.row ? '正在处理' : labels[status], volunteerNumber || reason || '—']) {
       const td = document.createElement('td');
       td.textContent = value;
       tr.append(td);
@@ -322,12 +331,17 @@ async function runBatch(retry) {
       rows: batch.rows,
       retry,
       continueUnknown: !forActivity,
+      afterAdded: environment.numberReader && (row=>{
+        notice('原表第 '+row.row+' 行已添加，正在核对志愿者编号…');
+        return environment.numberReader.after(row);
+      }),
       save: (updated, row) => progress.write(batch.key, updated, row == null ? [] : [row]),
       submit: (row,retrySpinner = false) => message({type: mode + '-submit', orgId: target.id, target, retrySpinner,
         name: row.name, cert: row.cert, identifier: row.identifier}),
       stopped: () => pause,
       update: (row, retrying) => {
         activeRow = row;
+        if(row!=null && !retrying) environment.numberReader?.begin(target.id);
         if (!forActivity && !pause && row != null) {
           notice('原表第 '+row+' 行 · '+(retrying ? '官网持续加载，已取消。正在重试一次。' : '正在添加成员…'));
         }
@@ -398,16 +412,37 @@ get('history-dialog').addEventListener('close', () => {
   });
 });
 
-get('download').addEventListener('click', () => {
-  if (!batch) return;
-  const url = URL.createObjectURL(new Blob([resultCsv(batch.job, batch.rows, labels)], {type: 'text/csv;charset=utf-8'}));
+function downloadMemberFile(blob,filename) {
+  const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = forActivity ? '志愿北京活动志愿者添加结果.csv' : '志愿北京成员添加结果.csv';
+  link.download = filename;
   (environment.root.body || environment.root).append(link);
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+get('download').addEventListener('click', () => {
+  if (!batch) return;
+  downloadMemberFile(new Blob([resultCsv(batch.job, batch.rows, labels)], {type: 'text/csv;charset=utf-8'}),
+    forActivity ? '志愿北京活动志愿者添加结果.csv' : '志愿北京成员添加结果.csv');
+});
+get('download-numbers')?.addEventListener('click', async () => {
+  if (!batch || running || loading || forActivity) return;
+  try {
+    const book=new environment.ExcelJS.Workbook();
+    const sheet=book.addWorksheet('新增成员',{views:[{state:'frozen',ySplit:1}]});
+    sheet.columns=[{header:'姓名',width:25},{header:'志愿者编号',width:28,style:{numFmt:'@'}},{header:'原表行号',width:14}];
+    sheet.getRow(1).font={bold:true};
+    for(const row of batch.rows){
+      const result=rowState(batch.job,row);
+      if(result.status==='added' && result.volunteerNumber) sheet.addRow([row.name,String(result.volunteerNumber),row.row]);
+    }
+    if(sheet.rowCount<2)return;
+    sheet.autoFilter='A1:C1';
+    const bytes=await book.xlsx.writeBuffer();
+    downloadMemberFile(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),'志愿北京新增成员编号.xlsx');
+  }catch{ notice('编号表导出失败。已保存进度，可重试导出。'); }
 });
 get('confirm').addEventListener('change', render);
 get('filter').addEventListener('change', () => { resultPage = 0; render(); });

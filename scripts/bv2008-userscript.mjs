@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 
 export async function writeUserscript(root, output) {
-  const version = '0.30.1';
+  const version = '0.31.0';
   const feature = path.join(root, 'features/bv2008-members');
   const extension = path.join(feature, 'extension');
   const read = async (dir, file) => (await fs.readFile(path.join(dir, file), 'utf8')).replaceAll('\r\n', '\n');
@@ -15,7 +15,7 @@ export async function writeUserscript(root, output) {
     '\n' + moduleBody(await read(extension, 'queue.mjs')) + '\n' + moduleBody(await read(extension, 'member-progress.mjs')) + '\n' + moduleBody(await read(extension, 'hours-core.mjs')) + '\n' + moduleBody(await read(extension, 'hours-proof.mjs')) +
     '\n' + moduleBody(await read(feature, 'detail-extras.mjs')) +
     '\n' + moduleBody(await read(feature, 'detail-target.mjs')) +
-    '\n' + moduleBody(await read(feature, 'detail-response.mjs'));
+    '\n' + moduleBody(await read(feature, 'detail-response.mjs')) + '\n' + moduleBody(await read(feature, 'member-number.mjs'));
   let app = moduleBody(await read(extension, 'app.mjs'));
   app = app.replace("  document.title = '志愿北京 · 活动岗位';", '');
   app = app.replace(/get\('target-hint'\)\.textContent = '[^']*';/, "get('target-hint').textContent = '在官网展开目标活动，在对应岗位点「招募」，进入「已录用」后点重新检查。';");

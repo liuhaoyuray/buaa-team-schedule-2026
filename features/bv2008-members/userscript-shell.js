@@ -163,6 +163,7 @@
       root,
       version,
       workbench,
+      numberReader: selectedMode==='member' ? createMemberNumberReader() : null,
       parameters: new URLSearchParams({mode: selectedMode}),
       setBusy(busy) { pane.busy = busy; },
       storage: {

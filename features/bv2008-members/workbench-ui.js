@@ -59,6 +59,7 @@ function arrangeTool(content,mode) {
     const resultTable=byId('results').closest('.table-wrap');
     const footerHint=resultTable.parentElement.lastElementChild;
     const review=byId('review-actions'),pages=byId('result-pages');
+    if(!activity) resultTable.querySelector('thead th:last-child').textContent='志愿者编号或说明';
     const filterBar=line('result-filters');
     const options=new Map();
     for(const [key,name] of [['all','全部'],['added','已添加'],['existing',activity?'已在活动':'已是成员'],
@@ -79,7 +80,15 @@ function arrangeTool(content,mode) {
     download.textContent='导出结果';
     const noResults=hint('当前分类没有记录。');
     const resultTitle=node('strong','','处理结果');
-    const results=line('tool-results',line('ledger-heading',resultTitle,download),filterBar,
+    const downloads=line('row',download);
+    if(!activity){
+      const numbers=node('button','','导出编号');
+      numbers.id='download-numbers';
+      numbers.type='button';
+      numbers.hidden=true;
+      downloads.prepend(numbers);
+    }
+    const results=line('tool-results',line('ledger-heading',resultTitle,downloads),filterBar,
       review,noResults,resultTable,pages);
     const settings=fold('处理说明与历史记录',byId('roster-hint'),byId('sheet-hint'),byId('queue-hint'),footerHint,byId('clear-history'));
     const retryMenu=fold('重试未添加项',hint('仅重新提交官网明确拒绝的记录，请先核对失败原因。'),retry);
