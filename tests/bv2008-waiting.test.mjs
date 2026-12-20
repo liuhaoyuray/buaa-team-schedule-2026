@@ -84,3 +84,37 @@ test('a site restriction preempts member timeout recovery', async () => {
   assert.ok(result.pause);
   assert.equal(result.retrySpinner,undefined);
 });
+
+test('a request processing error is reviewable even with a stuck spinner and never triggers resubmission', async () => {
+  let messages = [];
+  const {classify, submitAndWait, timing} = helpers({body:{}, querySelectorAll:()=>messages});
+  timing.submit = 500;
+  const form = {...visible(),isConnected:true,contains:()=>false,querySelectorAll:()=>[visible()]};
+  let clicks = 0;
+  const send = text => submitAndWait(form, {click(){
+    clicks++;
+    messages = [{...visible(), textContent:text}];
+  }}, ()=>false, (_,text)=>classify(text), ()=>null, {unchanged:()=>true});
+  for (const text of ['请求未正确处理', '该请求未被正确处理，请稍后重试！']) {
+    const result = await send(text);
+    assert.equal(result.status, 'unknown');
+    assert.equal(result.code, 'request-error');
+    assert.match(result.reason,/请求未正确处理/);
+    assert.equal(result.pause, undefined);
+    assert.equal(result.retrySpinner, undefined);
+  }
+  assert.equal(clicks,2);
+  assert.ok((await send('请求未正确处理，请先登录')).pause);
+});
+
+test('a stale request error is ignored on the next submission', async () => {
+  const messages = [{...visible(), textContent:'请求未正确处理'}];
+  const {classify, submitAndWait, timing} = helpers({body:{}, querySelectorAll:()=>messages});
+  timing.submit = 500;
+  const form = {...visible(), isConnected:true, contains:()=>false, querySelectorAll:()=>[]};
+  const result = await submitAndWait(form, {click(){
+    messages.push({...visible(), textContent:'添加成功'});
+    form.isConnected = false;
+  }}, ()=>false, (_,text)=>classify(text), ()=>null, {unchanged:()=>true});
+  assert.equal(result.status,'added');
+});
