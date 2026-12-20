@@ -1,4 +1,4 @@
-import {inReport,reportScope,forRates} from './brief.mjs?v=3';
+import {inReport,reportScope,forRates} from './brief.mjs?v=4';
 import {studentSiteMatches,siteLabel} from '../students/site-scope.mjs?v=1';
 import {setupCup} from './cup.mjs?v=2';
 import {readMonitorData} from './access.mjs?v=2';
@@ -113,7 +113,7 @@ export function setupAnnualDashboard(panel,key,defaultYear,readProjects,openProj
     const ranked=rows.filter(inReport).map(row=>row.base).filter(r=>r.count);
     const rank=ranked.filter(r=>ratio(r.people,r.count)>share).length+1;
     get('benchmark').textContent=school.count?siteName()+'参与率 '+pc(school.people,school.count)+
-      (unit.value&&total.count?'　与'+siteName()+'相差 '+pt(share-mean)+'　参与率排名 '+rank+' / '+ranked.length:'　排名按纳入统计的学生计算。'):'所选范围不计算参与率及人均。';
+      (unit.value&&total.count?'　与'+siteName()+'相差 '+pt(share-mean)+'　参与率排名 '+rank+' / '+ranked.length:''):'所选范围不计算参与率及人均。';
     get('rows').replaceChildren(...rows.map(original=>{
       const row=original.base;
       const tr=element('tr');
@@ -201,13 +201,12 @@ export function setupAnnualDashboard(panel,key,defaultYear,readProjects,openProj
     const cross=campus.reduce((s,g)=>s+g.external,0);
     const people=campus.reduce((s,g)=>s+g.people,0);
     get('hoststats').replaceChildren(
-      stat('年度服务项目',fmt(sum('count')),'按服务期与当年相交','项'),
-      stat('按项目去重人数之和',fmt(sum('people')),'每人每个项目计一次'),
-      stat('关联服务时长',fmt(sum('hours')),'按立项单位汇总','小时'),
-      ...current?[stat('跨院参与人次',fmt(cross),'占院级活动人次 '+pc(cross,people))]:[]);
-    get('hostnote').textContent='按立项单位统计，存疑和单位不确定的记录不分配给任何单位。官网 ID 确认 '+fmt(sum('verified'))+' 小时，按台账关联 '+fmt(sum('hours')-sum('verified'))+' 小时。仅归到单位的 '+fmt(sum('hostOnly'))+' 小时不计项目人次。';
+      stat('年度服务项目',fmt(sum('count')),'含跨年项目','项'),
+      stat('项目参与人次',fmt(sum('people')),'同一项目每人计一次','人次'),
+      stat('服务总时长',fmt(sum('hours')),sum('hostOnly')?'含未匹配具体项目的时长':'按立项单位汇总','小时'),
+      ...current?[stat('跨院参与人次',fmt(cross),'占院级项目参与人次的 '+pc(cross,people),'人次')]:[]);
     const table=element('table'),head=element('thead'),tr=element('tr'),body=element('tbody');
-    tr.append(...['立项归属','项目数','各项目人数之和','关联时长','其中仅归到单位',...(current?['跨院人次','跨院占比']:[])].map(t=>element('th',t)));
+    tr.append(...['立项单位','项目数','项目参与人次','服务时长（小时）','其中未匹配项目（小时）',...(current?['跨院人次','跨院占比']:[])].map(t=>element('th',t)));
     head.append(tr);table.append(head,body);
     for(const r of hosts){
       const row=element('tr'),cell=element('td',null,'campus-name-column');
@@ -272,13 +271,13 @@ export function setupAnnualDashboard(panel,key,defaultYear,readProjects,openProj
     const rows=all.filter(r=>!kind.value||r.kind===kind.value);
     const scope=unit.value?rows.filter(r=>r.id===unit.value):rows;
     const area=unit.value?scope[0]?.name:kind.value||(host?'全校':siteName());
-    get('title').textContent=host?area+' · '+y+' 年服务期内的项目':
+    get('title').textContent=host?area+' · '+y+' 年服务项目':
       current?area+' · '+y+' 年志愿服务':cohort+' 年在校生 · '+y+' 年服务记录回看';
     get('scope-note').hidden=current&&!host;
-    get('scope-note').textContent=current?'项目台账按立项单位汇总，参与数据含全部校区，不受学生校区筛选影响。':(host?'项目按服务期列出，关联人次和时长仅覆盖 '+cohort+' 年在校名录中的学生。':
-      '仅回看 '+payload.schoolDate+' 在校名录中学生的服务记录。学院和书院按名录中的现归属筛选。')+
-      '缺少 '+y+' 年学籍，不能代表当年全校或各院学生的参与情况。';
-    get('unit-label').textContent=host?'立项归属':current?'学院／书院':'现所属学院／书院';
+    get('scope-note').textContent=current?'全部校区 · 按立项单位统计':host?
+      '含当年开展的跨年项目。参与数据仅涵盖 '+cohort+' 年在校生。':
+      '按 '+payload.schoolDate+' 在校生名录回溯，学院归属以该名录为准。';
+    get('unit-label').textContent=host?'立项单位':current?'学院／书院':'现所属学院／书院';
     get('data').classList.toggle('vm-history',!current);
     get('part').hidden=host;
     get('comparison').hidden=host||!current;
@@ -294,19 +293,24 @@ export function setupAnnualDashboard(panel,key,defaultYear,readProjects,openProj
     const eligibleSum=k=>included.reduce((n,u)=>n+(u[k]||0),0);
     const hasVisits=Object.values(yearData).some(r=>r.visits!=null);
     const cards=[
-      stat(current?'年度总时长':'已记录时长',fmt(total.hours),'按服务日期汇总','小时'),
-      stat(current?'年度参与人数':'有记录学生',fmt(total.people),'正时长学生去重','人')
+      stat(current?'年度总时长':'已记录时长',fmt(total.hours),'按服务日期统计','小时'),
+      stat(current?'年度参与人数':'有记录学生',fmt(total.people),'每人计一次','人')
     ];
-    if(hasVisits)cards.push(stat('年度服务人次',fmt(sum('visits')),'同人同日同名计一次','人次'));
-    if(current&&base.count){
-      cards.push(stat('学生参与率',pc(base.people,base.count),'在校生 '+fmt(base.count)+' 人'),
-        stat('参与人均时长',base.people?fmt(base.hours/base.people):'—','参与 '+fmt(base.people)+' 人','小时'));
-      if(hasVisits)cards.push(stat('参与人均次数',base.people?fmt(eligibleSum('visits')/base.people):'—','按参与人数计算','次'));
-      if(!hasVisits)cards.push(stat('注册率',payload.hasRegistration?pc(base.registered,base.count):'—','按在校生人数计算'));
+    if(hasVisits)cards.push(stat('年度服务人次',fmt(sum('visits')),'同日同名活动每人计一次','人次'));
+    if(current && base.count){
+      cards.push(
+        stat('注册率',payload.hasRegistration?pc(base.registered,base.count):'—',
+          payload.hasRegistration?'统计范围内已注册 '+fmt(base.registered)+' 人':'暂无注册数据'),
+        stat('在校生参与率',pc(base.people,base.count),'在校生 '+fmt(base.count)+' 人'),
+        stat('在校生生均时长',fmt(base.hours/base.count),'按在校生人数计算','小时'),
+        stat('参与者人均时长',base.people?fmt(base.hours/base.people):'—','参与学生 '+fmt(base.people)+' 人','小时')
+      );
+      if(hasVisits)cards.push(stat('参与者人均次数',base.people?fmt(eligibleSum('visits')/base.people):'—','按参与人数计算','次'));
     }
     get('stats').replaceChildren(...cards);
-    get('basis').textContent=(current?(base.count?reportScope(!!payload.reportOmissions)+'注册率 '+pc(base.registered,base.count)+'，在校生生均 '+fmt(base.hours/base.count)+' 小时。':'所选单位仅展示总量。'+reportScope(!!payload.reportOmissions)):'')+
-      (hasVisits?'缺少名称的 '+fmt(sum('unnamed'))+' 条明细保留人数和时长，不计人次。':'');
+    get('method').hidden=!current;
+    get('method').querySelector('summary').textContent=base.count?'统计口径':'所选范围仅统计总量';
+    get('basis').textContent=reportScope(!!payload.reportOmissions);
     const split=get('split');
     split.hidden=!payload.activityScope;
     if(!split.hidden){
@@ -314,7 +318,7 @@ export function setupAnnualDashboard(panel,key,defaultYear,readProjects,openProj
       for(const [key,label] of [['inside','校内'],['outside','校外']]){
         const item=element('div');
         item.append(element('strong',label+' '+fmt(sum(key))+' 小时','vm-'+key),
-          element('span',(base.hours?'统计范围占比 '+pc(eligibleSum(key),base.hours)+' · ':'')+fmt(sum(key+'Count'))+' 条'));
+          element('span',(base.hours?'占比 '+pc(eligibleSum(key),base.hours)+' · ':'')+fmt(sum(key+'Count'))+' 条'));
         line.append(item);
       }
       const bar=element('div',null,'vm-split-bar');
@@ -322,7 +326,7 @@ export function setupAnnualDashboard(panel,key,defaultYear,readProjects,openProj
       fill.style.width=ratio(eligibleSum('inside'),base.hours)*100+'%';
       bar.append(fill);
       bar.hidden=!base.hours;
-      split.replaceChildren(line,bar,element('p','按联合会本级、二级团体台账划分。校内含 '+fmt(sum('uncertain'))+' 小时存疑或单位不确定的记录，未匹配的计入校外。','vm-scope-hint'));
+      split.replaceChildren(line,bar,element('p','校内服务按校志愿者联合会及所属团体的项目台账认定。','vm-scope-hint'));
     }
     months=total.months;
     draw();
@@ -336,7 +340,7 @@ export function setupAnnualDashboard(panel,key,defaultYear,readProjects,openProj
       line.append(element('span',text),bar,element('strong',fmt(n)+' 人'),element('span',pc(eligible,base.people)));
       return line;
     }));
-    get('regular').textContent='至少 3 个月有服务记录的学生 '+fmt(sum('regular'))+' 人。'+(base.people?'统计范围内占比 '+pc(eligibleSum('regular'),base.people)+'。':'');
+    get('regular').textContent='至少 3 个月有服务记录的学生 '+fmt(sum('regular'))+' 人。'+(base.people?'占参与学生的 '+pc(eligibleSum('regular'),base.people)+'。':'');
     if(!current){
       get('rows').replaceChildren();
       get('benchmark').textContent='';

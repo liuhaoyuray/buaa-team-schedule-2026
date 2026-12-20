@@ -28,8 +28,8 @@ test('brief uses raw school totals but eligible people for rates and means',()=>
   const report=briefing(data);
   const adjusted=briefing({...data,scopeVersion:2});
   for(const group of ['LH08','ZC06','2305','2405','北京学院','留学生','杭州校区不使用志愿北京','80名在校生'])assert.ok(adjusted.includes(group));
-  assert.doesNotMatch(report,/已结项|运行中|待审批/);
-  for(const part of ['2026年12月7日','2026年12月11日','2026年12月17日','76人','40名','122人次','999.5小时','29项','12个','75.00%','37.50%','30.00小时','3.50次','同一学生同一天']){
+  assert.doesNotMatch(report,/已结项|运行中|待审批|缺少活动名称|不计人次/);
+  for(const part of ['2026年12月7日','2026年12月11日','2026年12月17日','76人','40名','122人次','999.5小时','29项','12个','75.00%','37.50%','在校生生均服务11.25小时','30.00小时','3.50次','同一学生同一天']){
     assert.ok(report.includes(part),part);
   }
 });

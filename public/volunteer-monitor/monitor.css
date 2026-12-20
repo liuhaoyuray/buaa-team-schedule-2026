@@ -184,7 +184,8 @@
 .vm-band{grid-template-columns:84px 1fr 64px 45px;font-size:12px}
 }
 
-#vm-annual-scope-note{padding:12px 16px;color:#70420a;background:#fff5db;border-radius:12px;line-height:1.65}
+#vm-annual-scope-note{margin:12px 0;color:var(--campus-muted);font-size:.9rem;line-height:1.6}
+.vm-history #vm-annual-scope-note{border-left:3px solid #dab375;padding-left:10px}
 @media(min-width:700px){#volunteer-monitorView .vm-history #vm-annual-stats,#volunteer-monitorView .vm-history #vm-annual-hoststats{grid-template-columns:repeat(3,minmax(0,1fr))}}
 
 #vm-annual-split{margin:15px 0 22px;padding:14px 18px;border-radius:14px;background:rgba(222,239,249,.42)}
@@ -428,4 +429,40 @@
  #vm-brief .brief-link strong{font-size:18px;grid-row:1;grid-column:2}
  #vm-brief .brief-link>small{grid-column:1/-1;text-wrap:balance}
  #vm-brief .brief-link:after{right:13px}
+}
+/* University wordmark and dashboard title */
+.monitor-heading h1 { display:flex; align-items:center; gap:clamp(12px,1.6vw,24px); color:#153b65; }
+.vm-university { display:block; flex:none; position:relative; color:#0759a4; }
+.vm-university img { display:none; }
+.vm-university.loaded { width:clamp(196px,22vw,286px); aspect-ratio:748/114; overflow:hidden; mix-blend-mode:multiply; }
+.vm-university.loaded span { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+.vm-university.loaded img { display:block; position:absolute; width:223.53%; height:auto; max-width:none; left:-74.87%; top:-144.74%; }
+.vm-center-name { padding-left:clamp(12px,1.6vw,24px); border-left:1px solid #abc0d9; letter-spacing:.04em; }
+.monitor-page main:has(#vm-access:not([hidden])) h1 { flex-direction:column; gap:12px; }
+.monitor-page main:has(#vm-access:not([hidden])) .vm-center-name { padding:0; border:0; font-size:clamp(20px,5vw,26px); }
+#volunteer-monitorView #vm-annual-stats { grid-template-columns:repeat(4,minmax(0,1fr)); }
+#volunteer-monitorView #vm-annual-stats:has(>div:nth-child(3):last-child),
+#volunteer-monitorView #vm-annual-stats:has(>div:nth-child(6):last-child) { grid-template-columns:repeat(3,minmax(0,1fr)); }
+#volunteer-monitorView #vm-annual-stats:has(>div:nth-child(2):last-child) { grid-template-columns:repeat(2,minmax(0,1fr)); }
+#vm-annual-stats>div { border-radius:13px; }
+#vm-annual-stats dd small { white-space:nowrap; }
+#vm-annual-method summary { cursor:pointer; color:#365f83; width:fit-content; }
+#vm-annual-method p { margin:.45em 0; line-height:1.65; }
+#vm-brief #vm-brief-scope { margin:8px 0; }
+#volunteer-monitorView[data-view="annual"]:has(#vm-annual-host[aria-pressed="true"]) .vm-site-bar { display:none; }
+#volunteer-monitorView[data-view="annual"]:has(#vm-annual-host[aria-pressed="true"]) .vm-tabs { margin-bottom:0; }
+#volunteer-monitorView #vm-annual-stats dd { line-height:1.25; }
+#vm-annual-date { text-wrap:balance; }
+@media(max-width:800px) {
+  #volunteer-monitorView #vm-annual-stats, #volunteer-monitorView #vm-annual-stats:has(>div:nth-child(6):last-child),
+  #volunteer-monitorView #vm-annual-stats:has(>div:nth-child(3):last-child) { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  #vm-annual-stats>div:nth-child(odd):last-child { grid-column:1/-1; }
+  #volunteer-monitorView #vm-annual-stats>div { padding:10px; gap:5px; }
+  #volunteer-monitorView #vm-annual-stats dd { font-size:clamp(16px,4.5vw,22px); }
+}
+@media(max-width:680px) {
+  .monitor-page .monitor-heading h1 { flex-direction:column; align-items:flex-start; gap:5px; font-size:clamp(18px,4.8vw,23px); }
+  .monitor-page main:has(#vm-access:not([hidden])) h1 { align-items:center; }
+  .monitor-heading .monitor-emblem { width:clamp(42px,12vw,58px); }
+  .vm-center-name { padding:0; border:0; }
 }

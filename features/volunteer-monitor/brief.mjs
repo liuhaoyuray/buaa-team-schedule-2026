@@ -34,9 +34,9 @@ export function briefing(r){
     '截至'+date(r.asOf)+'，本年度共有'+amount(s.people)+'名学生参与志愿服务，累计'+amount(s.visits)+'人次、'+amount(s.hours)+'小时。',
     '截至'+date(r.catalogDate||r.asOf)+'，'+(p.teams?'校志愿者联合会下设'+amount(p.teams)+'个二级志愿团体，':'')+'联合会本级及二级团体服务期覆盖本年度的项目共'+amount(p.total)+'项。',
   ];
-  if(b.count)body.push(reportScope(r.scopeVersion>=2)+'按纳入统计的'+amount(b.count)+'名在校生计算，注册率为'+rate(b.registered,b.count)+'，在校生参与率为'+rate(b.people,b.count)+'。');
+  if(b.count)body.push(reportScope(r.scopeVersion>=2)+'按纳入统计的'+amount(b.count)+'名在校生计算，注册率为'+rate(b.registered,b.count)+'，在校生参与率为'+rate(b.people,b.count)+'，在校生生均服务'+mean(b.hours,b.count)+'小时。');
   if(b.people)body.push('按同一范围计算，参与学生人均服务'+mean(b.hours,b.people)+'小时、'+mean(b.visits,b.people)+'次。');
-  body.push('人次按同一学生同一天参加同名活动计一次，缺少活动名称的记录只计入人数和时长。');
+  body.push('同一学生同一天参加同名活动计一次。');
   return body.join('');
 }
 export function setupBrief(get,r,jump){
@@ -70,7 +70,7 @@ export function setupBrief(get,r,jump){
   get('brief-tiles').replaceChildren(hours,
     tile('注册志愿者',s.registered,'人','在校生 '+amount(s.count)+' 人'),
     tile('年度参与人数',s.people,'人','累计满 50 小时 '+amount(s.fifty)+' 人'),
-    tile('年度服务人次',s.visits,'人次','同一人同日同名计一次'));
+    tile('年度服务人次',s.visits,'人次','同日同名活动每人计一次'));
   get('brief-rates').replaceChildren(...[
     ['注册率',rate(b.registered,b.count)],['在校生参与率',rate(b.people,b.count)],
     ['参与者人均时长',mean(b.hours,b.people),'小时'],['参与者人均次数',mean(b.visits,b.people),'次'],
@@ -84,12 +84,12 @@ export function setupBrief(get,r,jump){
   get('brief-links').replaceChildren(
     link('年度服务项目',p.total,'项',(p.teams?p.teams+' 个二级团体　':'')+'本级 '+amount(p.own)+' 项，二级 '+amount(p.total-p.own)+' 项','host'),
     link('参与至少 3 个月',s.regular,'人','查看月度趋势与学院分布','participate'));
-  get('brief-scope').textContent='统计范围　'+reportScope(r.scopeVersion>=2);
+  get('brief-scope').textContent=reportScope(r.scopeVersion>=2);
   get('brief-basis').textContent='查看统计口径及数据来源';
   get('brief-notes').replaceChildren(...[
     '总量按全校名录统计。名录日期 '+r.schoolDate+'，时长截至 '+r.asOf+'，台账截至 '+(r.catalogDate||'未提供')+'。比例及人均的计算范围为在校生 '+amount(b.count)+' 人，已确认注册 '+amount(b.registered)+' 人，参与 '+amount(b.people)+' 人，累计 '+amount(b.visits)+' 人次、'+amount(b.hours)+' 小时。杭州校区仅含志愿北京可见记录。',
-    '参与人数按年度正时长学生去重。同一学生同一天参加同名活动只计一次，'+amount(s.unnamed)+' 条无名称明细保留人数和时长，不计人次。',
-    '项目按服务期与年度相交的活动编号去重。本级 '+amount(p.own)+' 项，二级团体 '+amount(p.total-p.own)+' 项。含跨年延续 '+amount(p.carry)+' 项、台账更新日尚未开始 '+amount(p.upcoming)+' 项。'+(p.teams?'名录内 '+p.teams+' 个二级团体中有 '+p.active+' 个在年度台账中有项目。':'')
+    '参与人数按学生去重，同一学生同一天参加同名活动计一次。',
+    '项目数含跨年项目，每个项目计一次。本级 '+amount(p.own)+' 项，二级团体 '+amount(p.total-p.own)+' 项。含跨年延续 '+amount(p.carry)+' 项、台账更新日尚未开始 '+amount(p.upcoming)+' 项。'+(p.teams?'名录内 '+p.teams+' 个二级团体中有 '+p.active+' 个在年度台账中有项目。':'')
   ].map(t=>el('p',t)));
   const toggle=get('brief-toggle');
   toggle.onclick=()=>{

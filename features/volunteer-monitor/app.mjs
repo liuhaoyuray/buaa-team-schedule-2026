@@ -1,4 +1,4 @@
-import {setupBrief} from './brief.mjs?v=3';
+import {setupBrief} from './brief.mjs?v=4';
 import {reviewMatch,resolveFinding} from './review-model.mjs?v=5';
 import {activityResolver,onCampus,linkReason,linkGrade} from './activity-scope.mjs?v=5';
 import {dashboardClient} from './server-client.mjs?v=7';
@@ -12,6 +12,13 @@ import {validateRoster} from '../students/model.mjs';
 import {buildMonitorDirectory,summarizeMonitorStudents} from './directory.mjs?v=5';
 import {yearlyFindingsEntry} from './findings-model.mjs?v=1';
 import {officialActivityPath,projectActivityId,projectCatalogFile} from './project-catalog.mjs?v=5';
+
+const wordmark = document.querySelector('.vm-university img');
+if (wordmark) {
+  const showName = () => wordmark.parentElement.classList.toggle('loaded', wordmark.naturalWidth > 0);
+  wordmark.addEventListener('load', showName);
+  if (wordmark.complete) showName();
+}
 
 const root = document.getElementById('volunteer-monitorView');
 if (root) init(root);
@@ -81,9 +88,26 @@ function init(root) {
     row.append(cell);
     return cell;
   }
-  function setYear(year) {
-    get('start').value = year + '-01-01';
-    get('end').value = year + '-12-31';
+  // Store manual ranges separately so switching tabs doesn't overwrite a review in progress.
+  const reviewPeriods = new Map();
+  function setPeriod(value, custom) {
+    get('year').value = value;
+    if (value === 'custom' && !custom) return;
+    if (value === 'month') {
+      const today = chinaDate();
+      const last = new Date(Date.UTC(Number(today.slice(0,4)), Number(today.slice(5,7)), 0));
+      get('start').value = today.slice(0,7) + '-01';
+      get('end').value = last.toISOString().slice(0,10);
+    } else {
+      get('start').value = custom ? custom.start : value + '-01-01';
+      get('end').value = custom ? custom.end : value + '-12-31';
+    }
+  }
+  function periodOptions(years) {
+    get('year').replaceChildren(new Option('本月','month'),
+      ...[...years].sort((a,b)=>b-a).map(year=>new Option(year+' 年',String(year))),
+      new Option('自定义区间','custom'));
+    setPeriod('month');
   }
   function linkLabel(link){
     if(link?.rule==='review-C')return '单位待定';
@@ -615,7 +639,7 @@ function init(root) {
       if (annualController) enterAnnual();
       else if (!annualModule && accessKey) {
         get('annual-status').textContent = '正在读取年度汇总…';
-        annualModule = import('./annual.mjs?v=11').then(({setupAnnualDashboard})=>{
+        annualModule = import('./annual.mjs?v=12').then(({setupAnnualDashboard})=>{
           annualController = setupAnnualDashboard(get('annual'),service?()=>service.post('annual'):accessKey,yearNow,annualProjectsFor,showProject,get('site'));
           if (view==='annual'||view==='cup') enterAnnual();
         }).catch(()=>{
@@ -637,7 +661,7 @@ function init(root) {
       '';
     const scope=activeScope();
     const focused=findings&&!!(scope.area||scope.org);
-    get('rule').textContent = rule+(focused?' 只列出含符合条件明细的异常，累计时长和导出明细保留完整核查依据。':'');
+    get('rule').textContent = rule+(focused?' 筛选仅影响列表，时长和导出明细仍包含完整记录。':'');
     get('rule').hidden = !rule;
     const filter = readFilter(directory);
     const range = {start:get('start').value,end:get('end').value};
@@ -803,7 +827,7 @@ function init(root) {
     accessKey=key;
     directoryData=source;
     progress(3,'正在显示统计和学生名单…');
-    configure({summary:summarizeMonitorStudents(students),rosterDate:roster.date,years:source.years,capturedAt:source.capturedAt,
+    configure({brief:source.brief,summary:summarizeMonitorStudents(students),rosterDate:roster.date,years:source.years,capturedAt:source.capturedAt,
       colleges:new Map(students.map(row=>[row.student.college,departmentText(row.profile.code)])),
       stages:[...new Set(students.map(row=>row.profile.stage))],
       grades:[...new Set(students.map(row=>row.profile.year))].sort((a,b)=>b-a)},registration);
@@ -816,8 +840,7 @@ function init(root) {
     if(!summary)throw Error('服务器尚未更新校区统计');
     const registration=hasRegistration;
     get('site-heading').textContent=siteLabel(site)+'在校生历年累计';
-    get('site-hint').textContent=site==='bj'?'按学院划分，已排除杭州 '+format.format(overviewSource.summary.total-summary.total)+' 人':
-      site==='hz'?'仅显示杭州四个单位的志愿北京记录':'含杭州四个单位，仅统计志愿北京记录';
+    get('site-hint').textContent=site==='hz'?'杭州校区仅展示志愿北京已有记录。':'';
     for(const opt of get('college').options){
       opt.hidden=!!opt.value&&!studentSiteMatches(opt.value,site);
       if(opt.hidden&&opt.selected)get('college').value='';
@@ -836,9 +859,7 @@ function init(root) {
     else get('archive').open=true;
     const {colleges,stages,grades}=source;
     const years = new Set([yearNow,...source.years]);
-    get('year').replaceChildren(...[...years].sort((a,b)=>b-a).map(year=>new Option(year+' 年',String(year))),
-      new Option('自定义区间','custom'));
-    get('year').value = String(yearNow);
+    periodOptions(years);
     for (const [college,code] of colleges) get('college').add(new Option([code,college].filter(Boolean).join(' · '),college));
     for (const stage of stages) get('stage').add(new Option(stage,stage));
     for (const year of grades) get('grade').add(new Option(year+'级',year));
@@ -862,8 +883,7 @@ function init(root) {
   get('site').addEventListener('change',()=>{
     page=0;updateSite();annualController?.siteChanged();render();
   });
-  get('year').append(new Option(yearNow+' 年',String(yearNow)),new Option('自定义区间','custom'));
-  setYear(yearNow);
+  periodOptions([yearNow]);
   get('limits').addEventListener('submit',event=>{
     event.preventDefault();
     const activity = get('activity-limit').valueAsNumber;
@@ -875,7 +895,7 @@ function init(root) {
     render();
   });
   get('year').addEventListener('change',()=>{
-    if (get('year').value!=='custom') setYear(get('year').value);
+    setPeriod(get('year').value);
     page=0;
     render();
   });
@@ -885,7 +905,14 @@ function init(root) {
     render(undefined,name==='search');
   });
   for (const button of root.querySelectorAll('[data-vm-tab]')) button.addEventListener('click',()=>{
+    if (view === 'activity' || view === 'day') {
+      reviewPeriods.set(view, {value:get('year').value,start:get('start').value,end:get('end').value});
+    }
     view=button.dataset.vmTab;
+    if (view === 'activity' || view === 'day') {
+      const stored = reviewPeriods.get(view);
+      setPeriod(stored?.value || 'month', stored?.value === 'custom' ? stored : null);
+    }
     page=0;
     root.querySelectorAll('[data-vm-tab]').forEach(el=>el.setAttribute('aria-pressed',String(el===button)));
     render();
