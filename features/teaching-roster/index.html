@@ -4,12 +4,22 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>历届研究生支教团</title>
-  <link rel="stylesheet" href="roster.css?v=20261220b">
+  <link rel="stylesheet" href="roster.css?v=20261220c">
 </head>
 <body>
   <main>
     <h1>历届研究生支教团</h1>
     <section class="roster controls" aria-label="名单筛选">
+      <div class="overview" aria-label="筛选统计">
+        <dl>
+          <div><dt>成员人数</dt><dd><span id="total">—</span><small>人</small></dd></div>
+          <div><dt>覆盖届次</dt><dd><span id="cohort-count">—</span><small>届</small></dd></div>
+        </dl>
+        <section class="distribution">
+          <h2>服务地分布 <small id="coverage"></small></h2>
+          <div id="sites"></div>
+        </section>
+      </div>
       <div class="filters">
         <label>搜索成员<input id="search" type="search" placeholder="姓名、编号、学院或服务单位"></label>
         <label>届次<select id="cohort"><option value="">全部届次</option></select></label>
@@ -17,12 +27,6 @@
         <label>服务地<select id="locality"><option value="">全部服务地</option></select></label>
         <button type="button" id="reset">重置</button>
       </div>
-      <dl class="overview" aria-label="筛选统计">
-        <div><dt>成员人数</dt><dd><span id="total">—</span><small>人</small></dd></div>
-        <div><dt>有时长记录</dt><dd><span id="observed">—</span><small>人</small></dd></div>
-        <div><dt>累计志愿时长</dt><dd><span id="hours">—</span><small>小时</small></dd></div>
-        <div><dt>有记录成员人均时长</dt><dd><span id="average">—</span><small>小时</small></dd></div>
-      </dl>
     </section>
     <section class="roster directory" aria-label="成员名单">
       <div class="bar">
@@ -38,9 +42,9 @@
       <div class="table-wrap" tabindex="0" role="region" aria-label="成员名单表格">
         <table id="roster-table" aria-label="成员名单">
           <thead><tr>
-            <th scope="col">姓名</th><th scope="col">学院</th>
-            <th scope="col">志愿者编号</th><th scope="col" class="assignment">服务单位</th>
-            <th scope="col" class="assignment">服务时间</th><th scope="col" class="number">累计时长（小时）</th>
+            <th scope="col">姓名</th><th scope="col" class="college">学院</th>
+            <th scope="col" class="unit">服务单位</th><th scope="col" class="period">服务时间</th>
+            <th scope="col" class="vid">志愿者编号</th>
           </tr></thead>
           <tbody id="members"></tbody>
         </table>
@@ -49,34 +53,41 @@
   </main>
   <dialog id="service-panel" aria-labelledby="service-title">
     <div class="bar">
-      <h2 id="service-title" tabindex="-1" autofocus></h2>
+      <div class="identity">
+        <h2 id="service-title" tabindex="-1" autofocus></h2>
+        <span id="profile-cohort"></span>
+      </div>
       <form method="dialog"><button class="close-service">关闭</button></form>
     </div>
     <dl class="profile">
-      <div><dt>届次</dt><dd id="profile-cohort"></dd></div>
-      <div><dt>志愿者编号</dt><dd id="profile-id"></dd></div>
       <div><dt>学院</dt><dd id="profile-college"></dd></div>
+      <div><dt>志愿者编号</dt><dd id="profile-id"></dd></div>
       <div><dt>服务地</dt><dd id="profile-site"></dd></div>
-      <div><dt>累计志愿时长</dt><dd id="profile-total"></dd></div>
+      <div><dt>服务时间</dt><dd id="profile-period"></dd></div>
+      <div class="full"><dt>服务单位</dt><dd id="profile-unit"></dd></div>
+      <div class="full"><dt>同分团成员</dt><dd id="profile-team"></dd></div>
     </dl>
-    <div class="service-filters">
-      <label>参与年份<select id="activity-year"><option value="">全部年份</option></select></label>
-      <label>活动查询<input id="activity-search" type="search" placeholder="活动或单位"></label>
-      <strong class="service-stats" role="status"></strong>
-    </div>
-    <div class="service-list" tabindex="0" role="region" aria-label="志愿服务记录">
-      <table aria-label="个人时长明细">
-        <thead><tr><th scope="col">参与日期</th><th scope="col">活动名称</th><th scope="col">立项单位（推定）</th><th scope="col" class="number">时长（小时）</th></tr></thead>
-        <tbody id="activities"></tbody>
-      </table>
-    </div>
-    <p id="empty" role="status" hidden></p>
-    <nav class="service-pager" aria-label="时长明细分页" hidden>
-      <span id="activity-count"></span>
-      <button type="button" id="activity-prev">上一页</button>
-      <button type="button" id="activity-next">下一页</button>
-    </nav>
+    <details id="service-records" hidden>
+      <summary>志愿服务记录<span id="profile-total"></span></summary>
+      <div class="service-filters">
+        <label>参与年份<select id="activity-year"><option value="">全部年份</option></select></label>
+        <label>活动查询<input id="activity-search" type="search" placeholder="活动或单位"></label>
+        <strong class="service-stats" role="status"></strong>
+      </div>
+      <div class="service-list" tabindex="0" role="region" aria-label="志愿服务记录">
+        <table aria-label="个人时长明细">
+          <thead><tr><th scope="col">参与日期</th><th scope="col">活动名称</th><th scope="col">立项单位（推定）</th><th scope="col" class="number">时长（小时）</th></tr></thead>
+          <tbody id="activities"></tbody>
+        </table>
+      </div>
+      <p id="empty" role="status" hidden></p>
+      <nav class="service-pager" aria-label="时长明细分页" hidden>
+        <span id="activity-count"></span>
+        <button type="button" id="activity-prev">上一页</button>
+        <button type="button" id="activity-next">下一页</button>
+      </nav>
+    </details>
   </dialog>
-  <script type="module" src="roster.js?v=20261220b"></script>
+  <script type="module" src="roster.js?v=20261220c"></script>
 </body>
 </html>

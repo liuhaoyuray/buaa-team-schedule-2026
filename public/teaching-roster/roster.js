@@ -28,7 +28,7 @@ function filteredRoster() {
   return roster.filter(member =>
     (!cohort.value || member.cohort === Number(cohort.value)) &&
     (!province.value || member.province === province.value) &&
-    (!locality.value || member.locality === locality.value) &&
+    (!locality.value || siteKey(member) === locality.value || member.locality === locality.value) &&
     (!query || [member.name, member.volunteerId, member.college, place(member), member.organization]
       .some(value => normalize(value).includes(query)))
   );
@@ -42,6 +42,7 @@ const activityRows = panel.querySelector('#activities');
 const activityPrev = panel.querySelector('#activity-prev');
 const activityNext = panel.querySelector('#activity-next');
 const activityPageSize = 20;
+const serviceRecords = panel.querySelector('#service-records');
 let serviceData;
 let currentMember;
 let records = [];
@@ -63,6 +64,12 @@ function loadServices() {
 
 function text(selector, value) {
   document.querySelector(selector).textContent = value;
+}
+
+// Treat the older 山南市 and the newer 山南市乃东区 as one branch.
+function siteKey(member) {
+  if (member.locality?.startsWith('山南市')) return '山南市';
+  return member.locality || '待定';
 }
 
 function place(member) {
@@ -95,7 +102,7 @@ function renderActivities() {
   const hours = result.reduce((sum, r) => sum + r[2], 0);
   const start = (activityPage - 1) * activityPageSize;
   const items = result.slice(start, start + activityPageSize);
-  text('.service-stats', result.length + ' 条　' + fmt.format(hours) + ' 小时');
+  text('.service-stats', result.length + ' 条' + (query || yearFilter.value ? ' · ' + fmt.format(hours) + ' 小时' : ''));
   activityRows.replaceChildren(...items.map(([date, title, duration, unit]) => {
     const row = document.createElement('tr');
     cell(row, date);
@@ -153,65 +160,120 @@ panel.addEventListener('click', e => {
   if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) panel.close();
 });
 
-async function showMember(member) {
+function memberLink(member) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'campus-name-link service-name';
+  button.textContent = member.name;
+  button.title = '查看成员档案';
+  button.setAttribute('aria-haspopup', 'dialog');
+  button.addEventListener('click', () => showMember(member));
+  return button;
+}
+
+function showMember(member) {
   currentMember = member;
-  text('#service-title', member.name + '的志愿服务明细');
+  text('#service-title', member.name);
   text('#profile-cohort', '第' + member.cohort + '届');
-  text('#profile-id', member.volunteerId);
-  text('#profile-college', member.college || '—');
-  text('#profile-site', place(member));
-  text('#profile-total', fmt.format(member.serviceHours) + ' 小时');
+  const field = (selector, value) => {
+    const target = panel.querySelector(selector);
+    target.parentElement.hidden = !value;
+    target.textContent = value || '';
+  };
+  field('#profile-college', member.college);
+  field('#profile-id', member.volunteerId);
+  field('#profile-site', place(member));
+  field('#profile-unit', member.organization);
+  field('#profile-period', member.period || dispatchYearLabel(member));
+  const team = panel.querySelector('#profile-team');
+  const peers = member.locality ? roster.filter(other =>
+    other !== member && other.cohort === member.cohort && siteKey(other) === siteKey(member)
+  ) : [];
+  team.parentElement.hidden = !peers.length;
+  team.replaceChildren(...peers.map(memberLink));
+  serviceRecords.open = false;
+  serviceRecords.hidden = member.serviceHours == null;
+  text('#profile-total', member.serviceHours == null ? '' : '累计 ' + fmt.format(member.serviceHours) + ' 小时');
   yearFilter.length = 1;
   activitySearch.value = '';
   records = [];
   activityMessage('加载中…');
-  panel.showModal();
+  if (!panel.open) panel.showModal();
   panel.scrollTop = 0;
   positionPanel();
+  panel.querySelector('#service-title').focus({preventScroll: true});
+}
+
+serviceRecords.addEventListener('toggle', async () => {
+  const member = currentMember;
+  if (!serviceRecords.open || !member || records.length) return;
   try {
     const data = await loadServices();
     if (!panel.open || currentMember !== member) return;
     records = data[member.volunteerId].records;
+    yearFilter.length = 1;
     for (const year of new Set(records.map(r => r[0].slice(0, 4)))) {
       yearFilter.add(new Option(year + '年', year));
     }
     filterActivities();
   } catch (error) {
     console.error(error);
-    if (currentMember === member) activityMessage('加载失败，请重新打开');
+    if (currentMember === member) activityMessage('加载失败，请收起后重试');
   }
-}
+});
 
-function memberRow(member) {
+const columns = [
+  ['college', '学院', 'college'], ['organization', '服务单位', 'unit'],
+  ['period', '服务时间', 'period'], ['volunteerId', '志愿者编号', 'vid']
+];
+
+function memberRow(member, visible) {
   const row = document.createElement('tr');
   row.className = 'member';
-  const name = cell(row, member.name);
-  if (member.serviceHours != null) {
+  cell(row, member.name).replaceChildren(memberLink(member));
+  for (const [key, label, style] of visible) cell(row, member[key], label, style);
+  return row;
+}
+
+function renderOverview(matches) {
+  text('#total', matches.length);
+  text('#cohort-count', new Set(matches.map(m => m.cohort)).size);
+  const provinces = new Set(matches.map(m => m.province).filter(Boolean));
+  const counts = new Map();
+  for (const member of matches) {
+    const key = siteKey(member);
+    counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  const sites = [...counts.keys()].filter(key => key !== '待定');
+  text('#coverage', !matches.length ? '暂无匹配成员' : sites.length ?
+    provinces.size + ' 个省区 · ' + sites.length + ' 个服务地' : '');
+  if (counts.has('待定')) sites.push('待定');
+  const max = Math.max(1, ...counts.values());
+  const group = document.querySelector('#sites');
+  group.replaceChildren(...sites.map(site => {
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = 'campus-name-link service-name';
-    button.textContent = member.name;
-    button.title = '查看志愿服务明细';
-    button.setAttribute('aria-haspopup', 'dialog');
-    button.addEventListener('click', () => showMember(member));
-    name.replaceChildren(button);
-  }
-  cell(row, member.college, '学院');
-  cell(row, member.volunteerId, '志愿者编号');
-  cell(row, member.organization, '服务单位', 'assignment');
-  cell(row, member.period, '服务时间', 'assignment');
-  cell(row, member.serviceHours == null ? null : fmt.format(member.serviceHours), '', member.serviceHours == null ? 'number unavailable' : 'number');
-  return row;
+    button.className = 'campus-name-link site';
+    if (site === '待定') button.dataset.pending = '';
+    const active = locality.value !== '';
+    button.title = active ? '取消服务地筛选' : '筛选' + site;
+    button.setAttribute('aria-pressed', String(active));
+    const count = document.createElement('b');
+    count.textContent = counts.get(site) + '人';
+    button.append(site, count);
+    button.style.setProperty('--share', (100 * counts.get(site) / max) + '%');
+    button.addEventListener('click', () => {
+      locality.value = active ? '' : site;
+      filterChanged();
+      locality.focus({preventScroll: true});
+    });
+    return button;
+  }));
 }
 
 function render() {
   const matches = filteredRoster();
-  const known = matches.filter(m => m.serviceHours != null);
-  const hours = known.reduce((sum, m) => sum + m.serviceHours, 0);
-  text('#total', matches.length);
-  text('#observed', known.length);
-  text('#hours', known.length ? fmt.format(hours) : '—');
-  text('#average', known.length ? fmt.format(hours / known.length) : '—');
+  renderOverview(matches);
   exportButton.disabled = exporting || !matches.length;
   exportStatus.hidden = true;
   const cohorts = [...new Set(matches.map(m => m.cohort))];
@@ -234,8 +296,11 @@ function render() {
   next.disabled = page >= cohorts.length;
   prev.title = prev.disabled ? '' : '第' + cohorts[page - 2] + '届';
   next.title = next.disabled ? '' : '第' + cohorts[page] + '届';
-  const pending = Boolean(first?.planned && !first.locality);
-  document.querySelector('#roster-table').classList.toggle('pending', pending);
+  const visible = columns.filter(([key, , style]) => {
+    const show = selected.some(member => member[key]);
+    document.querySelector('#roster-table th.' + style).hidden = !show;
+    return show;
+  });
   const teams = new Map();
   for (const member of selected) {
     const key = place(member);
@@ -247,15 +312,13 @@ function render() {
     const row = document.createElement('tr');
     row.className = 'team';
     const heading = document.createElement('th');
-    heading.colSpan = pending ? 4 : 6;
-    heading.textContent = pending ? '服务地待定' : site;
-    if (!pending) {
-      const size = document.createElement('small');
-      size.textContent = members.length + ' 人';
-      heading.append(size);
-    }
+    heading.colSpan = visible.length + 1;
+    heading.textContent = site === '待定' ? '服务地待定' : site;
+    const size = document.createElement('small');
+    size.textContent = members.length + ' 人';
+    heading.append(size);
     row.append(heading);
-    rows.push(row, ...members.map(memberRow));
+    rows.push(row, ...members.map(member => memberRow(member, visible)));
   }
   tbody.replaceChildren(...rows);
 }
@@ -271,10 +334,9 @@ function addOptions(select, entries) {
 
 function updateLocalities() {
   const previous = locality.value;
-  const places = roster
-    .filter(member => !province.value || member.province === province.value)
-    .map(member => member.locality).filter(Boolean);
-  const options = [...new Set(places)];
+  const members = roster.filter(member => !province.value || member.province === province.value);
+  const options = [...new Set(members.filter(m => m.locality).flatMap(m => [siteKey(m), m.locality]))];
+  if (members.some(m => !m.locality)) options.push('待定');
   locality.length = 1;
   addOptions(locality, options.map(value => [value, value]));
   locality.value = options.includes(previous) ? previous : '';
