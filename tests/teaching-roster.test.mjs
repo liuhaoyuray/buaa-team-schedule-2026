@@ -42,3 +42,18 @@ test('Teaching roster links service records by volunteer ID and keeps summary sn
     }
   }
 });
+
+test('Teaching cohorts keep the 28th cohort service-site order and contiguous teams', async () => {
+  const roster = await load('data.json');
+  const reference = roster.filter(m => m.cohort === 28);
+  const team = m => m.locality.startsWith('山南市') ? '山南市' : m.locality;
+  const order = [...new Set(reference.map(team))];
+  assert.deepEqual(order, ['吉木乃县', '吉木萨尔县', '泾源县', '中阳县', '山南市']);
+  for (let i = 1; i < roster.length; i++) {
+    const previous = roster[i - 1], member = roster[i];
+    assert.ok(previous.cohort >= member.cohort);
+    if (member.cohort === previous.cohort && member.locality && previous.locality) {
+      assert.ok(order.indexOf(team(previous)) <= order.indexOf(team(member)));
+    }
+  }
+});

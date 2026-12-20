@@ -11,8 +11,6 @@ const pagination = document.querySelector('.pagination');
 const prev = document.querySelector('#prev');
 const next = document.querySelector('#next');
 const reset = document.querySelector('#reset');
-const pageSize = 20;
-const mobileLabels = ['', '', '志愿者编号', '累计时长', '学院', '服务地', '服务单位', '服务时间'];
 let roster = [];
 let page = 1;
 let exporting = false;
@@ -31,15 +29,23 @@ function filteredRoster() {
     (!cohort.value || member.cohort === Number(cohort.value)) &&
     (!province.value || member.province === province.value) &&
     (!locality.value || member.locality === locality.value) &&
-    (!query || [member.name, member.volunteerId, member.college, member.province, member.locality, member.organization]
+    (!query || [member.name, member.volunteerId, member.college, place(member), member.organization]
       .some(value => normalize(value).includes(query)))
   );
 }
 
 const fmt = new Intl.NumberFormat('zh-CN', {maximumFractionDigits: 2});
-const serviceTemplate = document.querySelector('#service-template');
+const panel = document.querySelector('#service-panel');
+const yearFilter = panel.querySelector('#activity-year');
+const activitySearch = panel.querySelector('#activity-search');
+const activityRows = panel.querySelector('#activities');
+const activityPrev = panel.querySelector('#activity-prev');
+const activityNext = panel.querySelector('#activity-next');
+const activityPageSize = 20;
 let serviceData;
-let expanded;
+let currentMember;
+let records = [];
+let activityPage = 1;
 
 function loadServices() {
   if (!serviceData) {
@@ -55,151 +61,203 @@ function loadServices() {
   return serviceData;
 }
 
-function collapseService(restoreFocus = true) {
-  if (!expanded) return;
-  const {button, row} = expanded;
-  expanded = null;
-  button.setAttribute('aria-expanded', 'false');
-  button.removeAttribute('aria-controls');
-  row.remove();
-  if (restoreFocus) button.focus();
+function text(selector, value) {
+  document.querySelector(selector).textContent = value;
 }
 
-function totalHours(records) {
-  return records.reduce((sum, record) => sum + record[2], 0);
+function place(member) {
+  return [member.province, member.locality].filter(Boolean).join('') || '待定';
 }
 
-function activityItem([date, title, hours, unit]) {
-  const item = document.createElement('li');
-  const time = document.createElement('time');
-  time.dateTime = date;
-  time.textContent = date;
-  const activity = document.createElement('div');
-  activity.textContent = title || '原表未列活动名称';
-  if (unit) {
-    const org = document.createElement('small');
-    org.textContent = '立项单位（推定）　' + unit;
-    activity.append(org);
+function cell(row, value, label, className) {
+  const td = row.insertCell();
+  td.textContent = value || '—';
+  if (label) td.dataset.label = label;
+  if (className) td.className = className;
+  return td;
+}
+
+function activityMessage(message) {
+  text('#empty', message);
+  text('.service-stats', '');
+  activityRows.replaceChildren();
+  panel.querySelector('#empty').hidden = false;
+  panel.querySelector('.service-list').hidden = true;
+  panel.querySelector('.service-pager').hidden = true;
+}
+
+function renderActivities() {
+  const query = normalize(activitySearch.value);
+  const result = records.filter(([date, name, , unit]) =>
+    date.startsWith(yearFilter.value) && (!query || [name, unit].some(v => normalize(v).includes(query)))
+  );
+  if (!result.length) return activityMessage('暂无匹配记录');
+  const hours = result.reduce((sum, r) => sum + r[2], 0);
+  const start = (activityPage - 1) * activityPageSize;
+  const items = result.slice(start, start + activityPageSize);
+  text('.service-stats', result.length + ' 条　' + fmt.format(hours) + ' 小时');
+  activityRows.replaceChildren(...items.map(([date, title, duration, unit]) => {
+    const row = document.createElement('tr');
+    cell(row, date);
+    cell(row, title);
+    cell(row, unit, '立项单位（推定）', unit ? '' : 'no-unit');
+    cell(row, fmt.format(duration), '', 'number');
+    return row;
+  }));
+  panel.querySelector('#empty').hidden = true;
+  const list = panel.querySelector('.service-list');
+  list.hidden = false;
+  list.scrollTop = 0;
+  panel.querySelector('.service-pager').hidden = result.length <= activityPageSize;
+  text('#activity-count', (start + 1) + '–' + (start + items.length) + ' / ' + result.length);
+  activityPrev.disabled = start === 0;
+  activityNext.disabled = start + items.length >= result.length;
+}
+
+function filterActivities() {
+  activityPage = 1;
+  renderActivities();
+}
+yearFilter.addEventListener('change', filterActivities);
+activitySearch.addEventListener('input', filterActivities);
+activityPrev.addEventListener('click', () => { activityPage--; renderActivities(); });
+activityNext.addEventListener('click', () => { activityPage++; renderActivities(); });
+
+// The workspace sizes the iframe to its content. Center within the visible part.
+function positionPanel() {
+  if (!panel.open) return;
+  const frame = window.frameElement;
+  const rect = frame?.getBoundingClientRect();
+  const top = rect ? Math.max(0, -rect.top) : 0;
+  const inset = frame && parent.innerWidth <= 760 ? 76 : 0;
+  const bottom = rect ? Math.min(innerHeight, parent.innerHeight - inset - rect.top) : innerHeight;
+  const height = Math.max(200, bottom - top);
+  panel.style.setProperty('--visible', height + 'px');
+  panel.style.top = top + height / 2 + 'px';
+}
+window.addEventListener('resize', positionPanel);
+if (window.frameElement) {
+  parent.addEventListener('scroll', positionPanel, true);
+  parent.addEventListener('resize', positionPanel);
+}
+panel.addEventListener('keydown', event => {
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    panel.close();
   }
-  const amount = document.createElement('strong');
-  amount.textContent = fmt.format(hours) + ' 小时';
-  item.append(time, activity, amount);
-  return item;
-}
+});
+panel.addEventListener('close', () => { currentMember = null; });
+panel.addEventListener('click', e => {
+  if (e.target !== panel) return;
+  const r = panel.getBoundingClientRect();
+  if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) panel.close();
+});
 
-async function toggleService(member, button) {
-  if (expanded?.button === button) return collapseService();
-  collapseService(false);
-  const row = serviceTemplate.content.firstElementChild.cloneNode(true);
-  expanded = {button, row};
-  button.setAttribute('aria-expanded', 'true');
-  button.setAttribute('aria-controls', 'service-panel');
-  button.closest('tr').after(row);
-  const get = selector => row.querySelector(selector);
-  const title = get('h2');
-  title.textContent = member.name + '的志愿服务明细';
-  const summary = get('.service-summary');
-  summary.textContent = '正在加载时长明细…';
-  get('.close-service').addEventListener('click', () => collapseService());
-  row.addEventListener('keydown', event => {
-    if (event.key === 'Escape') collapseService();
-  });
-  title.focus({preventScroll:true});
-  button.closest('tr').scrollIntoView({block:'start', inline:'nearest'});
+async function showMember(member) {
+  currentMember = member;
+  text('#service-title', member.name + '的志愿服务明细');
+  text('#profile-cohort', '第' + member.cohort + '届');
+  text('#profile-id', member.volunteerId);
+  text('#profile-college', member.college || '—');
+  text('#profile-site', place(member));
+  text('#profile-total', fmt.format(member.serviceHours) + ' 小时');
+  yearFilter.length = 1;
+  activitySearch.value = '';
+  records = [];
+  activityMessage('加载中…');
+  panel.showModal();
+  panel.scrollTop = 0;
+  positionPanel();
   try {
-    const entries = await loadServices();
-    if (expanded?.row !== row) return;
-    const {asOf, records} = entries[member.volunteerId];
-    const hours = totalHours(records);
-    summary.textContent = '志愿北京累计 ' + fmt.format(member.serviceHours) + ' 小时（' + member.serviceCount +
-      ' 条）　已收录 ' + fmt.format(hours) + ' 小时（' + records.length + ' 条）';
-    const missing = member.serviceCount - records.length;
-    const difference = member.serviceHours - hours;
-    if (missing || difference) {
-      const gap = get('.service-gap');
-      gap.hidden = false;
-      gap.textContent = '平台汇总比本页明细多 ' + missing + ' 条，共 ' + fmt.format(difference) +
-        ' 小时。明细和汇总采集日期不同，以下仅列出已采集的活动。';
+    const data = await loadServices();
+    if (!panel.open || currentMember !== member) return;
+    records = data[member.volunteerId].records;
+    for (const year of new Set(records.map(r => r[0].slice(0, 4)))) {
+      yearFilter.add(new Option(year + '年', year));
     }
-    const year = get('select');
-    const query = get('input');
-    const list = get('.service-list');
-    const stats = get('.service-stats');
-    for (const value of new Set(records.map(r => r[0].slice(0, 4)))) {
-      year.add(new Option(value + '年', value));
-    }
-    function showActivities() {
-      const term = normalize(query.value);
-      const filtered = records.filter(([date, name, , unit]) =>
-        date.startsWith(year.value) && (!term || [name, unit].some(value => normalize(value).includes(term)))
-      );
-      stats.textContent = filtered.length ? filtered.length + ' 条，合计 ' +
-        fmt.format(totalHours(filtered)) + ' 小时' : '没有匹配的活动';
-      list.hidden = !filtered.length;
-      get('ol').replaceChildren(...filtered.map(activityItem));
-      list.scrollTop = 0;
-    }
-    get('.service-filters').hidden = false;
-    year.addEventListener('change', showActivities);
-    query.addEventListener('input', showActivities);
-    get('.service-source').textContent = '明细采集于 ' + asOf + '　平台汇总采集于 ' + member.serviceAsOf;
-    showActivities();
+    filterActivities();
   } catch (error) {
     console.error(error);
-    summary.textContent = '时长明细暂时无法加载，请收起后重新打开。';
+    if (currentMember === member) activityMessage('加载失败，请重新打开');
   }
+}
+
+function memberRow(member) {
+  const row = document.createElement('tr');
+  row.className = 'member';
+  const name = cell(row, member.name);
+  if (member.serviceHours != null) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'campus-name-link service-name';
+    button.textContent = member.name;
+    button.title = '查看志愿服务明细';
+    button.setAttribute('aria-haspopup', 'dialog');
+    button.addEventListener('click', () => showMember(member));
+    name.replaceChildren(button);
+  }
+  cell(row, member.college, '学院');
+  cell(row, member.volunteerId, '志愿者编号');
+  cell(row, member.organization, '服务单位', 'assignment');
+  cell(row, member.period, '服务时间', 'assignment');
+  cell(row, member.serviceHours == null ? null : fmt.format(member.serviceHours), '', member.serviceHours == null ? 'number unavailable' : 'number');
+  return row;
 }
 
 function render() {
-  collapseService(false);
   const matches = filteredRoster();
+  const known = matches.filter(m => m.serviceHours != null);
+  const hours = known.reduce((sum, m) => sum + m.serviceHours, 0);
+  text('#total', matches.length);
+  text('#observed', known.length);
+  text('#hours', known.length ? fmt.format(hours) : '—');
+  text('#average', known.length ? fmt.format(hours / known.length) : '—');
   exportButton.disabled = exporting || !matches.length;
-  const pageCount = Math.max(1, Math.ceil(matches.length / pageSize));
-  page = Math.min(page, pageCount);
-  const offset = (page - 1) * pageSize;
-  const result = matches.slice(offset, offset + pageSize);
-  const rows = result.map(member => {
-    const row = document.createElement('tr');
-    const cells = [
-      `第${member.cohort}届 / ${dispatchYearLabel(member)}`,
-      member.name,
-      member.volunteerId,
-      member.serviceHours == null ? null : fmt.format(member.serviceHours) + ' 小时',
-      member.college,
-      [member.province, member.locality].filter(Boolean).join(' '),
-      member.organization,
-      member.period,
-    ];
-    row.setAttribute('role', 'row');
-    for (const [index, value] of cells.entries()) {
-      const cell = row.insertCell();
-      cell.setAttribute('role', 'cell');
-      if (mobileLabels[index]) cell.dataset.label = mobileLabels[index];
-      if (index === 1 && member.serviceHours != null) {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'service-name';
-        button.textContent = member.name;
-        button.title = '查看志愿服务明细';
-        button.setAttribute('aria-expanded', 'false');
-        button.addEventListener('click', () => toggleService(member, button));
-        cell.append(button);
-      } else {
-        if (index === 3 && value) cell.className = 'hour-column';
-        cell.textContent = value || '—';
-      }
-    }
-    return row;
-  });
-  tbody.replaceChildren(...rows);
-  status.textContent = result.length
-    ? `共 ${matches.length} 人，显示第 ${offset + 1}–${offset + result.length} 条`
-    : '没有符合条件的成员。';
-  document.querySelector('.table-wrap').hidden = !result.length;
-  pagination.hidden = pageCount <= 1;
-  document.querySelector('#page-label').textContent = `第 ${page} / ${pageCount} 页`;
+  exportStatus.hidden = true;
+  const cohorts = [...new Set(matches.map(m => m.cohort))];
+  page = Math.max(1, Math.min(page, cohorts.length));
+  const selected = matches.filter(m => m.cohort === cohorts[page - 1]);
+  const first = selected[0];
+  status.textContent = first ? '第' + first.cohort + '届' : '未找到成员';
+  if (first) {
+    const meta = document.createElement('small');
+    meta.textContent = dispatchYearLabel(first) + '　' + selected.length + ' 人';
+    status.append(meta);
+  }
+  const wrapper = document.querySelector('.table-wrap');
+  wrapper.hidden = !first;
+  wrapper.scrollTop = 0;
+  wrapper.scrollLeft = 0;
+  pagination.hidden = cohorts.length < 2;
+  text('#page-label', page + ' / ' + cohorts.length);
   prev.disabled = page === 1;
-  next.disabled = page === pageCount;
+  next.disabled = page >= cohorts.length;
+  prev.title = prev.disabled ? '' : '第' + cohorts[page - 2] + '届';
+  next.title = next.disabled ? '' : '第' + cohorts[page] + '届';
+  const pending = Boolean(first?.planned && !first.locality);
+  document.querySelector('#roster-table').classList.toggle('pending', pending);
+  const teams = new Map();
+  for (const member of selected) {
+    const key = place(member);
+    if (!teams.has(key)) teams.set(key, []);
+    teams.get(key).push(member);
+  }
+  const rows = [];
+  for (const [site, members] of teams) {
+    const row = document.createElement('tr');
+    row.className = 'team';
+    const heading = document.createElement('th');
+    heading.colSpan = pending ? 4 : 6;
+    heading.textContent = pending ? '服务地待定' : site;
+    if (!pending) {
+      const size = document.createElement('small');
+      size.textContent = members.length + ' 人';
+      heading.append(size);
+    }
+    row.append(heading);
+    rows.push(row, ...members.map(memberRow));
+  }
+  tbody.replaceChildren(...rows);
 }
 
 function filterChanged() {
@@ -216,7 +274,7 @@ function updateLocalities() {
   const places = roster
     .filter(member => !province.value || member.province === province.value)
     .map(member => member.locality).filter(Boolean);
-  const options = [...new Set(places)].sort((a, b) => a.localeCompare(b, 'zh-CN'));
+  const options = [...new Set(places)];
   locality.length = 1;
   addOptions(locality, options.map(value => [value, value]));
   locality.value = options.includes(previous) ? previous : '';
@@ -278,19 +336,15 @@ async function exportRoster() {
 
 async function load() {
   try {
-    const response = await fetch(new URL('data.json?v=20261220', import.meta.url));
+    const response = await fetch(new URL('data.json?v=20261220b', import.meta.url));
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     roster = await response.json();
     const cohorts = [...new Map(roster.map(member => [member.cohort, member])).values()];
     addOptions(cohort, cohorts.map(member =>
-      [String(member.cohort), `第${member.cohort}届（${dispatchYearLabel(member)}）`]
+      [String(member.cohort), `第${member.cohort}届`]
     ));
     const provinces = [...new Set(roster.map(member => member.province).filter(Boolean))];
     addOptions(province, provinces.map(value => [value, value]));
-    const [latest, earliest] = [cohorts[0], cohorts.at(-1)];
-    document.querySelector('#coverage').textContent =
-      `${earliest.year}—${latest.year}年 · 第${earliest.cohort}至${latest.cohort}届 · ${roster.length} 条记录`;
-
     search.addEventListener('input', filterChanged);
     cohort.addEventListener('change', filterChanged);
     updateLocalities();
