@@ -1,4 +1,4 @@
-import {compareDirectoryStudents, departmentText, matchesStudentPrivate, queryStudentIndex, studentSourceLabels, unpackDirectoryStudents, volunteerNumberLabel} from './directory-model.mjs?v=7';
+import {compareDirectoryStudents, departmentText, matchesStudentPrivate, queryStudentIndex, studentSourceLabels, unpackDirectoryStudents, volunteerNumberLabel} from './directory-model.mjs?v=8';
 import {createPrivateDirectory,privateStudentFields,privateStudentLabels} from './private-directory.mjs?v=2';
 
 const $ = id => document.getElementById(id);

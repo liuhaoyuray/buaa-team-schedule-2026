@@ -1,15 +1,16 @@
-import {buildStudentIndex, volunteerNumberLabel} from '../students/directory-model.mjs?v=6';
+import {buildStudentIndex, volunteerNumberLabel} from '../students/directory-model.mjs?v=8';
 
 export function summarizeMonitorStudents(students) {
-  let registered = 0, unregistered = 0, collected = 0, hours = 0;
+  let registered = 0, unregistered = 0, unconfirmed = 0, collected = 0, hours = 0;
   for (const {uid,profile,hours:studentHours} of students) {
     if (profile.volunteerNumber) registered++;
     else if (profile.volunteerCheckedAt) unregistered++;
+    else if (profile.volunteerUnconfirmed) unconfirmed++;
     if (!uid) continue;
     collected++;
     if (Number.isFinite(studentHours)) hours += studentHours;
   }
-  return {total:students.length,registered,unregistered,collected,hours,average:collected ? hours/collected : null};
+  return {total:students.length,registered,unregistered,unconfirmed,collected,hours,average:collected ? hours/collected : null};
 }
 
 export function buildMonitorDirectory(roster, departments, graduateProfiles, volunteerStatus, source) {

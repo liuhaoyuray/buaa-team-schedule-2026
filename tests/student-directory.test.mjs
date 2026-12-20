@@ -89,3 +89,18 @@ test('published directory pages retain searchable data, source and default order
   assert.deepEqual(queryStudentIndex(combined,{query:'0305',source:'current'}).map(row=>row.id),['20230104']);
   assert.deepEqual(queryStudentIndex(combined,{source:'historical'}).map(row=>row.id),['20191101']);
 });
+
+test('only explicitly pending current students are searchable as unconfirmed until resolved',()=>{
+  const status = {
+    numbers:{'20240102':'000012345678'},unregistered:{'20250101':'2026-12-20'},
+    unconfirmed:{'20240102':true,'20250101':true,'20260105':true,'20191101':true},
+  };
+  const students = buildStudentIndex(roster,departments,undefined,status);
+  const rows = packDirectoryStudents(students.filter(row=>row.source==='current'));
+  const saved = unpackDirectoryStudents({version:1,rows},'current');
+  for (const index of [students,saved]) {
+    assert.deepEqual(queryStudentIndex(index,{query:'未确认'}).map(row=>row.id),['20260105']);
+    assert.equal(volunteerNumberLabel(index.find(row=>row.id==='20260105')),'未确认');
+    assert.equal(volunteerNumberLabel(index.find(row=>row.id==='20230104')),'');
+  }
+});

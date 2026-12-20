@@ -15,7 +15,9 @@ export async function writeStudentDirectory(target,roster) {
   const historical = packDirectoryStudents(students.filter(row=>row.source==='historical'));
   const data = {
     'directory-start.json': {
-      version:1,date:roster.date,count:current.length,filters:studentFilterOptions(students),rows:current.slice(0,50),
+      version:1,date:roster.date,count:current.length,
+      unconfirmed:students.filter(row=>row.volunteerUnconfirmed).map(row=>[row.id,row.college]),
+      filters:studentFilterOptions(students),rows:current.slice(0,50),
     },
     'directory-current.json': {version:1,rows:current},
     'directory-historical.json': {version:1,rows:historical},

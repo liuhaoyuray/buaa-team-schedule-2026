@@ -24,7 +24,11 @@ const directoryColumns = [
 ];
 
 export function packDirectoryStudents(students) {
-  return students.map(student=>directoryColumns.map(key=>student[key] ?? null));
+  return students.map(student=>{
+    const row = directoryColumns.map(key=>student[key] ?? null);
+    if (student.volunteerUnconfirmed) row.push(true);
+    return row;
+  });
 }
 
 export function unpackDirectoryStudents(payload,source) {
@@ -34,7 +38,7 @@ export function unpackDirectoryStudents(payload,source) {
       programYears,admissionMonth,degreeType,training,volunteerNumber,volunteerCheckedAt] = row;
     return {id,name,college,year,stage,major,sex,mode,code:code ?? undefined,majorCode,discipline,
       programYears,admissionMonth,degreeType,training,volunteerNumber:volunteerNumber ?? undefined,
-      volunteerCheckedAt:volunteerCheckedAt ?? undefined,source,
+      volunteerCheckedAt:volunteerCheckedAt ?? undefined,volunteerUnconfirmed:row[17]===true,source,
       unit:departmentText(code) || normalize(college),searchName:normalize(name)};
   });
 }
@@ -51,14 +55,15 @@ export function buildStudentIndex(roster, departments, graduateProfiles = {}, vo
     const volunteerCheckedAt = source==='current' ? volunteerStatus.unregistered?.[id] : undefined;
     return {id,name,college,year,stage,source,major,sex,mode,code,majorCode,discipline,programYears,admissionMonth,degreeType,training,
       volunteerNumber,volunteerCheckedAt,
+      volunteerUnconfirmed:source==='current' && !volunteerNumber && !volunteerCheckedAt && volunteerStatus.unconfirmed?.[id]===true,
       unit:departmentText(code) || nameKey,searchName:normalize(name)};
   });
   index.sort(compareDirectoryStudents);
   return index;
 }
 
-export function volunteerNumberLabel({volunteerNumber,volunteerCheckedAt}) {
-  if (volunteerNumber || !volunteerCheckedAt) return volunteerNumber || '';
+export function volunteerNumberLabel({volunteerNumber,volunteerCheckedAt,volunteerUnconfirmed}) {
+  if (volunteerNumber || !volunteerCheckedAt) return volunteerNumber || (volunteerUnconfirmed ? '未确认' : '');
   const [year,month,day] = volunteerCheckedAt.split('-').map(Number);
   return '尚未注册（截至'+year+'年'+month+'月'+day+'日）';
 }
@@ -104,7 +109,7 @@ export function queryStudentIndex(index, filters) {
   return index.filter(row=>
     (!filters.source || row.source===filters.source) &&
     (!term || row.searchName.includes(term) || row.id.toUpperCase().includes(term) ||
-      row.volunteerNumber?.includes(term) || row.majorCode.toUpperCase().startsWith(term)) &&
+      row.volunteerNumber?.includes(term) || (term==='未确认' && row.volunteerUnconfirmed) || row.majorCode.toUpperCase().startsWith(term)) &&
     selected.every(key=>filters[key]===missing ? !row[key] : String(row[key])===filters[key]));
 }
 

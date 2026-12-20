@@ -7,9 +7,9 @@ import {chinaDate, dayKey, sharedRecord, recordRange, defaultMonitorLimits, ageF
 import {decryptMonitorData, monitorDataBytes, monitorDataKey, readMonitorData} from './access.mjs?v=2';
 import {readMonitorStudentBlock, recordBlockKey} from './record-files.mjs?v=1';
 import {createPrivateDirectory,privateStudentFields} from '../students/private-directory.mjs?v=2';
-import {departmentText} from '../students/directory-model.mjs?v=6';
+import {departmentText} from '../students/directory-model.mjs?v=8';
 import {validateRoster} from '../students/model.mjs';
-import {buildMonitorDirectory,summarizeMonitorStudents} from './directory.mjs?v=5';
+import {buildMonitorDirectory,summarizeMonitorStudents} from './directory.mjs?v=6';
 import {yearlyFindingsEntry} from './findings-model.mjs?v=1';
 import {officialActivityPath,projectActivityId,projectCatalogFile} from './project-catalog.mjs?v=5';
 
@@ -415,7 +415,7 @@ function init(root) {
     const info = member.info || {};
     const school = member.student;
     profileFields(get('student-fields'),[
-      ['志愿者编号',member.volunteerLabel],['明细采集时间',info.checkedAt && time(info.checkedAt)],
+      ['志愿者编号',registrationLabel(member)],['明细采集时间',info.checkedAt && time(info.checkedAt)],
       ...(!profile.sex && info.gender ? [['志愿北京性别',gender(info.gender)]] : []),
     ]);
     const schoolAge = node('span','—');
@@ -715,7 +715,7 @@ function init(root) {
         td(row,departmentText(member.profile.code)).className = 'campus-numeric';
         td(row,member.student.college);
         td(row,member.profile.stage);td(row,member.profile.year && member.profile.year+'级');
-        td(row,member.volunteerLabel,'').className = 'campus-numeric';
+        td(row,registrationLabel(member),'').className = 'campus-numeric';
         td(row,member.count==null ? '' : format.format(member.count),'').className = 'campus-numeric';
         td(row,member.hours==null ? '' : format.format(member.hours),'').className = 'campus-numeric';
       } else {
@@ -799,11 +799,20 @@ function init(root) {
     return request;
   }
 
+  // Older API versions omit the explicit status. Only flag listed students with no newer result.
+  let pendingStudents;
+  function registrationLabel(member) {
+    return member.volunteerLabel || (pendingStudents?.has(member.student.id) ? '未确认' : '');
+  }
   async function load(password) {
     progress(1,service?'正在验证并读取首屏…':'正在读取学生名录和时长索引…');
     if(service){
       const {meta,result}=await service.login(password,Number(get('page-size').value));
       progress(3,'正在显示统计和学生名单…');
+      if (meta.summary.unconfirmed===undefined) {
+        const start=await schoolFile('directory-start.json').catch(()=>null);
+        if (start?.unconfirmed) pendingStudents=new Map(start.unconfirmed);
+      }
       accessKey=true;
       directoryData=meta;
       configure(meta,true,result);
@@ -851,7 +860,9 @@ function init(root) {
     get('unregistered-students').textContent = registration ? format.format(summary.unregistered) : '—';
     get('total-hours').textContent = format.format(summary.hours);
     get('average-hours').textContent = format.format(summary.collected);
-    get('average-basis').textContent = registration?'注册状态未明 '+format.format(summary.total-summary.registered-summary.unregistered)+' 人':'';
+    const pending=summary.unconfirmed ?? (pendingStudents &&
+      [...pendingStudents.values()].filter(college=>studentSiteMatches(college,site)).length);
+    get('average-basis').textContent = registration && pending ? '未确认 '+format.format(pending)+' 人' : '';
   }
   function configure(source,registration,result) {
     overviewSource=source;hasRegistration=registration;
