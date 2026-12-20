@@ -30,6 +30,25 @@ export function catalogLegacySelection(scope,state) {
   return items;
 }
 
+
+// Refresh new and changed rows first. Retry old gaps at most once per day.
+// A resumed run skips completed attempts, including dates the site didn't supply.
+export function catalogDetailPlan(rows,changes,run) {
+  const full=run.mode==='full', priority=[], backlog=[];
+  for(const row of rows){
+    if(row.detailAttemptAt>=run.started)continue;
+    const period=projectPeriod(row);
+    const complete=row.detailsAt && period.serviceStart && period.serviceEnd;
+    if (full) {
+      if (!complete || !(Date.parse(row.detailsAt)>=run.started))priority.push(row);
+    } else if(!complete) {
+      if (changes.has(row.id)) priority.push(row);
+      else if (!(row.detailAttemptAt>run.started-86400000)) backlog.push(row);
+    }
+  }
+  return priority.concat(backlog);
+}
+
 export function catalogListKey({scope,status,dir}) {
   return JSON.stringify([scope,status,dir?.id]);
 }

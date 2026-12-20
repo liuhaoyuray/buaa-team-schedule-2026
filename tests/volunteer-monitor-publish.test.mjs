@@ -320,3 +320,18 @@ test('a verified student and number can acquire and update hours outside the usu
   const rejected = await mergeMonitorBatch(checked,roster,{group,members:[[...member.slice(0,4),incorrect]]},monitorDigest,new Date(next));
   assert.equal(rejected.stats.updated,0);
 });
+
+test('approved alternate names are scoped to the current verified number and student',async()=>{
+  const {roster,previous}=await fixture();
+  const checked={...previous,knownNumbers:[['0003','02600003']],verifiedNameAliases:[['0003','02600003','别名三']]};
+  const merge=(base,name,meta={})=>mergeMonitorBatch(base,roster,{group,members:[
+    ['unknown',name,second,[],{number:'0003',age:20,...meta}]
+  ]},monitorDigest,new Date(next));
+  const good=await merge(checked,'别名三');
+  assert.equal(good.stats.updated,1);
+  assert.equal(good.snapshot.members.at(-1)[1],'陈三');
+  assert.equal((await merge(checked,'陌生人')).stats.skipped,1);
+  assert.equal((await merge(checked,'别名三',{studentId:'02600002'})).stats.skipped,1);
+  assert.equal((await merge({...checked,knownNumbers:[['0003','02600002']]},'别名三')).stats.skipped,1);
+  assert.equal((await merge(checked,'别名三',{number:'0004',studentId:'02600003'})).stats.skipped,1);
+});

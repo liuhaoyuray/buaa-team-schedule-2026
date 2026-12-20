@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {catalogBaseline,catalogAlignedPage,catalogTail,catalogLegacySelection,catalogSite,catalogSelection,catalogPage,catalogDirectories,catalogRecord,catalogDetail} from '../features/bv2008-members/project-api.mjs';
+import {catalogDetailPlan,catalogBaseline,catalogAlignedPage,catalogTail,catalogLegacySelection,catalogSite,catalogSelection,catalogPage,catalogDirectories,catalogRecord,catalogDetail} from '../features/bv2008-members/project-api.mjs';
 import {projectCatalogGroup} from '../features/volunteer-monitor/project-catalog.mjs';
 
 const junior={scope:'junior',status:'已结项'};
@@ -78,4 +78,15 @@ test('旧版默认台账可作为已结项基线，单选范围也保留正确�
   assert.deepEqual(catalogSelection('junior',''),[{scope:'junior',status:'运行中'},junior]);
   assert.deepEqual(catalogSelection('own','运行中'),[{scope:'own',status:'运行中'}]);
   assert.deepEqual(catalogSelection('junior','已结项'),[junior]);
+});
+
+test('日常更新优先新活动，补历史缺项，断点不重复请求，全量可复查',()=>{
+  const started=Date.parse('2026-12-20T01:00:00Z');
+  const ok={serviceTime:'2026-10-01',detailsAt:'2026-12-18T00:00:00Z'};
+  const rows=[{id:'old',detailsAt:ok.detailsAt},{id:'ok',...ok},{id:'fresh'},
+    {id:'gap',serviceTime:'2026-11-20'},{id:'cool',detailAttemptAt:started-500},
+    {id:'done',detailAttemptAt:started+100},{id:'expired',detailAttemptAt:started-86400000}];
+  const plan=mode=>catalogDetailPlan(rows,new Set(['fresh']),{mode,started}).map(r=>r.id);
+  assert.deepEqual(plan('increment'),['fresh','old','gap','expired']);
+  assert.deepEqual(plan('full'),['old','ok','fresh','gap','cool','expired']);
 });

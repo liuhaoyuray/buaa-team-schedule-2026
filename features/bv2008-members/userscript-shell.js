@@ -157,6 +157,7 @@
         panes.set('projects',{element:projects.element});
         outlet.append(projects.element);
       }
+      projects.refresh();
       return;
     }
     if (panes.has(selectedMode)) {

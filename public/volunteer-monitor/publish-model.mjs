@@ -101,6 +101,10 @@ export async function mergeMonitorBatch(previous, roster, batch, digest, now = n
   const school = new Map(roster.records.filter(row=>row[5]==='current').map(row=>[row[0],row]));
   const knownNumbers = new Map(previous.knownNumbers || []);
   const verifiedAges = verifiedAgeOwners(previous);
+  // A school-confirmed alternate name is valid only for this exact number and current owner.
+  const aliases = new Map((previous.verifiedNameAliases || [])
+    .filter(([number,id,alias])=>alias && knownNumbers.get(number)===id && school.has(id))
+    .map(([number,id,alias])=>[number,{id,alias:nameKey(alias)}]));
   const proposed = new Map(), changed = new Set(), seen = new Set(), rejected = new Set();
   const changes = [...previous.changes];
   const capturedAt = new Date(Math.max(+now,Date.parse(previous.capturedAt)+1)).toISOString();
@@ -122,7 +126,10 @@ export async function mergeMonitorBatch(previous, roster, batch, digest, now = n
     seen.add(key);
     const prior = members.get(key);
     const fresh = !prior || Date.parse(checkedAt)>Date.parse(prior[3]);
-    const cleanName = /^[^*＊✱×•●]+$/.test(submittedName) ? submittedName.trim() : '';
+    const submitted = /^[^*＊✱×•●]+$/.test(submittedName) ? submittedName.trim() : '';
+    const alternate = aliases.get(numberKey(raw?.number));
+    const cleanName = alternate && submitted && nameKey(submitted)===alternate.alias
+      ? school.get(alternate.id)[1] : submitted;
     const name = fresh ? cleanName || prior?.[1] || '' : prior[1] || cleanName;
     const incomingAge = Number(raw?.age);
     const age = (fresh || prior[2]==null) && Number.isInteger(incomingAge) && incomingAge>=10 && incomingAge<=120

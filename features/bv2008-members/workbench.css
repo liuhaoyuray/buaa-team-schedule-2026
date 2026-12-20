@@ -109,3 +109,22 @@ dialog::backdrop {background:#10244350}
 @media(prefers-reduced-transparency:reduce),(forced-colors:active) {
   #buaa-panel,.workbench-header,dialog,.card {background:#f6f9fe;backdrop-filter:none}
 }
+
+.ledger .ledger-heading,.ledger .ledger-footer {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.ledger-heading {justify-content:space-between}
+.ledger-heading strong {font-size:17px}
+.ledger-metrics {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:13px 0;margin:12px 0;border-radius:15px;border:1px solid #dceafa;background:linear-gradient(120deg,#e8f4ff,#f5f9ff);box-shadow:inset 0 1px 1px #fff}
+.ledger-metrics div {text-align:center;color:#45617f;font-size:13px}
+.ledger-metrics div+div {border-left:1px solid #d3e3f5}
+.ledger-metrics strong {display:block;font-size:clamp(19px,4vw,26px);color:#133b6b;line-height:1.3;letter-spacing:-.03em}
+.ledger-metrics div:first-child strong {color:var(--blue)}
+.ledger summary span {margin-left:12px;color:var(--muted);font-weight:400}
+.ledger-options {display:grid;grid-template-columns:1fr 1.65fr 1fr;gap:10px}
+.ledger-options label {font-size:13px;color:#385571}
+.ledger-options select {width:100%;margin-top:4px}
+.ledger .row {margin-top:12px}
+.ledger .primary {flex:1}
+.ledger-footer {border-top:1px solid var(--line);margin-top:14px;padding-top:13px}
+.ledger progress {height:7px}
+.ledger [data-project=status]:empty {display:none}
+@media (max-width:640px){.ledger-options{grid-template-columns:1fr;gap:0}.ledger summary span {display:block;margin:3px 0}.ledger-footer button {flex:auto}}
