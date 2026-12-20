@@ -1,4 +1,4 @@
-import {inReport,reportScope,forRates} from './brief.mjs?v=2';
+import {inReport,reportScope,forRates} from './brief.mjs?v=3';
 import {studentSiteMatches,siteLabel} from '../students/site-scope.mjs?v=1';
 import {setupCup} from './cup.mjs?v=2';
 import {readMonitorData} from './access.mjs?v=2';

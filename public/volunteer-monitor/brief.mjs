@@ -8,7 +8,7 @@ const rate=(x,n)=>n?decimal.format(100*x/n)+'%':'—';
 export const inReport=u=>![18,57,60,61,63].includes(Number(u.code))&&u.name!=='北京学院'&&studentSiteMatches(u.name,'bj');
 
 export const reportScope=updated=>updated
-  ? '比例及人均不含北京学院、留学生，以及学籍缺少证件号的 LH08、ZC06 和 2305、2405 特殊联合培养学生。杭州校区不使用志愿北京，也未纳入。'
+  ? '比例及人均不含 LH08、ZC06、北京学院、留学生及 2305、2405 中的联合培养学生。杭州校区不使用志愿北京，也未纳入。'
   : '比例及人均不含北京学院和杭州校区。';
 
 export function forRates(row,omissions,year){
