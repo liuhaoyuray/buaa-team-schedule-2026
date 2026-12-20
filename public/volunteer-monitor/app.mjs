@@ -1,4 +1,4 @@
-import {setupBrief} from './brief.mjs?v=1';
+import {setupBrief} from './brief.mjs?v=2';
 import {reviewMatch,resolveFinding} from './review-model.mjs?v=5';
 import {activityResolver,onCampus,linkReason,linkGrade} from './activity-scope.mjs?v=5';
 import {dashboardClient} from './server-client.mjs?v=7';
@@ -615,7 +615,7 @@ function init(root) {
       if (annualController) enterAnnual();
       else if (!annualModule && accessKey) {
         get('annual-status').textContent = '正在读取年度汇总…';
-        annualModule = import('./annual.mjs?v=9').then(({setupAnnualDashboard})=>{
+        annualModule = import('./annual.mjs?v=10').then(({setupAnnualDashboard})=>{
           annualController = setupAnnualDashboard(get('annual'),service?()=>service.post('annual'):accessKey,yearNow,annualProjectsFor,showProject,get('site'));
           if (view==='annual'||view==='cup') enterAnnual();
         }).catch(()=>{

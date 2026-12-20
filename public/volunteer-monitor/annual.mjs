@@ -1,4 +1,4 @@
-import {inReport} from './brief.mjs?v=1';
+import {inReport,reportScope,forRates} from './brief.mjs?v=2';
 import {studentSiteMatches,siteLabel} from '../students/site-scope.mjs?v=1';
 import {setupCup} from './cup.mjs?v=2';
 import {readMonitorData} from './access.mjs?v=2';
@@ -107,30 +107,31 @@ export function setupAnnualDashboard(panel,key,defaultYear,readProjects,openProj
   function comparison(rows,total,school){
     const sort=sorts[order.value];
     if(sort)rows.sort((a,b)=>['hours','projects'].includes(order.value)?sort(b)-sort(a):
-      Number(inReport(b))-Number(inReport(a))||sort(b)-sort(a));
+      Number(inReport(b))-Number(inReport(a))||sort(b.base)-sort(a.base));
     const mean=ratio(school.people,school.count);
     const share=ratio(total.people,total.count);
-    const ranked=rows.filter(inReport);
+    const ranked=rows.filter(inReport).map(row=>row.base).filter(r=>r.count);
     const rank=ranked.filter(r=>ratio(r.people,r.count)>share).length+1;
     get('benchmark').textContent=school.count?siteName()+'参与率 '+pc(school.people,school.count)+
-      (unit.value&&total.count?'　与'+siteName()+'相差 '+pt(share-mean)+'　参与率排名 '+rank+' / '+ranked.length:'　北京学院和杭州校区仅列总量。'):'所选范围不计算参与率及人均。';
-    get('rows').replaceChildren(...rows.map(row=>{
+      (unit.value&&total.count?'　与'+siteName()+'相差 '+pt(share-mean)+'　参与率排名 '+rank+' / '+ranked.length:'　排名按纳入统计的学生计算。'):'所选范围不计算参与率及人均。';
+    get('rows').replaceChildren(...rows.map(original=>{
+      const row=original.base;
       const tr=element('tr');
       if(row.id===unit.value)tr.setAttribute('aria-current','true');
       const button=element('button',unitLabel(row),'campus-name-link');
       button.type='button';button.onclick=()=>select(row.id);
       const heading=element('td',null,'campus-name-column');
       heading.append(button);
-      const eligible=inReport(row);
+      const eligible=inReport(row)&&row.count>0;
       const rate=element('td',eligible?pc(row.people,row.count):'—','campus-numeric vm-rate');
       const line=element('span');
       line.style.width=(eligible?ratio(row.people,row.count)*100:0)+'%';
       rate.append(line);
       tr.append(heading,rate,...[
-        eligible?pt(ratio(row.people,row.count)-mean):'—',fmt(row.people),row.visits==null?(row.people?'—':'0'):fmt(row.visits),fmt(row.count),fmt(row.hours),
+        eligible?pt(ratio(row.people,row.count)-mean):'—',fmt(original.people),original.visits==null?(original.people?'—':'0'):fmt(original.visits),fmt(original.count),fmt(original.hours),
         eligible&&row.count?fmt(row.hours/row.count):'—',eligible&&row.people?fmt(row.hours/row.people):'—',
         eligible?pc(row.regular||0,row.people):'—',fmt(row.projects),
-        payload.hasRegistration?fmt(row.registered)+(eligible?' · '+pc(row.registered,row.count):''):'—',eligible?pc(row.collected,row.count):'—'
+        payload.hasRegistration?fmt(original.registered)+(eligible?' · '+pc(row.registered,row.count):''):'—',eligible?pc(row.collected,row.count):'—'
       ].map(v=>element('td',v,'campus-numeric')));
       return tr;
     }));
@@ -265,7 +266,8 @@ export function setupAnnualDashboard(panel,key,defaultYear,readProjects,openProj
     const cohort=payload.schoolDate?.slice(0,4)||'当前';
     const all=(host?payload.units:scopedUnits()).map(u=>{
       const now=yearData[u.id]||noActivity;
-      return {...u,...now,projects:payload.hosts?.[y]?.[u.id]?.count||0};
+      const item={...u,...now,projects:payload.hosts?.[y]?.[u.id]?.count||0};
+      return {...item,base:forRates(item,payload.reportOmissions,y)};
     });
     const rows=all.filter(r=>!kind.value||r.kind===kind.value);
     const scope=unit.value?rows.filter(r=>r.id===unit.value):rows;
@@ -287,7 +289,7 @@ export function setupAnnualDashboard(panel,key,defaultYear,readProjects,openProj
     if(host)return renderHosts(current);
     const total=combine(scope);
     const sum=k=>scope.reduce((s,r)=>s+(r[k]||0),0);
-    const included=scope.filter(inReport);
+    const included=scope.filter(inReport).map(row=>row.base);
     const base=combine(included);
     const eligibleSum=k=>included.reduce((n,u)=>n+(u[k]||0),0);
     const hasVisits=Object.values(yearData).some(r=>r.visits!=null);
@@ -303,7 +305,7 @@ export function setupAnnualDashboard(panel,key,defaultYear,readProjects,openProj
       if(!hasVisits)cards.push(stat('注册率',payload.hasRegistration?pc(base.registered,base.count):'—','按在校生人数计算'));
     }
     get('stats').replaceChildren(...cards);
-    get('basis').textContent=(current?(base.count?'比例与人均剔除北京学院和杭州校区。注册率 '+pc(base.registered,base.count)+'，在校生生均 '+fmt(base.hours/base.count)+' 小时。':'所选单位仅展示总量，未纳入比例与人均统计。'):'')+
+    get('basis').textContent=(current?(base.count?reportScope(!!payload.reportOmissions)+'注册率 '+pc(base.registered,base.count)+'，在校生生均 '+fmt(base.hours/base.count)+' 小时。':'所选单位仅展示总量。'+reportScope(!!payload.reportOmissions)):'')+
       (hasVisits?'缺少名称的 '+fmt(sum('unnamed'))+' 条明细保留人数和时长，不计人次。':'');
     const split=get('split');
     split.hidden=!payload.activityScope;
@@ -340,7 +342,7 @@ export function setupAnnualDashboard(panel,key,defaultYear,readProjects,openProj
       get('benchmark').textContent='';
       return;
     }
-    comparison(rows,base,combine(all.filter(inReport)));
+    comparison(rows,base,combine(all.filter(inReport).map(row=>row.base)));
     const events=annualEvents(y);
     if(events.length){
       get('events-total').textContent='至少参加一项的学生共 '+fmt(total.eventPeople)+' 人';

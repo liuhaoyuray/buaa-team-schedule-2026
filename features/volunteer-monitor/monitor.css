@@ -384,6 +384,8 @@
 #vm-brief .brief-link strong{font-size:21px}
 #vm-brief .brief-link>small{grid-column:1/-1;margin:0}
 #vm-brief .brief-link:is(:focus-visible,:hover){outline:2px solid currentColor;outline-offset:1px}
+#vm-brief #vm-brief-scope{font-size:13px;line-height:1.65;color:#3d5e7a;padding:7px 12px;margin:-3px 0 0;border-left:3px solid #8fb6da;background:#ebf4fd94;border-radius:3px 11px 11px 3px}
+@media(max-width:640px){#vm-brief #vm-brief-scope{font-size:12px;padding:6px 9px}}
 #vm-brief-method{margin-top:12px}
 #vm-brief-method summary,#vm-archive summary{font-size:13px;cursor:pointer;color:#365f83;line-height:1.65}
 #vm-brief-notes{padding:7px 14px;background:#ffffff85;border-radius:12px;margin-top:4px}
