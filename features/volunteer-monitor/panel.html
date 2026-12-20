@@ -16,11 +16,16 @@
   <div class="vm-loading vm-query" id="vm-busy" role="status" hidden><span id="vm-busy-label"></span><progress aria-label="读取结果"></progress><button type="button" id="vm-retry" hidden>重试</button></div>
   <section class="card campus-surface vm-controls" aria-label="统计条件">
     <nav class="vm-tabs" aria-label="数据中心">
-      <button type="button" data-vm-tab="students" aria-pressed="true">概览与名录</button>
-      <button type="button" data-vm-tab="annual" aria-controls="vm-annual" aria-pressed="false">年度看板</button>
+      <button type="button" data-vm-tab="home" aria-pressed="true">全校概览</button>
+      <button type="button" data-vm-tab="students" aria-pressed="false">学生名录</button>
+      <button type="button" data-vm-tab="projects" aria-pressed="false">项目台账</button>
       <button type="button" id="vm-check" aria-controls="vm-check-type" aria-pressed="false">异常监控</button>
-      <button type="button" data-vm-tab="cup" aria-controls="vm-annual" aria-pressed="false">理纯杯</button>
     </nav>
+    <div id="vm-analysis-nav" class="vm-sections" aria-label="全校统计">
+      <button type="button" id="vm-summary-home" aria-pressed="true">年度速览</button>
+      <button type="button" data-vm-tab="annual" aria-pressed="false">学院分析</button>
+      <button type="button" data-vm-tab="cup" aria-pressed="false">理纯杯评审</button>
+    </div>
     <section id="vm-brief" aria-labelledby="vm-brief-title" hidden>
       <header class="brief-head">
         <div><h2 id="vm-brief-title"></h2><p id="vm-brief-dates"></p></div>
@@ -42,6 +47,14 @@
         <form method="dialog"><button type="submit">关闭</button></form>
       </dialog>
     </section>
+    <div id="vm-project-pulse" hidden>
+      <div class="vm-pulse-head"><h3>项目核查</h3><span id="vm-pulse-year"></span></div>
+      <div class="vm-pulse-grid">
+        <button id="vm-mean-link" type="button"><span>人均时长偏高</span><strong id="vm-mean-total">—</strong><small id="vm-mean-rule">按项目周期比较</small></button>
+        <button id="vm-peak-link" type="button"><span>单人累计超限</span><strong id="vm-peak-total">—</strong><small id="vm-peak-rule"></small></button>
+        <button id="vm-sample-link" type="button"><span>已有服务记录</span><strong id="vm-sample-total">—</strong><small id="vm-sample-rule"></small></button>
+      </div>
+    </div>
     <div class="vm-site-bar"><label>学生校区 <select class="campus-field" id="vm-site"><option value="bj">北京（不含杭州）</option><option value="hz">杭州</option><option value="all">全部校区</option></select></label><span class="muted" id="vm-site-hint"></span></div>
     <details id="vm-archive"><summary>名录检索进度与历年累计时长</summary>
     <div id="vm-source" class="vm-source workspace-lens-host"><div><h2 id="vm-site-heading">志愿时长总览</h2><p id="vm-status" class="muted" role="status">正在读取已发布数据…</p></div></div>
@@ -56,10 +69,11 @@
     </dl>
     </details>
     <div class="vm-secondary" id="vm-check-type" hidden>
-      <span>核查类型</span>
+      <span>核查维度</span>
       <div role="group" aria-label="异常类型">
-        <button type="button" data-vm-tab="activity" aria-pressed="false">单项活动</button>
-        <button type="button" data-vm-tab="day" aria-pressed="false">单日累计</button>
+        <button type="button" data-vm-tab="project-alerts" aria-pressed="false">项目人均</button>
+        <button type="button" data-vm-tab="activity" aria-pressed="false">单人单项</button>
+        <button type="button" data-vm-tab="day" aria-pressed="false">单人单日</button>
       </div>
     </div>
     <div class="vm-summary" id="vm-stats" aria-label="本期核查概况">
@@ -125,10 +139,26 @@
       <button id="vm-annual-retry" type="button" hidden>重试读取</button>
       <div id="vm-annual-cup" hidden></div>
       <div id="vm-annual-data" hidden>
-        <div class="vm-annual-switch" role="group" aria-label="年度看板内容">
-          <button type="button" id="vm-annual-participate" aria-pressed="true">学生参与</button>
-          <button type="button" id="vm-annual-host" aria-pressed="false">立项活动</button>
+        <div class="vm-annual-switch" id="vm-annual-present" role="group" aria-label="项目视图" hidden>
+          <button id="vm-annual-list" type="button" aria-pressed="true">项目明细</button>
+          <button id="vm-annual-teams" type="button" aria-pressed="false">立项单位</button>
         </div>
+        <details id="vm-annual-rules" hidden>
+          <summary><span id="vm-annual-rule-label"></span><b>调整规则</b></summary>
+          <form id="vm-annual-edit">
+          <div class="vm-filters">
+            <label>预警方式<select id="vm-annual-compare"><option value="auto">同周期比较</option><option value="fixed">固定人均时长</option></select></label>
+            <label id="vm-annual-fixed" hidden>人均超过（小时）<input id="vm-annual-mean-limit" type="number" min="0" max="100000" step="any" required value="20"></label>
+            <label>最少参与人数<input id="vm-annual-minimum" type="number" required min="1" max="1000000" step="1" value="5"></label>
+            <button type="submit" class="primary">应用规则</button>
+          </div>
+          </form>
+          <details><summary>计算方法与各组预警线</summary>
+            <p>项目当年服务时长 ÷ 当年有记录的参与学生人数。同一个人参加多次，时长累加，人数只算一次。</p>
+            <p id="vm-annual-auto-note">按项目起止日期分为单日、2–7 天、8–31 天、32–90 天、91 天以上。同年度同组至少 20 个项目才比较。预警线取 10 小时与上四分位数加 1.5 倍四分位距中的较高值。</p>
+            <div id="vm-annual-band-info"></div>
+          </details>
+        </details>
         <div class="vm-filters vm-annual-filters">
           <label>统计年份<select id="vm-annual-year"></select></label>
           <label>单位类型<select id="vm-annual-kind"><option value="">全部单位</option><option value="学院及其他单位">学院</option><option>书院</option><option id="vm-annual-org-kind" value="groups" hidden>校级团体</option></select></label>
@@ -159,15 +189,16 @@
         <div id="vm-annual-org" hidden>
           <dl id="vm-annual-hoststats" class="vm-summary vm-overview"></dl>
       <div class="vm-filters" id="vm-annual-project-filter">
+        <label id="vm-annual-focus-label">查看项目<select id="vm-annual-focus"><option value="">全部项目</option><option value="tracked">已有记录</option><option value="mean">人均偏高</option><option value="peak">单人超限</option><option value="empty">暂无记录</option></select></label>
         <label>搜索活动<input id="vm-annual-query" type="search" placeholder="活动名称、ID 或立项单位"></label>
         <label>立项单位<select id="vm-annual-team"></select></label>
         <label>范围<select id="vm-annual-scope"><option value="">全部团体</option><option value="own">本级</option><option value="junior">二级团体</option></select></label>
         <button type="button" id="vm-annual-clear-projects">重置</button>
       </div>
-          <div class="vm-annual-heading vm-org-heading"><h3>立项单位</h3><label>排序
+          <div id="vm-annual-by-team" hidden><div class="vm-annual-heading vm-org-heading"><h3>立项单位</h3><label>排序
             <select id="vm-annual-host-order"><option value="code">系号升序</option><option value="count">项目数降序</option><option value="people">参与人次降序</option><option value="hours">项目时长降序</option></select>
           </label></div>
-          <div id="vm-annual-orgcompare"></div>
+          <div id="vm-annual-orgcompare"></div></div>
         </div>
       </div>
     </section>
@@ -188,9 +219,9 @@
       </div>
     </section>
     <section id="vm-annual-projects" class="card campus-surface vm-results" hidden>
-      <div class="vm-annual-heading"><h3>项目明细</h3><label>排序<select id="vm-annual-sort"><option value="start">开始时间</option><option value="hours">服务时长</option><option value="people">参与人数</option></select></label><button type="button" id="vm-annual-alltime" aria-pressed="false">查看全部年份</button></div>
+      <div class="vm-annual-heading"><h3 id="vm-annual-list-title">项目明细</h3><button type="button" id="vm-annual-download">导出列表</button><label>排序<select id="vm-annual-sort"><option value="start">开始时间</option><option value="mean">人均时长</option><option value="peak">个人最高</option><option value="gap">超出预警线</option><option value="hours">服务时长</option><option value="people">参与人数</option></select></label><button type="button" id="vm-annual-alltime" aria-pressed="false">查看全部年份</button></div>
       <p id="vm-annual-project-count" role="status"></p>
-      <div class="vm-table campus-table vm-catalog-table"><table><thead><tr><th>活动名称</th><th>系号</th><th>立项单位</th><th>开始时间</th><th>结束时间</th><th>参与人数</th><th>服务时长</th><th>范围</th><th>活动 ID</th></tr></thead><tbody id="vm-annual-project-rows"></tbody></table></div>
+      <div class="vm-table campus-table vm-catalog-table"><table><thead><tr id="vm-annual-project-head"></tr></thead><tbody id="vm-annual-project-rows"></tbody></table></div>
       <div class="vm-pager" id="vm-annual-pager"><button id="vm-annual-prev" type="button">上一页</button>
       <form id="vm-annual-jump"><label>第 <input type="number" min="1" id="vm-annual-page" required> 页</label><button>跳转</button></form><button id="vm-annual-next" type="button">下一页</button></div>
     </section>
@@ -215,6 +246,7 @@
     <section id="vm-project-detail" class="vm-project-detail" aria-labelledby="vm-project-title" hidden>
       <header class="vm-student-head"><h3 id="vm-project-title" tabindex="-1">活动详情</h3><button id="vm-project-close" type="button">收起详情</button></header>
       <p id="vm-project-status" role="status"></p>
+      <div id="vm-project-evidence" hidden></div>
       <dl id="vm-project-fields" class="vm-profile"></dl>
       <p id="vm-project-description"></p>
       <a id="vm-project-original" target="_blank" rel="noopener noreferrer" hidden>前往志愿北京查看</a>

@@ -527,3 +527,118 @@
 #volunteer-monitorView .vm-controls .vm-site-bar select{min-height:36px}
 #volunteer-monitorView #vm-annual-date{font-variant-numeric:tabular-nums}
 @media(max-width:580px){#volunteer-monitorView #vm-annual-date{margin:0;font-size:12px;line-height:1.5}#volunteer-monitorView .vm-annual-heading{gap:6px}#volunteer-monitorView .vm-annual-heading h2{font-size:19px}}
+
+/* Primary destinations and local analysis tools */
+#volunteer-monitorView .vm-controls nav.vm-tabs {grid-template-columns:repeat(4,minmax(0,1fr))}
+#volunteer-monitorView[data-view=students] .vm-controls .vm-site-bar {grid-row:1;grid-column:2;margin:0;justify-content:end}
+#volunteer-monitorView[data-view=students] .vm-controls nav.vm-tabs{grid-column:1}
+#volunteer-monitorView .vm-controls #vm-analysis-nav {display:flex;gap:5px;align-items:center;flex-wrap:wrap;margin-top:12px}
+#volunteer-monitorView #vm-analysis-nav button {border:0;background:none;box-shadow:none;color:#496888;font-size:14px;font-weight:600;padding:8px 15px}
+#volunteer-monitorView #vm-analysis-nav button[aria-pressed=true]{color:#0857ae;background:#e1efff;border-radius:10px}
+#volunteer-monitorView[data-view=home] #vm-brief {margin-top:10px;border-top:1px solid #dce7f4;padding-top:18px}
+#volunteer-monitorView[data-view=students] #vm-archive {margin-top:16px}
+#volunteer-monitorView #vm-project-pulse {margin-top:4px;padding-top:13px;border-top:1px solid #dce7f4}
+.vm-pulse-head{display:flex;align-items:center;justify-content:space-between;margin:0 0 12px}
+.vm-pulse-head h3{margin:0;font-size:18px}
+.vm-pulse-head span {font-size:13px;color:var(--campus-muted)}
+.vm-pulse-grid {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+#volunteer-monitorView .vm-pulse-grid button{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px 8px;text-align:left;padding:16px 19px;min-width:0;border:1px solid #d4e6f8;background:linear-gradient(115deg,#f6fbff,#edf6ff);border-radius:16px;color:#175495;font-size:15px;box-shadow:inset 0 1px white}
+#volunteer-monitorView .vm-pulse-grid button:first-child{background:linear-gradient(110deg,#fffbf7,#fff2e4);border-color:#f2dabe;color:#93470b}
+#volunteer-monitorView .vm-pulse-grid button:hover{border-color:currentColor}
+.vm-pulse-grid strong{font-size:22px;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.vm-pulse-grid small{grid-column:1/-1;color:#516a82;font-weight:400;white-space:normal}
+#volunteer-monitorView #vm-annual-project-filter{grid-template-columns:minmax(116px,.85fr) 1.5fr 1.45fr .85fr auto}
+#volunteer-monitorView #vm-annual-project-filter:has(#vm-annual-focus-label[hidden]) {grid-template-columns:1.55fr 1.35fr .9fr auto}
+#volunteer-monitorView #vm-annual-rules {background:linear-gradient(110deg,#f0f6ff,#f3fbff);border:1px solid #d8e6f8;border-radius:15px;margin:12px 0;padding:14px 16px}
+#volunteer-monitorView #vm-annual-rules .vm-filters {display:flex;gap:12px;align-items:end;flex-wrap:wrap}
+#volunteer-monitorView #vm-annual-rules .vm-filters label {flex:1 1 120px;max-width:235px}
+#vm-annual-rules details {margin-top:12px;color:#405d7a;line-height:1.6;font-size:14px}
+#vm-annual-rules summary,#vm-project-evidence summary {cursor:pointer}
+#vm-annual-band-info {display:flex;gap:6px;flex-wrap:wrap}
+#vm-annual-band-info span {border:1px solid #cddff3;padding:4px 8px;border-radius:8px;background:#fff}
+#vm-annual-projects .vm-annual-heading h3{margin-right:auto}
+#volunteer-monitorView .vm-catalog-table :is(th,td):first-child{white-space:normal;min-width:195px;max-width:285px}
+#volunteer-monitorView .vm-catalog-table td:first-child button{white-space:normal;line-height:1.5;text-align:left;text-decoration:none}
+#volunteer-monitorView .vm-catalog-table td:nth-child(3){font-size:13px;line-height:1.45;min-width:134px}
+#volunteer-monitorView .vm-catalog-table td.campus-numeric{text-align:right}
+#volunteer-monitorView .vm-catalog-table th{white-space:nowrap}
+#volunteer-monitorView .vm-flag {display:block;width:fit-content;margin-top:5px;padding:2px 7px;background:#fff1df;color:#914512;border-radius:6px;font-size:12px;font-weight:600}
+#volunteer-monitorView .vm-alert-text{color:#ae4a06;font-weight:650}
+#vm-project-evidence{padding:12px 14px;border:1px solid #d2e0f0;border-radius:16px;background:#f2f8ff;margin:12px 0}
+#vm-project-evidence h4{margin:0 0 8px}
+#vm-project-evidence .vm-people-list {max-height:295px;overflow:auto;margin:10px 0;border-radius:10px;background:white}
+#vm-project-evidence .vm-people-list summary{display:grid;grid-template-columns:1fr 2.4fr auto;gap:8px;align-items:center;padding:10px 12px;border-bottom:1px solid #e4edf6;font-size:14px}
+#vm-project-evidence .vm-people-list summary span{font-size:13px;color:#46617d}
+#vm-project-evidence .vm-people-list summary strong {color:#125ca8}
+#vm-project-evidence .vm-people-list summary b::before{content:'› ';color:#1162b8}
+#vm-project-evidence .vm-people-list details[open] summary b::before{content:'⌄ '}
+#vm-project-evidence .vm-evidence-days {display:flex;gap:6px;flex-wrap:wrap;padding:9px;background:#eff7ff;font-size:13px}
+#vm-project-evidence .vm-evidence-days span{padding:4px 7px;border-radius:7px;background:white}
+@media(min-width:1060px){
+ #volunteer-monitorView[data-view=home] .vm-controls #vm-analysis-nav {grid-row:1;grid-column:2;margin:0}
+ #volunteer-monitorView[data-view=project-alerts] .vm-controls #vm-check-type {grid-row:1;grid-column:2;margin:0;padding:0;border:0}
+}
+@media(max-width:920px){
+ #volunteer-monitorView[data-view=students] .vm-controls .vm-site-bar{grid-row:auto;grid-column:1/-1;justify-content:start;margin:14px 0 0}
+ #volunteer-monitorView #vm-annual-project-filter,#volunteer-monitorView #vm-annual-project-filter:has(#vm-annual-focus-label[hidden]){grid-template-columns:repeat(2,minmax(0,1fr))}
+ #volunteer-monitorView .vm-pulse-grid button{display:flex;flex-direction:column;align-items:start;justify-content:start;padding:12px}
+}
+@media(max-width:620px){
+ #volunteer-monitorView .vm-controls nav.vm-tabs button{font-size:clamp(11px,3.4vw,14px)}
+ #volunteer-monitorView #vm-analysis-nav button,#volunteer-monitorView #vm-check-type button{font-size:13px;padding:7px 9px}
+ #volunteer-monitorView #vm-check-type>span{display:none}
+ #volunteer-monitorView #vm-check-type>div,#volunteer-monitorView #vm-analysis-nav{width:100%;box-sizing:border-box}
+ #volunteer-monitorView #vm-check-type button,#volunteer-monitorView #vm-analysis-nav button{flex:1;min-width:0;padding-inline:2px}
+ .vm-pulse-grid{grid-template-columns:minmax(0,1fr);gap:7px}
+ #volunteer-monitorView .vm-pulse-grid button{display:grid;gap:2px;padding:11px 13px;font-size:14px}
+ .vm-pulse-grid strong{grid-column:2;grid-row:1/3;align-self:center;font-size:19px}
+ .vm-pulse-grid small{grid-column:1;font-size:12px}
+ #volunteer-monitorView #vm-annual-project-filter label:nth-child(3){grid-column:1/-1}
+ #volunteer-monitorView #vm-annual-rules .vm-filters label{flex-basis:105px}
+ #volunteer-monitorView #vm-annual-rules .vm-filters button{width:100%}
+ #vm-annual-projects .vm-annual-heading h3{width:100%}
+ #vm-project-evidence .vm-people-list summary{grid-template-columns:1fr auto}
+ #vm-project-evidence .vm-people-list summary span{grid-row:2;grid-column:1/-1}
+}
+
+#volunteer-monitorView #vm-annual-rules>summary {display:flex;align-items:center;justify-content:space-between;gap:5px;color:#245e99;list-style:none;cursor:pointer;font-size:14px}
+#vm-annual-rules>summary b::after {content:' ›';font-size:17px}
+#vm-annual-rules[open]>summary b::after {content:' ⌄'}
+#vm-annual-rules>summary::-webkit-details-marker {display:none}
+#vm-annual-rules[open] form{margin-top:14px}
+#volunteer-monitorView #vm-annual-rules {padding:10px 14px}
+#volunteer-monitorView .vm-catalog-table td:nth-child(2){min-width:40px;width:4%}
+#volunteer-monitorView .vm-catalog-table td:first-child{width:20%}
+#volunteer-monitorView .vm-catalog-table td[data-col$="日期"]{white-space:nowrap}
+#volunteer-monitorView .vm-catalog-table td[data-col="活动 ID"]{font-size:12px;color:#49627a}
+#volunteer-monitorView .vm-catalog-table td[data-col="人均时长"]{font-weight:650}
+#volunteer-monitorView .vm-catalog-table th{font-size:13px}
+#volunteer-monitorView #vm-annual-hoststats>div{min-height:84px}
+#volunteer-monitorView #vm-annual-hoststats {margin:12px 0}
+#volunteer-monitorView #vm-annual-project-filter {margin:8px 0}
+#vm-project-evidence .vm-project-dist{display:grid;gap:5px}
+.vm-project-dist>div {display:grid;grid-template-columns:100px 1fr 64px;gap:10px;align-items:center}
+.vm-project-dist i {border-radius:8px;height:8px;background:#dfeaf5}
+.vm-project-dist i span {display:block;background:#1876bd;height:100%;border-radius:inherit}
+.vm-project-dist>div:nth-child(n+4) span {background:#ce7726}
+.vm-project-dist b {text-align:right;font-size:13px}
+#vm-project-evidence .vm-dist-note {font-size:14px;line-height:1.65;color:#345474}
+#vm-project-evidence h4:not(:first-child){margin-top:16px}
+@media(max-width:700px){
+ #volunteer-monitorView #vm-annual-rules>summary {font-size:13px}
+ #volunteer-monitorView #vm-annual-projects .vm-catalog-table{max-height:none;overflow:auto;border:none;background:none}
+ #volunteer-monitorView .vm-catalog-table :is(table,tbody,tr,td){display:block;min-width:0;width:100%;max-width:100%;box-sizing:border-box}
+ #volunteer-monitorView .vm-catalog-table thead{display:none}
+ #volunteer-monitorView .vm-catalog-table tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:12px;padding:12px;border:1px solid #d3e3f3;background:#fff;border-radius:14px}
+ #volunteer-monitorView .vm-catalog-table tbody tr td:nth-child(n){position:static;min-width:0;width:auto;max-width:none;padding:0;border:none;background:none;text-align:left;color:#254762;font-size:14px;box-shadow:none}
+ #volunteer-monitorView .vm-catalog-table tbody tr td:first-child,#volunteer-monitorView .vm-catalog-table td[data-col="立项单位"] {grid-column:1/-1}
+ #volunteer-monitorView .vm-catalog-table tbody tr td:nth-child(3){color:#4b6986;font-size:13px}
+ #volunteer-monitorView .vm-catalog-table td[data-col]::before{content:attr(data-col);display:block;color:#607895;font-size:11px;margin-bottom:2px}
+ #volunteer-monitorView .vm-catalog-table td[data-col="立项单位"]::before{display:none}
+ #volunteer-monitorView .vm-catalog-table tbody tr td:is([data-col="系号"],[data-col="活动 ID"],[data-col="范围"]){display:none}
+ #volunteer-monitorView .vm-catalog-table tbody tr td[data-col$="日期"]{font-size:11px}
+ #volunteer-monitorView .vm-catalog-table tbody tr td.vm-alert-text{color:#a3420a;font-weight:650}
+ #volunteer-monitorView .vm-catalog-table td:first-child button{padding:0}
+ #volunteer-monitorView .vm-catalog-table table{table-layout:auto;min-width:0!important}
+ #volunteer-monitorView .vm-catalog-table tbody tr td[data-col="人均时长"]{font-size:16px}
+}

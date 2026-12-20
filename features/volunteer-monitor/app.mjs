@@ -1,7 +1,8 @@
+import {evaluateProjects,storedReview} from './project-alerts.mjs?v=1';
 import {setupBrief} from './brief.mjs?v=4';
 import {reviewMatch,resolveFinding} from './review-model.mjs?v=5';
 import {activityResolver,onCampus} from './activity-scope.mjs?v=5';
-import {dashboardClient} from './server-client.mjs?v=7';
+import {dashboardClient} from './server-client.mjs?v=8';
 import {studentSiteMatches,siteLabel} from '../students/site-scope.mjs?v=1';
 import {chinaDate, dayKey, sharedRecord, recordRange, defaultMonitorLimits, ageFromSchoolBirthDate} from './shared-model.mjs?v=4';
 import {decryptMonitorData, monitorDataBytes, monitorDataKey, readMonitorData} from './access.mjs?v=2';
@@ -46,7 +47,7 @@ function init(root) {
   for (const kind of ['activity','day']) get(kind+'-limit').value = limits[kind];
 
   const limitFormat = new Intl.NumberFormat('zh-CN',{maximumFractionDigits:20});
-  let view = 'students', page = 0, directoryData, accessKey;
+  let view = 'home', page = 0, directoryData, accessKey;
   let students = [], byVolunteer = new Map(), cachedRange = '', cache, worker, requestId = 0, findingError = '';
   const findingsCache = new Map();
   let student, activeMember, studentPage = 0, studentRequest = 0;
@@ -55,17 +56,51 @@ function init(root) {
   let schoolAgeReady, dashboardRequest, graduateProfilesRequest;
   let annualController, annualModule,shortcut;
   function openBriefSection(section){
-    const site=get('site');
-    site.value='all';updateSite();
-    const year=overviewSource.brief.year;
-    shortcut={year,host:section==='host'};
-    root.querySelector('[data-vm-tab="annual"]').click();
+    get('site').value='all';updateSite();
+    jump(section==='host'?'projects':'annual',{year:overviewSource.brief.year});
+  }
+  function jump(tab,options={}){
+    shortcut=options;
+    root.querySelector('[data-vm-tab="'+tab+'"]').click();
     root.querySelector('.vm-tabs').scrollIntoView({block:'start'});
   }
+  const analytic=()=>['annual','cup','projects','project-alerts'].includes(view);
   function enterAnnual(){
-    annualController.open(view==='cup',shortcut);
+    annualController.open(view==='cup',{host:view==='projects'||view==='project-alerts',alerts:view==='project-alerts',...shortcut},limits.activity);
     shortcut=null;
   }
+  let deskPromise,deskData,deskAt=0;
+  function loadDesk(){
+    if(!service)return readMonitorData(import.meta.url,'annual-summary.bin',accessKey,{cache:'no-cache'});
+    if(deskData && Date.now()-deskAt<60000)return Promise.resolve(deskData);
+    if(!deskPromise)deskPromise=service.post('annual',{dashboard:true,known:deskData?.deskKey}).then(data=>{
+      if(!data.unchanged)deskData=data;
+      deskAt=Date.now();
+      updatePulse();
+      return deskData;
+    }).finally(()=>{deskPromise=null;});
+    return deskPromise;
+  }
+  function updatePulse(){
+    const year=deskData?.asOf?.slice(0,4);
+    const raw=deskData?.preload?.[year];
+    if(!raw)return;
+    const settings=storedReview();
+    const items=evaluateProjects(raw.map(r=>({start:r[5],end:r[6],people:r[8],hours:r[9],peak:r[12]})),settings);
+    const text=n=>format.format(n)+' 项';
+    get('project-pulse').hidden=view!=='home';
+    get('pulse-year').textContent=year+' 年 · 校内立项';
+    get('mean-total').textContent=text(items.filter(r=>r.alert).length);
+    get('mean-rule').textContent=(settings.mode==='auto'?'同周期比较':'人均超过 '+settings.hours+' 小时')+' · 至少 '+settings.min+' 人';
+    get('peak-total').textContent=text(items.filter(r=>r.peak>limits.activity).length);
+    get('peak-rule').textContent='同一学生累计超过 '+limits.activity+' 小时';
+    get('sample-total').textContent=text(items.filter(r=>r.people>0).length);
+    get('sample-rule').textContent='全年共 '+text(items.length);
+    get('mean-link').onclick=()=>jump('project-alerts',{year});
+    get('peak-link').onclick=()=>jump('projects',{year,focus:'peak'});
+    get('sample-link').onclick=()=>jump('projects',{year,focus:'tracked'});
+  }
+  get('summary-home').onclick=()=>jump('home');
   let projectRequest = 0, projectCatalogRequest, projectTrigger;
   const gender = value=>({1:'男',2:'女',3:'未知'}[value] || value);
   const detailFiles = new Map();
@@ -235,7 +270,7 @@ function init(root) {
   }
 
   async function annualProjectsFor(year,summary){
-    if(service)return service.post('annual',{projects:year});
+    if(service)return summary.preload?.[year] || service.post('annual',{projects:year});
     const catalog=await readProjects();
     const values=new Map((summary.projectYears?.[year]||[]).map(([id,...metrics])=>[id,metrics]));
     const list=[];
@@ -263,7 +298,68 @@ function init(root) {
     projectTrigger = null;
   }
 
+  function projectEvidence(record,participants){
+    const box=get('project-evidence');
+    const p=record.stats;
+    if(!p)return;
+    box.hidden=false;
+    const stats=node('dl',null,'vm-profile');
+    const hour=n=>n==null?'—':format.format(n)+' 小时';
+    profileFields(stats,[
+      ['参与学生',format.format(p.people)+' 人'],['项目时长',hour(p.hours)],['项目人均',hour(p.mean)],
+      ['个人最高',hour(p.peak)],['同周期中位数',hour(p.median)],['人均预警线',hour(p.eligible?p.limit:null)]
+    ]);
+    box.append(node('h4',record.year+' 年 · '+p.band),stats);
+    if(p.alert)box.append(node('p','人均超过预警线 '+hour(p.gap),'vm-alert-text'));
+    if(!Array.isArray(participants)||!participants.length)return;
+    const totals=participants.map(row=>row[3]).sort((a,b)=>a-b);
+    const middle=Math.floor(totals.length/2);
+    const median=(totals[middle]+totals[Math.floor((totals.length-1)/2)])/2;
+    const insight=node('div',null,'vm-project-dist');
+    const ranges=[0,10,20,50,100,Infinity];
+    const captions=['不足 10','10–20','20–50','50–100','100 以上'];
+    const counts=captions.map((_,i)=>totals.filter(v=>v>=ranges[i] && v<ranges[i+1]).length);
+    const max=Math.max(...counts,1);
+    for(const [i,count] of counts.entries()){
+      const line=node('div'),bar=node('i'),fill=node('span');
+      fill.style.width=100*count/max+'%';bar.append(fill);
+      line.append(node('small',captions[i]+' 小时'),bar,node('b',format.format(count)+' 人'));insight.append(line);
+    }
+    box.append(node('h4','个人累计时长分布'),insight);
+    const note=['个人中位数 '+hour(median),'超过 '+limits.activity+' 小时的有 '+totals.filter(t=>t>limits.activity).length+' 人'];
+    if(p.alert && totals.length>1){
+      const reduced=(p.hours-p.peak)/(totals.length-1);
+      note.push('不计最高一人后，人均 '+hour(reduced)+(reduced>p.limit?'，仍高于预警线':'，未超过预警线'));
+    }
+    box.append(node('p',note.join(' · '),'vm-dist-note'));
+    const details=node('details'),summary=node('summary','参与明细 · '+participants.length+' 人');
+    details.open=true;
+    const list=node('div',null,'vm-people-list'),more=node('button','显示更多');
+    more.type='button';
+    let i=0;
+    function show(){
+      for(const end=Math.min(i+30,participants.length);i<end;i++){
+        const [name,id,college,total,entries]=participants[i];
+        const line=node('details'),head=node('summary');
+        head.append(node('b',name),node('span',college+' · '+id),node('strong',hour(total)));
+        line.append(head);
+        line.ontoggle=()=>{
+          if(!line.open||line.childElementCount>1)return;
+          const dates=node('div',null,'vm-evidence-days');
+          for(const [day,hours] of entries)dates.append(node('span',day+'　'+hour(hours)));
+          line.append(dates);
+        };
+        list.append(line);
+      }
+      more.hidden=i===participants.length;
+    }
+    more.onclick=show;show();
+    details.append(summary,list,more);
+    box.append(details);
+  }
   async function showProject(record,button) {
+    get('project-evidence').replaceChildren();
+    get('project-evidence').hidden=true;
     const id = projectActivityId(record.activityId);
     if (!id) return;
     const request = ++projectRequest;
@@ -277,7 +373,7 @@ function init(root) {
     get('project-dialog').showModal();
     get('project-title').focus();
     try {
-      const project = service ? await service.post('project',{id}) : (await readProjects()).get(id);
+      const project = service ? await service.post('project',{id,year:record.year,snapshot:record.snapshot}) : (await readProjects()).get(id);
       if (request!==projectRequest) return;
       if (!project) {
         get('project-status').textContent = '暂无活动详情。';
@@ -285,6 +381,7 @@ function init(root) {
       }
       get('project-status').textContent = '';
       get('project-title').textContent = project.name;
+      projectEvidence(record,project.participants);
       profileFields(get('project-fields'),[
         ['活动 ID',project.id],['立项单位',project.organization],
         ['活动开始时间',project.serviceStart],['活动结束时间',project.serviceEnd],
@@ -298,8 +395,9 @@ function init(root) {
       get('project-original').hidden = false;
     } catch {
       if (request!==projectRequest) return;
+      if(error.message?.includes('数据已更新')){deskAt=0;annualController?.refresh?.();}
       projectCatalogRequest = null;
-      get('project-status').textContent = '活动台账暂不可用，请稍后重新打开。';
+      get('project-status').textContent = error.message?.includes('数据已更新')?error.message:'活动台账暂不可用，请稍后重新打开。';
     }
   }
 
@@ -573,8 +671,15 @@ function init(root) {
     reviewSet=null;enableDownloads();
     if(!exporting)get('export-status').textContent='';
     const findings=view==='activity'||view==='day';
-    get('check-type').hidden=!findings;
-    get('check').setAttribute('aria-pressed',String(findings));
+    const checks=findings||view==='project-alerts';
+    const overview=['home','annual','cup'].includes(view);
+    get('check-type').hidden=!checks;
+    get('analysis-nav').hidden=!overview;
+    get('summary-home').setAttribute('aria-pressed',String(view==='home'));
+    root.querySelector('[data-vm-tab="home"]').setAttribute('aria-pressed',String(overview));
+    root.querySelector('.vm-site-bar').hidden=view==='home'||view==='projects'||view==='project-alerts';
+    get('project-pulse').hidden=view!=='home'||!deskData?.preload;
+    get('check').setAttribute('aria-pressed',String(checks));
     if(findings){
       get('activity-limit').closest('label').hidden=view!=='activity';
       get('day-limit').closest('label').hidden=view!=='day';
@@ -586,20 +691,29 @@ function init(root) {
       if(result?.orgChoices)showUnits(result.orgChoices);
       prepareUnits();
     }
-    const annual = view==='annual'||view==='cup';
+    const annual = analytic();
     for (const name of ['source','overview','directory-filters','results']) get(name).hidden = annual;
     get('annual').hidden = !annual;
     root.dataset.view=view;
-    get('brief').hidden=view!=='students'||!overviewSource?.brief;
+    get('brief').hidden=view!=='home'||!overviewSource?.brief;
     get('archive').hidden=get('source').hidden=get('overview').hidden=view!=='students';
+    if(view==='home'){
+      get('stats').hidden=get('limits').hidden=get('directory-filters').hidden=get('results').hidden=true;
+      annualController?.close();
+      if(overviewSource){
+        if(service)void loadDesk().then(updatePulse).catch(()=>{});
+        else if(!overviewSource.brief){get('archive').hidden=get('source').hidden=get('overview').hidden=false;}
+      }
+      return;
+    }
     if (annual) {
       get('stats').hidden = get('limits').hidden = true;
       if (annualController) enterAnnual();
       else if (!annualModule && accessKey) {
         get('annual-status').textContent = '正在读取年度汇总…';
-        annualModule = import('./annual.mjs?v=13').then(({setupAnnualDashboard})=>{
-          annualController = setupAnnualDashboard(get('annual'),service?()=>service.post('annual'):accessKey,yearNow,annualProjectsFor,showProject,get('site'));
-          if (view==='annual'||view==='cup') enterAnnual();
+        annualModule = import('./annual.mjs?v=14').then(({setupAnnualDashboard})=>{
+          annualController = setupAnnualDashboard(get('annual'),service?loadDesk:accessKey,yearNow,annualProjectsFor,showProject,get('site'));
+          if (analytic()) enterAnnual();
         }).catch(()=>{
           annualModule = null;
           get('annual-status').textContent = '暂时无法打开年度看板，请重新点击年度看板。';
@@ -767,7 +881,8 @@ function init(root) {
     if(service){
       const {meta,result}=await service.login(password,Number(get('page-size').value));
       progress(3,'正在显示统计和学生名单…');
-      if (meta.summary.unconfirmed===undefined) {
+      if(meta.unconfirmed)pendingStudents=new Map(meta.unconfirmed);
+      else if (meta.summary.unconfirmed===undefined) {
         const start=await schoolFile('directory-start.json').catch(()=>null);
         if (start?.unconfirmed) pendingStudents=new Map(start.unconfirmed);
       }
@@ -846,7 +961,7 @@ function init(root) {
     }));
     render(result);
     const route=location.hash.slice(1);
-    if(['annual','cup','day','activity'].includes(route))root.querySelector('[data-vm-tab="'+route+'"]').click();
+    if(['students','projects','project-alerts','annual','cup','day','activity'].includes(route))root.querySelector('[data-vm-tab="'+route+'"]').click();
   }
 
   get('site').addEventListener('change',()=>{
@@ -873,17 +988,19 @@ function init(root) {
     page=0;
     render(undefined,name==='search');
   });
-  let lastCheck='activity';
+  let lastCheck='project-alerts';
   get('check').onclick=()=>root.querySelector('[data-vm-tab="'+lastCheck+'"]').click();
   for (const button of root.querySelectorAll('[data-vm-tab]')) button.addEventListener('click',()=>{
     if (view === 'activity' || view === 'day') {
       reviewPeriods.set(view, {value:get('year').value,start:get('start').value,end:get('end').value});
     }
     view=button.dataset.vmTab;
+    if(view==='project-alerts')lastCheck=view;
+    if(overviewSource)history.replaceState(null,'',location.pathname+location.search+'#'+view);
     if (view === 'activity' || view === 'day') {
       lastCheck=view;
       const stored = reviewPeriods.get(view);
-      setPeriod(stored?.value || 'month', stored?.value === 'custom' ? stored : null);
+      setPeriod(stored?.value || String(yearNow), stored?.value === 'custom' ? stored : null);
     }
     page=0;
     root.querySelectorAll('[data-vm-tab]').forEach(el=>el.setAttribute('aria-pressed',String(el===button)));
@@ -935,11 +1052,11 @@ function init(root) {
       await new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));
       await load(field.value);
       progress(4,'加载完成');
-      await new Promise(resolve=>setTimeout(resolve,140));
+      await new Promise(resolve=>requestAnimationFrame(resolve));
       field.value = '';
       get('access').hidden = true;
       get('content').hidden = false;
-      get('search').focus({preventScroll:true});
+      if(view==='students')get('search').focus({preventScroll:true});
     } catch (error) {
       get('access-status').textContent = error.name === 'OperationError' ? '密码不正确。' : (error.message || '暂时无法打开看板。');
       get('loader').hidden=true;

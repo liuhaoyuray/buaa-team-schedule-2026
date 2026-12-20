@@ -1,3 +1,4 @@
+import {evaluateProjects,reviewSettings,storedReview} from './project-alerts.mjs?v=1';
 import {inReport,reportScope,forRates} from './brief.mjs?v=4';
 import {studentSiteMatches,siteLabel} from '../students/site-scope.mjs?v=1';
 import {setupCup} from './cup.mjs?v=2';
@@ -145,18 +146,65 @@ export function setupAnnualDashboard(panel,key,defaultYear,readProjects,openProj
       return tr;
     }));
   }
+  let alerts=false,byTeam=false,individualLimit=50,rules=storedReview();
+  function present(){
+    get('present').hidden=!host||alerts;
+    get('list').setAttribute('aria-pressed',String(!byTeam));
+    get('teams').setAttribute('aria-pressed',String(byTeam));
+    get('by-team').hidden=!byTeam;
+    get('projects').hidden=!host||byTeam||cup;
+    get('rules').hidden=!alerts;
+    get('alltime').hidden=alerts;
+    get('focus-label').hidden=alerts||allTime;
+
+    get('sort').querySelector('[value=gap]').hidden=!alerts;
+    get('sort').querySelector('[value=peak]').hidden=typeof key!=='function';
+    get('focus').querySelector('[value=peak]').hidden=typeof key!=='function';
+    get('focus').querySelector('[value=peak]').textContent='单人超过 '+individualLimit+' 小时';
+  }
+  function fields(){
+    const names=['活动名称','系号','立项单位'];
+    if(!allTime){
+      names.push('参与人数','总时长','人均时长');
+      if(alerts)names.push('同组中位数','预警线','超出时长');
+      if(typeof key==='function')names.push('个人最高');
+    }
+    return [...names,'开始日期','结束日期','范围','活动 ID'];
+  }
+  function values(p){
+    const items=[p.name,codeText(p.unit),p.organization];
+    if(!allTime){
+      items.push(p.people,p.hours,p.mean);
+      if(alerts)items.push(p.median,p.limit,p.gap);
+      if(typeof key==='function')items.push(p.peak);
+    }
+    return [...items,p.start,p.end,p.scope==='own'?'本级':'二级团体',p.id];
+  }
   function drawPage(){
     const max=Math.max(1,Math.ceil(filtered.length/50));
     projectPage=Math.max(0,Math.min(projectPage,max-1));
-    get('project-count').textContent=(allTime?'全部年份':year.value+' 年')+' · '+fmt(filtered.length)+' 项活动'+(filtered.length?' · 第 '+(projectPage+1)+' / '+max+' 页':'');
+    get('list-title').textContent=alerts?'预警项目':'项目明细';
+    get('project-count').textContent=(allTime?'全部年份':year.value+' 年')+' · '+fmt(filtered.length)+' 项'+(filtered.length?' · 第 '+(projectPage+1)+' / '+max+' 页':alerts?' · 当前条件下没有预警':' · 暂无项目');
+    get('download').disabled=!filtered.length;
+    const headers=fields();
+    get('project-rows').closest('table').classList.toggle('vm-all-years',allTime);
+    get('project-head').replaceChildren(...headers.map(label=>element('th',label)));
     get('project-rows').replaceChildren(...filtered.slice(projectPage*50,projectPage*50+50).map(p=>{
       const row=element('tr');
       const button=element('button',p.name,'campus-name-link');
-      button.type='button';button.onclick=()=>openProject({activityId:p.id,name:p.name},button);
+      button.type='button';button.onclick=()=>openProject({activityId:p.id,name:p.name,year:year.value,
+        stats:allTime?null:p,snapshot:!allTime&&p.people&&p.peak!=null?payload.deskKey:undefined},button);
       const td=element('td');td.append(button);
-      row.append(td,...[codeText(p.unit),p.organization,p.start,p.end,allTime?'—':fmt(p.people||0),
-        allTime?'—':fmt(p.hours||0),p.scope==='own'?'本级':'二级团体',p.id].map(t=>element('td',t)));
-      if(allTime){row.cells[5].hidden=true;row.cells[6].hidden=true;}
+      if(!allTime&&p.alert){
+        const sensitive=p.people>1&&p.peak!=null&&(p.hours-p.peak)/(p.people-1)<=p.limit;
+        td.append(element('span',sensitive?'最高值影响较大':alerts?p.band:'人均偏高','vm-flag'));
+      }
+      row.append(td,...values(p).slice(1).map((v,i)=>{
+        const cell=element('td',v==null?'—':typeof v==='number'?fmt(v):v,typeof v==='number'?'campus-numeric':'');
+        cell.dataset.col=headers[i+1];
+        if(headers[i+1]==='人均时长'&&p.alert)cell.classList.add('vm-alert-text');
+        return cell;
+      }));
       return row;
     }));
     get('project-rows').closest('.vm-table').scrollTop=0;
@@ -167,10 +215,29 @@ export function setupAnnualDashboard(panel,key,defaultYear,readProjects,openProj
   function filterProjects(){
     const q=get('query').value.normalize('NFKC').trim().toLowerCase();
     const team=get('team').value,scope=get('scope').value,sort=get('sort').value;
-    filtered=projects.filter(p=>(!q||p.search.includes(q))&&(!team||p.organization===team)&&
+    const focus=alerts?'mean':allTime?'':get('focus').value;
+    const selected=projects.filter(p=>(!q||p.search.includes(q))&&(!team||p.organization===team)&&
       (!scope||scope===p.scope));
-    filtered.sort((a,b)=>(sort==='start'?0:(b[sort]||0)-(a[sort]||0))||b.start.localeCompare(a.start)||collator.compare(a.name,b.name));
+    filtered=selected.filter(p=>!focus||({mean:p.alert,peak:p.peak>individualLimit,tracked:p.people>0,empty:!p.people})[focus]);
+    filtered.sort((a,b)=>(sort==='start'?0:(b[sort]??-1)-(a[sort]??-1))||b.start.localeCompare(a.start)||collator.compare(a.name,b.name));
     projectPage=0;drawPage();displayHosts();
+    if(alerts){
+      const participating=selected.filter(p=>p.people>0);
+      const valid=participating.filter(p=>p.eligible);
+      get('hoststats').replaceChildren(
+        stat('人均偏高',fmt(filtered.length),null,'项'),
+        stat('纳入比较',fmt(valid.length),null,'项'),
+        stat('涉及立项单位',fmt(new Set(filtered.map(p=>p.organization)).size),null,'个'),
+        stat('最高人均',filtered.length?fmt(Math.max(...filtered.map(p=>p.mean))):'—',null,'小时'));
+    }
+  }
+  function ruleSummary(all){
+    const fixed=rules.mode==='fixed';
+    get('rule-label').textContent=(fixed?'人均超过 '+rules.hours+' 小时':'同周期比较')+' · 至少 '+rules.min+' 人';
+    get('auto-note').hidden=fixed;
+    const bands=new Map(all.filter(p=>p.band).map(p=>[p.band,p]));
+    const entries=fixed?[]:[...bands.values()].sort((a,b)=>a.days-b.days).map(p=>element('span',p.band+' · '+p.sample+' 项 · '+(p.limit==null?'样本不足':'预警线 '+fmt(p.limit)+' 小时')));
+    get('band-info').replaceChildren(...entries);
   }
   async function loadProjects(){
     const version=++projectVersion;
@@ -186,7 +253,8 @@ export function setupAnnualDashboard(panel,key,defaultYear,readProjects,openProj
       get('sort').value='start';
       if(['hours','people'].includes(get('host-order').value))get('host-order').value='code';
     }
-    for(const tr of get('project-rows').closest('table').tHead.rows)for(const i of [5,6])tr.cells[i].hidden=allTime;
+    get('download').disabled=true;
+    present();
     get('project-count').textContent='正在读取活动台账…';
     if(!cache.has(y))cache.set(y,readProjects(y,payload));
     try{
@@ -195,11 +263,13 @@ export function setupAnnualDashboard(panel,key,defaultYear,readProjects,openProj
       get('project-filter').inert=false;
       const oldTeam=get('team').value;
       const unique=[...new Map(rows.map(row=>[row[0],row])).values()];
-      projects=unique.map(([id,name,organization,scope,,start='',end='',hostId,people,hours])=>({
-        id,name,organization,scope,start,end,people,hours,
+      const evaluated=evaluateProjects(unique.map(([id,name,organization,scope,,start='',end='',hostId,people=0,hours=0,,,peak=null])=>({
+        id,name,organization,scope,start,end,people,hours,peak,
         unit:hostId||projectUnit({organization,scope},payload.units),
         search:[id,name,organization].join(' ').normalize('NFKC').toLowerCase(),
-      })).filter(p=>hostAllowed(p.unit));
+      })),rules);
+      ruleSummary(evaluated);
+      projects=evaluated.filter(p=>hostAllowed(p.unit));
       const teams=[...new Set(projects.map(p=>p.organization))].sort(collator.compare);
       get('team').replaceChildren(new Option('全部单位',''),...teams.map(t=>new Option(t,t)));
       if(teams.includes(oldTeam))get('team').value=oldTeam;
@@ -210,7 +280,7 @@ export function setupAnnualDashboard(panel,key,defaultYear,readProjects,openProj
         get('project-count').textContent='项目读取失败。';
         const retry=element('button','重新加载');
         retry.onclick=renderHosts;
-        get('orgcompare').replaceChildren(retry);
+        get('project-count').append(retry);get('orgcompare').replaceChildren();
       }
     }
   }
@@ -248,7 +318,7 @@ export function setupAnnualDashboard(panel,key,defaultYear,readProjects,openProj
       const name=element('button',r.organization,'campus-name-link');
       name.type='button';
       name.onclick=()=>{
-        get('team').value=r.organization;filterProjects();
+        get('team').value=r.organization;byTeam=false;present();filterProjects();
         get('projects').scrollIntoView({block:'start'});
       };
       cell.append(name);
@@ -322,10 +392,12 @@ export function setupAnnualDashboard(panel,key,defaultYear,readProjects,openProj
     get('part').hidden=host;
     get('comparison').hidden=host||!current;
     get('projects').hidden=get('org').hidden=!host;
-    get('participate').setAttribute('aria-pressed',String(!host));
-    get('host').setAttribute('aria-pressed',String(host));
+    present();
     get('events').hidden=host||!current||!annualEvents(y).length;
-    if(host)return renderHosts();
+    if(host){
+      get('title').textContent=alerts?year.value+' 年项目人均时长预警':allTime?'历年项目台账':year.value+' 年项目台账';
+      return renderHosts();
+    }
     const total=combine(scope);
     const sum=k=>scope.reduce((s,r)=>s+(r[k]||0),0);
     const included=scope.filter(inReport).map(row=>row.base);
@@ -397,7 +469,9 @@ export function setupAnnualDashboard(panel,key,defaultYear,readProjects,openProj
   let requested;
   function applyShortcut(){
     if(!requested||!payload)return;
-    host=requested.host;kind.value='';unit.value='';
+    host=requested.host;alerts=!!requested.alerts;byTeam=false;kind.value='';unit.value='';
+    get('focus').value=requested.focus||'';
+    get('sort').value=alerts?'gap':requested.focus==='peak'?'peak':'start';
     if(payload.years[requested.year])year.value=requested.year;
     selectedMonth=undefined;allTime=false;requested=null;
     for(const field of ['team','query','scope'])get(field).value='';
@@ -413,7 +487,7 @@ export function setupAnnualDashboard(panel,key,defaultYear,readProjects,openProj
       if (value.version!==1 || !Array.isArray(value.units) || !value.years ||
           !Object.keys(value.years).length) throw Error('年度汇总格式异常。');
       status.textContent = '';
-      const nextSignature = JSON.stringify(value);
+      const nextSignature = value.deskKey||JSON.stringify(value);
       if (nextSignature===signature) return;
       const years = Object.keys(value.years).sort((a,b)=>b.localeCompare(a));
       const previousYear = year.value || String(defaultYear);
@@ -439,10 +513,42 @@ export function setupAnnualDashboard(panel,key,defaultYear,readProjects,openProj
     render();
   });
   get('measure').onchange=()=>{selectedMonth=undefined;draw();};
-  get('participate').onclick=()=>{host=false;++projectVersion;updateUnits();render();};
-  get('host').onclick=()=>{host=true;updateUnits();render();};
+  get('list').onclick=()=>{byTeam=false;present();};
+  get('teams').onclick=()=>{byTeam=true;present();displayHosts();};
+  get('compare').value=rules.mode;
+  get('minimum').value=rules.min;
+  get('mean-limit').value=rules.hours;
+  get('compare').onchange=()=>{
+    get('fixed').hidden=get('mean-limit').disabled=get('compare').value!=='fixed';
+  };
+  get('compare').onchange();
+  get('edit').onsubmit=e=>{
+    e.preventDefault();
+    rules=reviewSettings({mode:get('compare').value,min:get('minimum').valueAsNumber,hours:get('mean-limit').valueAsNumber});
+    try{localStorage.setItem('buaa:project-check',JSON.stringify(rules));}catch{}
+    get('rules').open=false;
+    renderHosts();
+  };
+  get('download').onclick=()=>{
+    const csv=value=>{
+      let s=typeof value==='number'?String(Math.round(value*10000)/10000):String(value??'');
+      if(/^[\s]*[=+@-]/.test(s)||/^\d{12,}$/.test(s))s="'"+s;
+      return '"'+s.replaceAll('"','""')+'"';
+    };
+    const header=fields();
+    const rows=filtered.map(values);
+    if(alerts){
+      header.push('项目周期','最少人数','预警方式');
+      rows.forEach((r,i)=>r.push(filtered[i].band,rules.min,rules.mode==='auto'?'同周期比较':'固定人均时长'));
+    }
+    const text=[header,...rows].map(row=>row.map(csv).join(',')).join('\r\n');
+    const link=element('a');
+    link.href=URL.createObjectURL(new Blob(['\uFEFF'+text],{type:'text/csv;charset=utf-8'}));
+    link.download=(allTime?'历年':year.value+'年')+(alerts?'项目人均时长预警':'项目台账')+'.csv';
+    link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+  };
   get('clear-projects').onclick=()=>{
-    for(const field of ['query','team','scope'])get(field).value='';
+    for(const field of ['query','team','scope','focus'])get(field).value='';
     filterProjects();
   };
   get('alltime').onclick=()=>{allTime=!allTime;render();};
@@ -453,13 +559,15 @@ export function setupAnnualDashboard(panel,key,defaultYear,readProjects,openProj
   get('jump').onsubmit=e=>{e.preventDefault();projectPage=get('page').valueAsNumber-1;drawPage();};
   retry.addEventListener('click',refresh);
   return {
+    refresh,
     siteChanged(){
       if(!payload)return;
       selectedMonth=undefined;
       updateUnits();
       if(interval)render();
     },
-    open(asCup=false,shortcut) {
+    open(asCup=false,shortcut,threshold=50) {
+      individualLimit=threshold;
       const changed=cup!==asCup;
       cup=asCup;
       requested=shortcut;applyShortcut();
