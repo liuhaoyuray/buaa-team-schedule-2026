@@ -87,7 +87,7 @@ export function setupBrief(get,r,jump){
   get('brief-scope').textContent=reportScope(r.scopeVersion>=2);
   get('brief-basis').textContent='查看统计口径及数据来源';
   get('brief-notes').replaceChildren(...[
-    '总量按全校名录统计。名录日期 '+r.schoolDate+'，时长截至 '+r.asOf+'，台账截至 '+(r.catalogDate||'未提供')+'。比例及人均的计算范围为在校生 '+amount(b.count)+' 人，已确认注册 '+amount(b.registered)+' 人，参与 '+amount(b.people)+' 人，累计 '+amount(b.visits)+' 人次、'+amount(b.hours)+' 小时。杭州校区仅含志愿北京可见记录。',
+    '总量按全校名录统计。名录日期 '+r.schoolDate+'，时长截至 '+r.asOf+'，台账截至 '+(r.catalogDate||'未提供')+'。比例及人均的计算范围为在校生 '+amount(b.count)+' 人，已确认注册 '+amount(b.registered)+' 人，参与 '+amount(b.people)+' 人，累计 '+amount(b.visits)+' 人次、'+amount(b.hours)+' 小时。杭州校区不纳入志愿北京统计。',
     '参与人数按学生去重，同一学生同一天参加同名活动计一次。',
     '项目数含跨年项目，每个项目计一次。本级 '+amount(p.own)+' 项，二级团体 '+amount(p.total-p.own)+' 项。含跨年延续 '+amount(p.carry)+' 项、台账更新日尚未开始 '+amount(p.upcoming)+' 项。'+(p.teams?'名录内 '+p.teams+' 个二级团体中有 '+p.active+' 个在年度台账中有项目。':'')
   ].map(t=>el('p',t)));

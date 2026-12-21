@@ -1,4 +1,5 @@
-import { buildVolunteerCampusScope, verifiedAgeOwners, volunteerNumberKey as numberKey } from './campus-scope.mjs?v=4';
+import {studentSiteMatches} from '../students/site-scope.mjs?v=1';
+import { buildVolunteerCampusScope, verifiedAgeOwners, volunteerNumberKey as numberKey } from './campus-scope.mjs?v=5';
 import {ageConflict, chinaDate, dayKey, sharedChanges} from './shared-model.mjs?v=3';
 import {projectActivityId} from './project-catalog.mjs?v=1';
 
@@ -98,7 +99,7 @@ export async function mergeMonitorBatch(previous, roster, batch, digest, now = n
   const members = new Map(previous.members.map(member=>[member[0],member]));
   const links = new Map(previous.links.map(link=>[link[0],link]));
   const owned = new Set(previous.links.map(link=>link[1]));
-  const school = new Map(roster.records.filter(row=>row[5]==='current').map(row=>[row[0],row]));
+  const school = new Map(roster.records.filter(row=>row[5]==='current' && studentSiteMatches(row[2],'bj')).map(row=>[row[0],row]));
   const knownNumbers = new Map(previous.knownNumbers || []);
   const verifiedAges = verifiedAgeOwners(previous);
   // A school-confirmed alternate name is valid only for this exact number and current owner.

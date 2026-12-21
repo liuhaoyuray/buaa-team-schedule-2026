@@ -335,3 +335,23 @@ test('approved alternate names are scoped to the current verified number and stu
   assert.equal((await merge({...checked,knownNumbers:[['0003','02600002']]},'别名三')).stats.skipped,1);
   assert.equal((await merge(checked,'别名三',{number:'0004',studentId:'02600003'})).stats.skipped,1);
 });
+
+test('Hangzhou hours stay detached after a roster-number or contact re-import',async()=>{
+  const h=await key('hz'),b=await key('bj');
+  const roster={date:'2026-11-11',records:[
+    ['h','甲','杭州国际创新研究院',2025,'本科生','current'],
+    ['b','乙','计算机学院',2025,'本科生','current'],
+    ['s','丙','60 · 中法航空学院',2025,'本科生','current']
+  ]};
+  const snapshot={schema:1,group,capturedAt:first,latest:first,changes:[],
+    knownNumbers:[['11001','h'],['11002','b']],links:[[h,'h','auto-age-sex'],[b,'b','roster-number']],
+    members:[[h,'甲',null,first,[],{number:'11001'}],[b,'乙',null,first,[],{number:'11002'}]]};
+  assert.deepEqual(buildVolunteerCampusScope(snapshot,roster).students.map(r=>r[1]),['b']);
+  const result=await mergeMonitorBatch(snapshot,roster,{group,scope:'target',members:[
+    ['hz','甲',second,[],{number:'11001'}],
+    ['bj','乙',second,[],{number:'11002'}],
+    ['other','丙',second,[],{number:'11003',studentId:'s',identityMethod:'roster-contact'}],
+  ]},monitorDigest,new Date(next));
+  assert.deepEqual(result.scope.students.map(r=>r[1]),['b']);
+  assert.deepEqual(result.snapshot.links.map(r=>r[1]),['b']);
+});

@@ -1,5 +1,5 @@
 import {evaluateProjects,storedReview} from './project-alerts.mjs?v=1';
-import {setupBrief} from './brief.mjs?v=4';
+import {setupBrief} from './brief.mjs?v=5';
 import {reviewMatch,resolveFinding} from './review-model.mjs?v=5';
 import {activityResolver,onCampus} from './activity-scope.mjs?v=5';
 import {dashboardClient} from './server-client.mjs?v=8';
@@ -711,7 +711,7 @@ function init(root) {
       if (annualController) enterAnnual();
       else if (!annualModule && accessKey) {
         get('annual-status').textContent = '正在读取年度汇总…';
-        annualModule = import('./annual.mjs?v=14').then(({setupAnnualDashboard})=>{
+        annualModule = import('./annual.mjs?v=15').then(({setupAnnualDashboard})=>{
           annualController = setupAnnualDashboard(get('annual'),service?loadDesk:accessKey,yearNow,annualProjectsFor,showProject,get('site'));
           if (analytic()) enterAnnual();
         }).catch(()=>{
@@ -922,7 +922,7 @@ function init(root) {
     if(!summary)throw Error('服务器尚未更新校区统计');
     const registration=hasRegistration;
     get('site-heading').textContent=siteLabel(site)+'在校生历年累计';
-    get('site-hint').textContent=site==='hz'?'杭州校区仅展示志愿北京已有记录。':'';
+    get('site-hint').textContent=site==='hz'?'杭州校区不纳入志愿北京统计。':'';
     for(const opt of get('college').options){
       opt.hidden=!!opt.value&&!studentSiteMatches(opt.value,site);
       if(opt.hidden&&opt.selected)get('college').value='';

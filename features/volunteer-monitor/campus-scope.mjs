@@ -1,3 +1,4 @@
+import {studentSiteMatches} from '../students/site-scope.mjs?v=1';
 import { sharedMatches } from './shared-model.mjs?v=3';
 
 export const volunteerNumberKey = value => String(value ?? '').trim().toUpperCase();
@@ -20,7 +21,8 @@ export function buildVolunteerCampusScope(snapshot, roster) {
     return {uid,name,age:verified ? undefined : age};
   });
   const students = sharedMatches(roster.records,members,snapshot.capturedAt,snapshot.links || [])
-    .filter(member=>member.match==='confirmed' && member.student?.source==='current')
+    .filter(member=>member.match==='confirmed' && member.student?.source==='current' &&
+      studentSiteMatches(member.student.college,'bj'))
     .map(member=>[member.uid,member.student.id,member.student.college]);
   return {version:1,schoolDate:roster.date,snapshotAt:snapshot.capturedAt,students};
 }

@@ -1,5 +1,5 @@
 import { decryptMonitorData, monitorDataKey } from './access.mjs';
-import { mergeMonitorBatch } from './publish-model.mjs?v=8';
+import { mergeMonitorBatch } from './publish-model.mjs?v=9';
 import { monitorChunkNames, planVolunteerMonitorView } from './view-model.mjs?v=7';
 import { packMonitorRecords } from './record-files.mjs?v=1';
 import { yearlyFindingFiles } from './findings-model.mjs?v=1';

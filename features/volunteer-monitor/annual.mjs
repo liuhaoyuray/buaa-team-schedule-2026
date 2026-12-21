@@ -1,5 +1,5 @@
 import {evaluateProjects,reviewSettings,storedReview} from './project-alerts.mjs?v=1';
-import {inReport,reportScope,forRates} from './brief.mjs?v=4';
+import {inReport,reportScope,forRates} from './brief.mjs?v=5';
 import {studentSiteMatches,siteLabel} from '../students/site-scope.mjs?v=1';
 import {setupCup} from './cup.mjs?v=2';
 import {readMonitorData} from './access.mjs?v=2';
