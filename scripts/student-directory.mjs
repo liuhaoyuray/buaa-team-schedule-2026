@@ -1,3 +1,4 @@
+import {validateNumberOwners} from './volunteer-number-pairs.mjs';
 import {createHash} from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -9,6 +10,7 @@ export async function writeStudentDirectory(target,roster) {
   const [departments,graduate,volunteer] = await Promise.all([
     readJson('college-codes.json'),readJson('graduate-profiles.json'),readJson('volunteer-status.json'),
   ]);
+  if (volunteer?.numbers) validateNumberOwners(volunteer.numbers);
   const students = buildStudentIndex(validateRoster(roster),departments,
     graduate?.version===1 ? graduate.profiles : undefined,volunteer?.version===1 ? volunteer : undefined);
   const current = packDirectoryStudents(students.filter(row=>row.source==='current'));
