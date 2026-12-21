@@ -64,6 +64,11 @@ export async function planVolunteerMonitorView(snapshot, scope, previous, digest
       .filter(([name])=>activeFiles.has(name) || previousFiles.includes(name))),
     changes:snapshot.changes.filter(row=>matched.has(row[0])),
   };
+  // Retire the fallback on successful collection or a change of account.
+  if (previous?.failedDetails) {
+    index.failedDetails = Object.fromEntries(Object.entries(previous.failedDetails).filter(([id,item])=>
+      !ids.has(id) && (!registration || registration.numbers?.[id]===item.number)));
+  }
   const packed = [...records.values()].flat();
   const {years:yearFindings,files:findings} = await planYearlyFindings(packed,matched,digest);
   index.yearFindings = yearFindings;

@@ -355,3 +355,12 @@ test('Hangzhou hours stay detached after a roster-number or contact re-import',a
   assert.deepEqual(result.scope.students.map(r=>r[1]),['b']);
   assert.deepEqual(result.snapshot.links.map(r=>r[1]),['b']);
 });
+
+test('only unresolved member summaries survive a monitor refresh',async()=>{
+  const previous={failedDetails:{s:{number:'11'},t:{number:'12'},u:{number:'13'}},students:[]};
+  const snapshot={capturedAt:first,members:[['a','A',null,first,[],{number:'11'}]],changes:[]};
+  const scope={schoolDate:'2026-12-20',students:[['a','s','unit']]};
+  const registration={numbers:{s:'11',t:'12',u:'99'}};
+  const {index}=await planVolunteerMonitorView(snapshot,scope,previous,monitorDigest,{registration});
+  assert.deepEqual(index.failedDetails,{t:{number:'12'}});
+});

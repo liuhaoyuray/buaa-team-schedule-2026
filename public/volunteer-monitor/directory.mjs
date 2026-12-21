@@ -28,8 +28,11 @@ export function buildMonitorDirectory(roster, departments, graduateProfiles, vol
     const linked = recordsByStudent.get(profile.id);
     const records = linked && volunteerCounts.get(linked.uid)===1 ? linked : undefined;
     const info = records ? source.metadata?.[records.uid] : undefined;
+    // A member export has no activity dates. Keep its totals out of the detail index.
+    const failed = !recordsByStudent.has(profile.id) && source.failedDetails?.[profile.id];
     return {
       ...records,info,profile,
+      ...(failed && failed.number && failed.number===profile.volunteerNumber ? {failedDetails:failed} : {}),
       name:profile.name,student:{id:profile.id,college:profile.college},
       volunteerLabel:volunteerStatus ? volunteerNumberLabel(profile) : info?.number || '',
     };

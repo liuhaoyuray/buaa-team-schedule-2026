@@ -10,7 +10,7 @@ import {readMonitorStudentBlock, recordBlockKey} from './record-files.mjs?v=1';
 import {createPrivateDirectory} from '../students/private-directory.mjs?v=2';
 import {departmentText} from '../students/directory-model.mjs?v=8';
 import {validateRoster} from '../students/model.mjs';
-import {buildMonitorDirectory,summarizeMonitorStudents} from './directory.mjs?v=6';
+import {buildMonitorDirectory,summarizeMonitorStudents} from './directory.mjs?v=7';
 import {yearlyFindingsEntry} from './findings-model.mjs?v=1';
 import {officialActivityPath,projectActivityId,projectCatalogFile} from './project-catalog.mjs?v=5';
 
@@ -401,6 +401,8 @@ function init(root) {
     }
   }
 
+  const queryFailure = '查询失败';
+  const exportedHours = (value,unit='') => Number.isFinite(value) ? format.format(value)+unit : queryFailure;
   function renderStudent() {
     if (!student) return;
     const year = get('student-year').value;
@@ -427,6 +429,7 @@ function init(root) {
       td(row,format.format(record.hours));td(row,record.notes);
       return row;
     }));
+    get('student-empty').textContent = student.failedDetails && !records.length ? '明细查询失败' : '该范围暂无时长明细。';
     get('student-empty').hidden = records.length > 0;
     get('student-count').textContent = records.length ? '第 '+(studentPage+1)+' / '+Math.ceil(records.length/detailPageSize)+' 页' : '';
     get('student-prev').disabled = studentPage === 0;
@@ -460,8 +463,15 @@ function init(root) {
     const profile = member.profile;
     const info = member.info || {};
     const school = member.student;
+    const fallback = member.failedDetails;
     profileFields(get('student-fields'),[
-      ['志愿者编号',registrationLabel(member)],['明细采集时间',info.checkedAt && time(info.checkedAt)],
+      ['志愿者编号',registrationLabel(member)],
+      ...(fallback ? [
+        ['累计时长',exportedHours(fallback.total,' 小时')],
+        ['本团体累计时长',exportedHours(fallback.group,' 小时')],
+        [fallback.asOf.slice(0,4)+'年本团体时长',exportedHours(fallback.groupYear,' 小时')],
+        ['时长截至',fallback.asOf],
+      ] : [['明细采集时间',info.checkedAt && time(info.checkedAt)]]),
       ...(!profile.sex && info.gender ? [['志愿北京性别',gender(info.gender)]] : []),
     ]);
     const schoolAge = node('span','—');
@@ -788,8 +798,11 @@ function init(root) {
         td(row,member.student.college);
         td(row,member.profile.stage);td(row,member.profile.year && member.profile.year+'级');
         td(row,registrationLabel(member),'').className = 'campus-numeric';
-        td(row,member.count==null ? '' : format.format(member.count),'').className = 'campus-numeric';
-        td(row,member.hours==null ? '' : format.format(member.hours),'').className = 'campus-numeric';
+        const failed = member.failedDetails;
+        td(row,failed ? queryFailure : member.count==null ? '' : format.format(member.count),'').className = 'campus-numeric';
+        const total = td(row,failed ? exportedHours(failed.total) : member.hours==null ? '' : format.format(member.hours),'');
+        total.className = 'campus-numeric';
+        if (failed) total.title = '成员表截至 '+failed.asOf;
       } else {
         td(row,member.student.college);
         const title=td(row,item.label);

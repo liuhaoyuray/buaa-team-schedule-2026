@@ -148,3 +148,20 @@ test('the campus age uses the birthday and rejects missing or invalid dates', ()
   assert.equal(ageFromSchoolBirthDate('2005-02-30','2026-12-11'),null);
   assert.equal(ageFromSchoolBirthDate('','2026-12-11'),null);
 });
+
+test('member totals require the exact account and cannot create details or change participation', () => {
+  const reg = {numbers:{20240001:'00123456'}};
+  const failed = {number:'00123456',total:0,group:0,groupYear:0,asOf:'2026-12-20'};
+  const build = (item,students=[])=>buildMonitorDirectory({records:[current]},[],undefined,reg,
+    {students,failedDetails:{20240001:item}}).students[0];
+  for (const total of [0,12.5,null]) {
+    const row=build({...failed,total});
+    assert.equal(row.failedDetails.total,total);
+    assert.equal(row.count,undefined);
+    assert.equal(row.hours,undefined);
+    assert.equal(row.uid,undefined);
+    assert.deepEqual(summarizeMonitorStudents([row]),{total:1,registered:1,unregistered:0,unconfirmed:0,collected:0,hours:0,average:null});
+  }
+  assert.equal(build({...failed,number:'00123455'}).failedDetails,undefined);
+  assert.equal(build(failed,[['a','','20240001','',1,3]]).failedDetails,undefined);
+});
