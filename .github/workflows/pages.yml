@@ -1,10 +1,8 @@
-name: 同步课表并发布网页
+name: 发布静态备用站
 
 on:
   push:
     branches: [main]
-  schedule:
-    - cron: '17 * * * *'
   workflow_dispatch:
 
 concurrency:
@@ -16,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       actions: read
-      contents: write
+      contents: read
       pages: write
       id-token: write
     environment:
@@ -27,20 +25,6 @@ jobs:
         uses: actions/checkout@v6
         with:
           ref: main
-      - name: 同步现有平台
-        run: node scripts/sync-site.mjs
-      - name: 检查时长导入与同步接入
-        run: node --test tests/*.test.mjs
-      - name: 保存变化
-        shell: bash
-        run: |
-          git add public .sync/source.json
-          if ! git diff --cached --quiet; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git commit -m "同步课表平台"
-            git push origin HEAD:main
-          fi
       - name: 配置 Pages
         uses: actions/configure-pages@v5
       - name: 上传网页

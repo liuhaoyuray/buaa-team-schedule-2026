@@ -3,10 +3,9 @@ const monitorTransferKey = id => monitorTransferPrefix+id;
 const monitorTransferExpiry = key => Number(key.slice(monitorTransferPrefix.length).split('-')[0]);
 const validMonitorTransfer = id => /^\d{13}-[0-9a-f-]{36}$/.test(id || '');
 const monitorPublishPage = 'https://buaavolunteer.cpolar.top/volunteer-monitor/publish.html';
-const originalPublishPage = 'https://liuhaoyuray.github.io/buaa-team-schedule-2026/volunteer-monitor/publish.html';
 
 function openVolunteerMonitorBridge() {
-  if ([monitorPublishPage,originalPublishPage].includes(location.href.split(/[?#]/)[0]) && window.top === window.self) {
+  if ([monitorPublishPage].includes(location.href.split(/[?#]/)[0]) && window.top === window.self) {
     document.addEventListener('buaa-monitor-publish-request', async event => {
       let message;
       try { message = JSON.parse(event.detail); } catch { return; }

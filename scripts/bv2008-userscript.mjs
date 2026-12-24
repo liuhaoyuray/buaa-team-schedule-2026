@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 
 export async function writeUserscript(root, output) {
-  const version = '0.31.0';
+  const version = '0.32.0';
   const feature = path.join(root, 'features/bv2008-members');
   const extension = path.join(feature, 'extension');
   const read = async (dir, file) => (await fs.readFile(path.join(dir, file), 'utf8')).replaceAll('\r\n', '\n');
@@ -63,11 +63,10 @@ load(connect);`);
 // @match        https://www.bv2008.cn/*
 // @match        https://bv2008.cn/*
 // @match        https://test1.bv2008.cn/*
-// @match        https://liuhaoyuray.github.io/buaa-team-schedule-2026/volunteer-monitor/*
 // @match        https://buaavolunteer.cpolar.top/volunteer-monitor/publish.html*
-// @homepageURL  https://liuhaoyuray.github.io/buaa-team-schedule-2026/bv2008-members.html
-// @updateURL    https://liuhaoyuray.github.io/buaa-team-schedule-2026/bv2008-batch-helper.meta.js
-// @downloadURL  https://liuhaoyuray.github.io/buaa-team-schedule-2026/bv2008-batch-helper.user.js
+// @homepageURL  https://buaavolunteer.cpolar.top/bv2008-members.html
+// @updateURL    https://buaavolunteer.cpolar.top/bv2008-batch-helper.meta.js
+// @downloadURL  https://buaavolunteer.cpolar.top/bv2008-batch-helper.user.js
 // @run-at       document-idle
 // @grant        unsafeWindow
 // @grant        GM.getValue
@@ -79,7 +78,7 @@ load(connect);`);
 // ==/UserScript==
 ${license}
 `;
-  const monitorGate = `\nif (location.hostname === 'liuhaoyuray.github.io' || location.hostname === 'buaavolunteer.cpolar.top') {\n  openVolunteerMonitorBridge();\n  return;\n}\nif (window.top !== window.self) return;\n`;
+  const monitorGate = `\nif (location.hostname === 'buaavolunteer.cpolar.top') {\n  openVolunteerMonitorBridge();\n  return;\n}\nif (window.top !== window.self) return;\n`;
   const code = header + '\n(async () => {\n"use strict";\n' + monitorModel + monitorBridge + monitorGate + 'const ExcelJS = (() => { const module = {exports: {}}; const exports = module.exports;\n' +
     library + '\nreturn module.exports; })();\nconst JSZip = (() => { const module={exports:{}}; const exports=module.exports; const setImmediate=(fn,...args)=>setTimeout(fn,0,...args); const clearImmediate=id=>clearTimeout(id); const global={setImmediate,clearImmediate};\n' + zipLibrary + '\nreturn module.exports; })();\n' + adapter + '\n' + logic + '\n' + shell + '\n})();\n';
   await fs.writeFile(path.join(output, 'bv2008-batch-helper.user.js'), code);

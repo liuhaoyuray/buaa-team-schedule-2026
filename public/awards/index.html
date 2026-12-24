@@ -1,35 +1,5 @@
-<!doctype html><html data-workspace-glass="module" lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>北航志愿服务荣誉库</title><link rel="stylesheet" href="awards.css"><link rel="stylesheet" href="../workflow.css"><!--GLASS-START--><link rel="stylesheet" href="../theme/fonts/workspace-fonts-v2.css"><link rel="stylesheet" href="../theme/workspace-glass.css?v=6"><!--GLASS-END--></head><body><main>
-<header class="ws-module-header"><div class="heading"><div class="seal" aria-hidden="true">✦</div><div><p class="eyebrow">北京航空航天大学 · 志愿服务</p><h1>志愿服务荣誉库</h1><p class="subtitle">按奖项、年度或姓名查找北航志愿服务荣誉。</p></div></div><div class="edition ws-module-meta"><small id="updated">正在读取资料…</small></div></header>
-<nav class="tabs" aria-label="荣誉库栏目"><button data-tab="list" class="active">获奖查询</button><button data-tab="units">单位汇总</button><button data-tab="catalog">奖项目录</button><button data-tab="sources">资料与核对</button></nav>
-<section id="queryControls" class="query-controls">
-<div class="quick-picks" aria-label="常用奖项">
-  <button type="button" data-award="">全部奖项</button>
-  <button type="button" data-award="北京市五星级志愿者">北京市五星级志愿者</button>
-  <button type="button" data-award="北京航空航天大学十佳志愿者">北航十佳志愿者</button>
-  <button type="button" data-award="北京航空航天大学优秀志愿服务项目">北航优秀志愿服务项目</button>
-</div>
-<div class="main-filters">
-  <label class="search">关键词<input id="search" type="search" placeholder="姓名、学号、项目或学院"></label>
-  <label>奖项<select id="award"><option value="">全部奖项</option></select></label>
-  <label>学院 / 所属单位<select id="unit"><option value="">全部学院与单位</option></select></label>
-  <label>年度<select id="year"><option value="">全部年度</option></select></label>
-  <button id="export" class="primary" disabled>导出当前名单</button>
-</div>
-<input id="profile" type="hidden" value="">
-<div id="profileSummary" class="profile-summary" role="group" aria-label="个人资料完整性"></div>
-<details class="extra-filters"><summary>更多筛选</summary>
-<div class="filters">
-  <label>对象<select id="kind"><option value="">全部对象</option><option>个人</option><option>项目</option><option>团队</option></select></label>
-  <label>名单状态<select id="status"><option value="">全部记录</option><option value="verified">获评与结果公示</option><option value="pending">推荐、候选或待核对</option></select></label>
-  <button id="reset">清空筛选</button>
-</div>
-</details>
-</section>
-<div id="notice" class="notice" role="status">正在加载荣誉档案…</div>
-<div id="fiveYears" class="five-years" aria-label="五星级志愿者历年名单" hidden></div>
-<section id="list" class="panel tabview"><div class="panel-head"><div><h2 id="listTitle">荣誉名单</h2><p id="count"></p></div><span class="hint">按年度和奖项排列 · 点击详情查看依据</span></div><div class="table-wrap"><table class="awards-table"><thead><tr><th scope="col">年度</th><th scope="col">姓名 / 项目 / 团队</th><th scope="col">学号</th><th scope="col">学院 / 所属单位</th><th scope="col">奖项</th><th scope="col">名单状态</th><th scope="col">详情</th></tr></thead><tbody id="rows"></tbody></table></div><div class="pager"><span id="pageInfo"></span><div><button id="prev">← 上一页</button><button id="next">下一页 →</button></div></div></section>
-<section id="units" class="panel tabview" hidden><div class="panel-head"><div><h2>按学院与单位看荣誉</h2><p>个人按学院/书院统计，项目与团队按所属单位统计。</p></div></div><div class="table-wrap"><table><thead><tr><th>学院 / 所属单位</th><th>个人荣誉</th><th>项目荣誉</th><th>团队荣誉</th><th>合计条数</th></tr></thead><tbody id="unitRows"></tbody></table></div></section>
-<section id="catalog" class="tabview" hidden><div class="intro"><h2>奖项目录</h2><p>查看各奖项的已收录名单和年度覆盖。</p></div><div id="catalogCards" class="catalog-grid"></div></section>
-<section id="sources" class="tabview" hidden><div class="panel prose"><h2>整理范围与使用说明</h2><ul id="notes"></ul><h2>资料缺口与差异</h2><div id="issues"></div><h2>来源索引</h2><p>每条档案的详情里可以查看来源和原件定位。</p><div id="sourceRows"></div></div></section>
-<dialog id="detail"><div class="dialog-head"><span class="eyebrow">荣誉档案详情</span><button id="close" aria-label="关闭详情">×</button></div><div id="detailBody"></div></dialog>
-</main><script src="../vendor/exceljs-4.4.0.min.js"></script><script type="module" src="awards.js"></script></body></html>
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>评优工作 · 北航志愿服务</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#152f49;background:radial-gradient(ellipse at 8% 2%,#daeefe,transparent 60%),#f3f7fc;font:16px/1.7 system-ui,sans-serif;min-height:100vh}main{margin:auto;max-width:960px;padding:clamp(16px,4vw,42px)}header,footer{display:flex;align-items:center;gap:12px;font-size:14px;font-weight:600}header img{border-radius:50%;width:42px;height:42px;object-fit:contain}article,.hero,.cardlink{display:block;background:#ffffffda;box-shadow:0 8px 30px #1232500a;padding:clamp(17px,4vw,34px);border-radius:23px;margin:20px 0;border:1px solid white}h1,h2,h3{line-height:1.3;margin:0 0 14px}h1{font-size:clamp(26px,4vw,40px);letter-spacing:-.04em;text-wrap:balance}h2{font-size:21px}p{margin:8px 0;color:#40576b}a{color:#065cae;text-decoration:none}a:hover{text-decoration:underline}.action,button{display:inline-block;color:white;background:#095ca9;border-radius:28px;padding:10px 22px;margin-top:14px;border:0;font:inherit;font-weight:600;cursor:pointer}.grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr))}.cardlink{margin:0}.cardlink span{display:block;color:#40576b;font-size:15px}.cardlink strong{font-size:20px}footer{color:#4e6377;margin:24px 0;font-weight:400}table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:15px}td,th{text-align:left;padding:10px;border-bottom:1px solid #ccdeef;vertical-align:top}th:first-child{width:18%}label{display:none}
+@media(max-width:560px){table,tbody,tr,td,th{display:block;width:100%!important}thead{display:none}th{color:#005598}td,th{padding:8px 0;border:0}tr{border-bottom:1px solid #ccdeef;padding:8px 0}}@media print{body{background:#fff}main,article{padding:0}tr{break-inside:avoid}button{display:none}}
+</style><main><header><img alt="" src="../buaa-emblem.png"><a href="../index.html">北航志愿服务 · 备用站</a></header><article><h1>评优工作</h1><p>最新数据由实验室正式平台提供，请更新收藏夹中的网址。</p><a class="action" href="https://buaavolunteer.cpolar.top/awards/">打开评优工作 →</a></article><footer>共青团北京航空航天大学委员会志愿者工作部</footer></main></html>

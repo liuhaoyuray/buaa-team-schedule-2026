@@ -6,7 +6,7 @@ const numberFormat = new Intl.NumberFormat('zh-CN');
 const birthdays = new Map();
 async function birthRequest(body) {
   const path='/vm-api/birthdays';
-  const url=location.hostname==='liuhaoyuray.github.io'?'https://buaavolunteer.cpolar.top'+path:path;
+  const url=path;
   const response=await fetch(url,{method:'POST',credentials:'omit',cache:'no-store',
     body:JSON.stringify(body),signal:AbortSignal.timeout(12000)});
   if(!response.ok)throw Error('出生日期暂不可用');

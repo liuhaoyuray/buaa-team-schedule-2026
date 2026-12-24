@@ -1,0 +1,13 @@
+.sync/
+.env*
+*.bin
+*.enc
+*.sqlite*
+*.csv
+*.xlsx
+*.db
+*.json
+*.log
+*.key
+*.pem
+*.bak

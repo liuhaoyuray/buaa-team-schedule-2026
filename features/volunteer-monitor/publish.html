@@ -1,19 +1,19 @@
 <!doctype html>
-<html lang="zh-CN">
+<html data-workspace-glass="module" lang="zh-CN">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self' https://api.github.com; form-action 'none'; base-uri 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'">
   <title>同步到北京航空航天大学学生志愿服务数据中心</title>
   <link rel="stylesheet" href="publish.css?v=2">
-  <script type="module" src="publish.mjs?v=22"></script>
-</head>
+  <script type="module" src="publish.mjs?v=23"></script>
+<!--GLASS-START--><link rel="stylesheet" href="../theme/fonts/workspace-fonts-v2.css"><link rel="stylesheet" href="../theme/workspace-glass.css?v=6"><!--GLASS-END--></head>
 <body class="glass-publish">
   <main>
     <header>
       <a href="./">北京航空航天大学学生志愿服务数据中心</a>
-      <h1>同步时长明细</h1>
+      <h1>同步到志愿服务数据中心</h1>
     </header>
     <section aria-label="确认发布">
       <p id="status" role="status" aria-live="polite">正在读取插件采集批次…</p>
@@ -22,17 +22,17 @@
         <label for="password">监控平台访问密码</label>
         <input id="password" type="password" autocomplete="off" required>
         <div id="new-token">
-          <label for="token" id="token-label">GitHub 仓库写入令牌</label>
+          <label for="token" id="token-label">实验室同步密钥</label>
           <input id="token" type="password" autocomplete="off" spellcheck="false" required>
-          <p class="hint" id="token-help"><a href="https://github.com/settings/personal-access-tokens/new?name=%E5%BF%97%E6%84%BF%E6%97%B6%E9%95%BF%E5%90%8C%E6%AD%A5&amp;contents=write" target="_blank" rel="noopener noreferrer">创建细粒度令牌</a>时选择仓库 <code>buaa-team-schedule-2026</code>，将 <code>Contents</code> 设为读写。</p>
-          <label id="remember-option"><input id="remember-token" type="checkbox"> 同步成功后在此浏览器记住令牌</label>
+          <p class="hint" id="token-help">请使用实验室同步密钥。</p>
+          <label id="remember-option"><input id="remember-token" type="checkbox"> 同步成功后在此浏览器记住密钥</label>
         </div>
         <button id="publish" type="button">确认同步</button>
       </div>
       <button type="button" id="cancel-wait" class="secondary" hidden>取消自动同步</button>
       <div id="device-token-settings" hidden>
         <p id="device-token-status" class="hint" role="status"></p>
-        <button type="button" id="clear-token" class="secondary" hidden>清除本机令牌</button>
+        <button type="button" id="clear-token" class="secondary" hidden>清除本机密钥</button>
       </div>
       <p id="monitor-link" hidden><a href="./">打开监控平台</a></p>
     </section>

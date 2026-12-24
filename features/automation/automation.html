@@ -1,0 +1,38 @@
+<section id="vm-ops" aria-labelledby="ops-heading" hidden>
+  <header class="ops-top"><div><h2 id="ops-heading">自动化运行中心</h2><p id="ops-time">正在读取实验室服务器的状态</p></div><button id="ops-update" aria-label="刷新状态" type="button"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2-5l2 2M20 3v6h-6"/></svg><span>刷新状态</span></button></header>
+  <p id="ops-action" role="alert" hidden></p>
+  <div id="ops-signals" aria-label="设备及登录状态"></div>
+  <div class="ops-dash">
+    <div class="ops-live">
+      <div class="ops-top"><span id="ops-health">连接中</span><span id="ops-phase"></span></div>
+      <h3 id="ops-summary" role="status">正在获取任务进度</h3>
+      <p id="ops-description"></p>
+      <div id="ops-mainline"><b id="ops-count"></b><strong id="ops-left"></strong></div>
+      <progress id="ops-progress" aria-label="当前进度" max="1" hidden></progress>
+      <div id="ops-numbers"></div>
+      <div id="ops-next"></div>
+    </div>
+    <div class="ops-schedule"><div class="ops-top"><h3>接下来</h3><span>计划时间 · 北京时间</span></div><ol id="ops-timeline"></ol></div>
+  </div>
+  <div class="ops-top ops-list"><h3>任务与数据更新</h3><span id="ops-review-state"></span></div>
+  <div id="ops-grid" class="ops-grid"></div>
+  <div class="ops-footer">
+    <div class="ops-trend">
+      <div class="ops-top"><h3>注册复查速度</h3><span id="ops-span"></span></div>
+      <div id="ops-scale" class="ops-scale" role="group" aria-label="趋势时段"><button type="button" value="5" aria-pressed="false">5 分钟</button><button type="button" value="15" aria-pressed="true">15 分钟</button><button type="button" value="30" aria-pressed="false">30 分钟</button></div>
+      <b><strong id="ops-speed">—</strong><span> 人 / 小时</span></b>
+      <svg id="ops-spark" viewBox="0 0 360 104" role="img" aria-label="注册复查量趋势" preserveAspectRatio="none">
+        <defs><linearGradient id="ops-fill" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#39bced" stop-opacity=".43"/><stop offset="1" stop-color="#39bced" stop-opacity=".02"/></linearGradient></defs>
+        <path d="M0 8H360M0 38H360M0 68H360M0 98H360" fill="none" stroke="currentColor" opacity=".18" stroke-dasharray="3 4"/>
+        <path id="ops-area" fill="url(#ops-fill)"/><path id="ops-line" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+      </svg>
+      <div id="ops-axis" class="ops-top"></div>
+      <p id="ops-trend-note"></p>
+    </div>
+
+  <div class="ops-infra">
+    <header><h3><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="2" y="3" width="20" height="8" rx="2"/><rect x="2" y="13" width="20" height="8" rx="2"/><path d="M6 7h2m-2 10h2"/></svg>实验室服务器</h3><p id="ops-os"></p><p id="ops-up"></p></header>
+    <div id="ops-meters"></div>
+  </div>
+  </div>
+</section>
